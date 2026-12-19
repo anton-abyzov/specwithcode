@@ -4,6 +4,7 @@
  * `screenShareSession.logic.ts`, which exports these too.
  */
 import type {
+  SCREEN_CAPTURE_LOCK,
   ScreenShareActionResult,
   ScreenShareApp,
   ScreenShareControlBlock,
@@ -15,7 +16,12 @@ import type {
   ScreenShareViewerMachine,
 } from "@specweave-studio/contracts";
 
-import type { DisplayBounds, ScreenControlStart } from "./screenControl.logic.ts";
+import type {
+  DisplayBounds,
+  ScreenControlExit,
+  ScreenControlGate,
+  ScreenControlStart,
+} from "./screenControl.logic.ts";
 import type { Viewport } from "./screenSharePicture.logic.ts";
 import type { ScreenShareStore } from "./ScreenShareStore.ts";
 
@@ -37,8 +43,30 @@ export type ScreenShareGrab =
     }
   /** 1519: the picture is the one sent last (`previousDigest`); it was not encoded. */
   | { readonly kind: "same" }
-  /** The machine is locked, or it cannot be told that it is not. */
-  | { readonly kind: "locked" }
+  /**
+   * 1958: a picture of this session's own lock screen, taken only with `lockScreenView`. Sent as
+   * an ordinary frame; the viewer reads it as the lock screen, not as the Mac being unlocked.
+   */
+  | {
+      readonly kind: typeof SCREEN_CAPTURE_LOCK.frame;
+      readonly jpeg: Uint8Array;
+      readonly width: number;
+      readonly height: number;
+      readonly pointer?: { readonly x: number; readonly y: number };
+      readonly digest: string;
+      readonly grabMs?: number;
+      readonly prepMs?: number;
+      readonly encodeMs?: number;
+      readonly quality?: number;
+    }
+  /** 1958: the lock screen looks as it did in the lock frame sent last; nothing to send. */
+  | { readonly kind: typeof SCREEN_CAPTURE_LOCK.same }
+  /**
+   * The machine is locked, or it cannot be told that it is not.
+   * `picture: false` (1958, `lockScreenView` only): a lock-screen look found no picture fit to
+   * send (black, failed, or the last unlocked picture again).
+   */
+  | { readonly kind: "locked"; readonly picture?: false }
   /** No picture this time: the capture failed or the display is asleep. */
   | { readonly kind: "none" };
 
@@ -48,6 +76,11 @@ export interface ScreenShareLook {
   readonly viewport: Viewport | null;
   /** The digest of the picture sent last: a look that finds it again returns `same`. */
   readonly previousDigest: string | null;
+  /**
+   * 1958: the viewer opted in, lock mode is on and the helper's last reading is this session's own
+   * lock screen: a locked Mac is looked at (`lock_frame`) instead of skipped. Never for a hard lock.
+   */
+  readonly lockScreenView?: true;
 }
 
 export interface ScreenSharePromptView {
@@ -75,6 +108,7 @@ export interface ScreenShareBannerView {
   readonly startedAt: number;
   /** 1519: the device controls the screen. */
   readonly controlling?: boolean;
+  readonly unlocked?: boolean;
 }
 
 export interface ScreenShareSessionDeps {
@@ -112,6 +146,8 @@ export interface ScreenShareSessionDeps {
     readonly whenReady: () => Promise<boolean>;
   };
   readonly capture: {
+    readonly lockState?: () => "locked" | "unlocked" | "unknown";
+    readonly generation?: () => number;
     readonly displays: () => ReadonlyArray<ScreenShareDisplay>;
     readonly grab: (displayId: string, look?: ScreenShareLook) => Promise<ScreenShareGrab>;
     /** Keeps the display from sleeping while true. */
@@ -135,8 +171,13 @@ export interface ScreenShareControlDeps {
   /** Starts the helper for one control session. */
   readonly start: (events: {
     readonly onBlocked: (blocked: ScreenShareTypingBlock | null) => void;
-    /** The helper went away on its own. */
-    readonly onExit: () => void;
+    /**
+     * 1958: the helper's raw gate reading. `lock_screen` (this session's own lock screen) reaches
+     * `onBlocked` as `locked`; only this callback tells the two apart.
+     */
+    readonly onGate?: (raw: ScreenControlGate) => void;
+    /** The helper went away on its own; `exitedArmed` (1958) says it would have re-locked on exit. */
+    readonly onExit: (info?: ScreenControlExit) => void;
     readonly onApps?: (apps: ReadonlyArray<ScreenShareApp>) => void;
     readonly onActionDone?: (result: ScreenShareActionResult) => void;
     readonly onInputSource?: (source: ScreenShareInputSource) => void;
@@ -151,4 +192,13 @@ export interface ScreenShareControlDeps {
   }) => Promise<unknown>;
   /** Computer use on this machine holds off while true. */
   readonly controlled: (on: boolean) => void;
+  /**
+   * True only after this helper executable has reported gate 3 or newer.
+   */
+  readonly lockScreen?: boolean;
+  /**
+   * 1958: locks this Mac with a fresh helper, after the one that unlocked it went away; resolves
+   * whether the Mac then reads locked, or null when that could not be read.
+   */
+  readonly relockOrphaned: () => Promise<boolean | null>;
 }

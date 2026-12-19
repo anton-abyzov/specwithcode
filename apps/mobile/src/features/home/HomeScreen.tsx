@@ -58,6 +58,7 @@ import {
   type ThreadListV2ListItem,
 } from "../threads/threadListV2";
 import { useThreadListV2ShelfPreferences } from "../threads/use-thread-list-v2-shelf-preferences";
+import { useMobileLifecycleNow } from "../threads/useMobileLifecycleNow";
 import type { HomeListFilterMenuEnvironment } from "./home-list-filter-menu";
 import {
   buildHomeProjectScopes,
@@ -73,6 +74,7 @@ import { useMaterialFabScroll } from "./MaterialFabScrollContext";
 interface HomeScreenProps {
   readonly projects: ReadonlyArray<EnvironmentProject>;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
+  readonly allThreads?: ReadonlyArray<EnvironmentThreadShell>;
   readonly pendingTasks: ReadonlyArray<PendingNewTask>;
   readonly catalogState: WorkspaceState;
   readonly savedConnectionsById: Readonly<Record<string, SavedRemoteConnection>>;
@@ -480,6 +482,7 @@ export function HomeScreen(props: HomeScreenProps) {
   // next wake boundary re-runs the partition with a fresh clock so a woken
   // thread reappears immediately instead of on the next minute tick.
   const [snoozeWakeTick, bumpSnoozeWakeTick] = useState(0);
+  const lifecycleNowMs = useMobileLifecycleNow(props.threads, nowMinute, snoozeWakeTick);
   useFocusEffect(
     useCallback(() => {
       // Refresh immediately on enable or focus because the previous value can be hours old.
@@ -542,6 +545,27 @@ export function HomeScreen(props: HomeScreenProps) {
     nowMinute,
     snoozeWakeTick,
   ]);
+  const coordinatorIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const project of props.projects) {
+      const id = project.workspaceSettings?.coordinatorThreadId;
+      if (id) ids.add(id);
+    }
+    return ids;
+  }, [props.projects]);
+  const unreachableEnvironments = useMemo(() => {
+    const ids = new Set<string>();
+    for (const environment of props.environments) {
+      if (
+        environment.connectionState === "offline" ||
+        environment.connectionState === "error" ||
+        environment.connectionState === "unsupported"
+      ) {
+        ids.add(environment.environmentId);
+      }
+    }
+    return ids;
+  }, [props.environments]);
   const threadListV2Layout = useMemo(() => {
     threadListInboxReturns.observe(workingShelfEnabled ? props.threads : null);
     // Settled threads are live shells; archived threads keep their original
@@ -549,6 +573,9 @@ export function HomeScreen(props: HomeScreenProps) {
     return buildThreadListV2Items({
       pendingOrder,
       threads: props.threads.filter((thread) => thread.archivedAt === null),
+      allThreads: props.allThreads,
+      coordinatorIds,
+      unreachable: unreachableEnvironments,
       environmentId: props.selectedEnvironmentId,
       projectRefs: v2ScopedProjectGroup === null ? null : v2ScopedProjectGroup.projectRefs,
       searchQuery: props.searchQuery,
@@ -557,7 +584,7 @@ export function HomeScreen(props: HomeScreenProps) {
       snoozeEnvironmentIds,
       queuedThreadKeys,
       settledLimit: settledVisibleCount,
-      now: new Date().toISOString(),
+      now: new Date(lifecycleNowMs).toISOString(),
       workingShelfEnabled,
       workingShelfExpanded,
       inboxReturnAt: threadListInboxReturns.returnedAt,
@@ -570,6 +597,7 @@ export function HomeScreen(props: HomeScreenProps) {
     workingShelfExpanded,
     pendingOrder,
     queuedThreadKeys,
+    lifecycleNowMs,
     nowMinute,
     snoozeWakeTick,
     snoozedShelfExpanded,
@@ -580,6 +608,9 @@ export function HomeScreen(props: HomeScreenProps) {
     props.searchQuery,
     props.selectedEnvironmentId,
     props.threads,
+    props.allThreads,
+    coordinatorIds,
+    unreachableEnvironments,
     matchedThreadKeys,
     v2ScopedProjectGroup,
   ]);
@@ -632,12 +663,14 @@ export function HomeScreen(props: HomeScreenProps) {
         settledShelfExpanded,
         settledShelfHeaderIndex: threadListV2Layout.settledShelfHeaderIndex,
         snoozeLabelNow: `${nowMinute}:00.000Z`,
+        lifecycleNowMs,
         snoozeEnvironmentIds,
         queuedThreadKeys,
         moveAvailability: threadMoveAvailability,
         shelfPreferencesLoading: !shelfPreferencesLoaded,
       }),
     [
+      lifecycleNowMs,
       nowMinute,
       queuedThreadKeys,
       threadMoveAvailability,
@@ -725,6 +758,8 @@ export function HomeScreen(props: HomeScreenProps) {
           snoozePresetMinute={item.snoozePresetMinute ?? ""}
           snoozeWakeLabelText={item.snoozeWakeLabelText}
           timeLabel={item.timeLabel}
+          status={item.status}
+          statusDetail={item.statusDetail}
           showTrailingDivider={item.showTrailingDivider}
           project={
             projectByKey.get(scopedProjectKey(thread.environmentId, thread.projectId)) ?? null

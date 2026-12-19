@@ -6,14 +6,18 @@ import type {
   ThreadId,
   ThreadPullRequestLink,
 } from "@specweave-studio/contracts";
+import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { EnvironmentThreadShell } from "./models.ts";
+import { presentThreadShell, type EnvironmentThreadShell } from "./models.ts";
 import {
   activeDelegatedParentKeys,
   buildDependencyTimeline,
   buildThreadDependencyGraph,
   CANONICAL_THREAD_GROUPS,
+  CANONICAL_THREAD_STATES,
+  canonicalStateToGroup,
+  extractLifecycleThreadRefs,
   classifyCanonicalThreadStatus,
   detectOomFailure,
   formatRunFailureReason,
@@ -98,7 +102,7 @@ function makeThread(overrides: Partial<EnvironmentThreadShell> = {}): Environmen
 }
 
 describe("threadStatusEngine", () => {
-  it("classifies runtime.status === idle with no dependencies as Idle (not Waiting)", () => {
+  it("classifies runtime.status === idle with completed run and no receipt as Finished (not Waiting)", () => {
     const idleRuntime = makeThread({
       runtime: {
         status: "idle",
@@ -109,20 +113,37 @@ describe("threadStatusEngine", () => {
         updatedAt: "2026-12-18T16:59:00.000Z",
       },
     });
-    const result = classifyCanonicalThreadStatus({ thread: idleRuntime });
-    expect(result.group).toBe("Idle");
+    const result = classifyCanonicalThreadStatus({ thread: idleRuntime, nowMs: NOW });
+    expect(result.state).toBe("finished");
+    expect(result.group).toBe("Finished");
+    expect(result.label).toBe("Finished, not resolved");
     expect(result.waitingOnDependencies).toBe(false);
     expect(result.ownWorking).toBe(false);
   });
 
-  it("exposes all 6 canonical groups in priority order", () => {
+  it("exposes all 9 canonical groups and maps every CanonicalThreadState via canonicalStateToGroup", () => {
     expect(CANONICAL_THREAD_GROUPS).toEqual([
       "Needs you",
       "Working",
       "Waiting",
-      "Offline",
-      "Idle",
+      "Failed",
+      "Stopped",
+      "Planned",
+      "Unknown",
+      "Finished",
       "Resolved",
+    ]);
+    expect(CANONICAL_THREAD_STATES.map((state) => [state, canonicalStateToGroup(state)])).toEqual([
+      ["needs_you", "Needs you"],
+      ["working", "Working"],
+      ["waiting", "Waiting"],
+      ["failed", "Failed"],
+      ["stopped", "Stopped"],
+      ["planned", "Planned"],
+      ["paused", "Planned"],
+      ["unknown", "Unknown"],
+      ["finished", "Finished"],
+      ["resolved", "Resolved"],
     ]);
   });
 
@@ -138,15 +159,17 @@ describe("threadStatusEngine", () => {
         updatedAt: "2026-12-18T16:40:00.000Z",
       },
     });
-    const failedStatus = classifyCanonicalThreadStatus({ thread: failed });
-    expect(failedStatus.group).toBe("Idle");
+    const failedStatus = classifyCanonicalThreadStatus({ thread: failed, nowMs: NOW });
+    expect(failedStatus.state).toBe("failed");
+    expect(failedStatus.group).toBe("Failed");
     expect(failedStatus.idleReason?.kind).toBe("failed");
     expect(failedStatus.idleReason?.label).toBe("Out of memory");
     expect(failedStatus.idleReason?.isOom).toBe(true);
 
     const held = makeThread({ heldQueuedCount: 2 });
-    const heldStatus = classifyCanonicalThreadStatus({ thread: held });
-    expect(heldStatus.group).toBe("Idle");
+    const heldStatus = classifyCanonicalThreadStatus({ thread: held, nowMs: NOW });
+    expect(heldStatus.state).toBe("stopped");
+    expect(heldStatus.group).toBe("Stopped");
     expect(heldStatus.idleReason?.kind).toBe("held");
     expect(heldStatus.idleReason?.label).toBe("Queue held");
 
@@ -268,7 +291,7 @@ describe("threadStatusEngine", () => {
     });
   });
 
-  it("honors Stop semantics: stopped/interrupted runs stay Idle (stopped), not Waiting on stale reportedWait", () => {
+  it("honors Stop semantics: stopped/interrupted runs stay Stopped, not Waiting on stale reportedWait", () => {
     const stopped = makeThread({
       latestRun: {
         runId: "run-2" as RunId,
@@ -280,8 +303,9 @@ describe("threadStatusEngine", () => {
       },
       reportedWait: "Waiting for CI",
     });
-    const result = classifyCanonicalThreadStatus({ thread: stopped });
-    expect(result.group).toBe("Idle");
+    const result = classifyCanonicalThreadStatus({ thread: stopped, nowMs: NOW });
+    expect(result.state).toBe("stopped");
+    expect(result.group).toBe("Stopped");
     expect(result.idleReason?.kind).toBe("stopped");
     expect(result.idleReason?.label).toBe("Stopped");
   });
@@ -311,8 +335,10 @@ describe("threadStatusEngine", () => {
         } as unknown as ThreadPullRequestLink,
       ],
     });
-    const mergedStatus = classifyCanonicalThreadStatus({ thread: merged });
-    expect(mergedStatus.group).toBe("Idle");
+    const mergedStatus = classifyCanonicalThreadStatus({ thread: merged, nowMs: NOW });
+    expect(mergedStatus.state).toBe("finished");
+    expect(mergedStatus.group).toBe("Finished");
+    expect(mergedStatus.readyToResolve).toBe(true);
     expect(mergedStatus.idleReason).toMatchObject({
       kind: "ready_to_resolve",
       label: "PR #1532 merged",
@@ -467,11 +493,12 @@ describe("threadStatusEngine", () => {
     expect(dep.nodes.find((n) => n.threadId === "sub-finished")?.status).toBe("completed");
     expect(dep.nodes.some((n) => n.kind === "external_wait")).toBe(false);
 
-    const status = classifyCanonicalThreadStatus({ thread: parent, dependencies: dep });
-    expect(status.group).toBe("Idle");
+    const status = classifyCanonicalThreadStatus({ thread: parent, dependencies: dep, nowMs: NOW });
+    expect(status.state).toBe("finished");
+    expect(status.group).toBe("Finished");
   });
 
-  it("keeps held threads in Idle (Queue held) even with background tasks, reportedWait, or watched PRs", () => {
+  it("keeps held threads in Stopped (Queue held) even with background tasks, reportedWait, or watched PRs", () => {
     const heldWithDeps = makeThread({
       id: "held-1" as ThreadId,
       heldQueuedCount: 2,
@@ -512,8 +539,13 @@ describe("threadStatusEngine", () => {
     const dep = graph.get(`${ENV}:held-1`)!;
     expect(dep.activeCount).toBe(0);
 
-    const status = classifyCanonicalThreadStatus({ thread: heldWithDeps, dependencies: dep });
-    expect(status.group).toBe("Idle");
+    const status = classifyCanonicalThreadStatus({
+      thread: heldWithDeps,
+      dependencies: dep,
+      nowMs: NOW,
+    });
+    expect(status.state).toBe("stopped");
+    expect(status.group).toBe("Stopped");
     expect(status.idleReason?.kind).toBe("held");
     expect(status.idleReason?.label).toBe("Queue held");
   });
@@ -708,7 +740,9 @@ describe("threadStatusEngine", () => {
     const dep = graph.get(`${ENV}:lead-settled`)!;
     expect(dep.activeCount).toBe(0);
     expect(dep.nodes.find((n) => n.threadId === "child-stale-q")?.status).toBe("completed");
-    expect(classifyCanonicalThreadStatus({ thread: lead, dependencies: dep }).group).toBe("Idle");
+    expect(
+      classifyCanonicalThreadStatus({ thread: lead, dependencies: dep, nowMs: NOW }).group,
+    ).toBe("Finished");
   });
 
   it("computes multi-hop activeDelegatedParentKeys and suppresses stale subagent reportedWait", () => {
@@ -876,5 +910,505 @@ describe("threadStatusEngine", () => {
     expect(timeline.minMs).toBe(Date.parse("2026-12-18T16:50:00.000Z"));
     expect(timeline.totalRoots).toBe(2);
     expect(timeline.hiddenRoots).toBe(1);
+  });
+
+  it("projects lifecycleSummary through presentThreadShell and classifies recorded obligations, gates, expiry, and scoped completion", () => {
+    const baseSummary = {
+      runId: "run-1",
+      acceptanceRevision: "run-1",
+      requestedAt: "2026-12-18T16:00:00.000Z",
+      recordedAt: "2026-12-18T16:30:00.000Z",
+      validUntil: "2026-12-19T16:30:00.000Z",
+      kind: "code" as const,
+      scope: "Align thread and board status",
+      reportedBy: "thread:worker-1",
+      gates: {
+        push: "verified" as const,
+        merge: "verified" as const,
+        deployment: "pending" as const,
+        deliverable: "verified" as const,
+        verification: "verified" as const,
+      },
+      pendingGates: [{ gate: "deployment" as const, reason: "Waiting for 6-hour release train" }],
+      obligations: [
+        {
+          kind: "deployment" as const,
+          reason: "Waiting for scheduled release verification",
+          owner: "thread:release-train",
+          nextEvent: "Release receipt from thread:release-train",
+          needsUserOutput: false,
+        },
+      ],
+      obligationCount: 1,
+      goalObligations: [],
+      goalObligationCount: 0,
+    };
+
+    // presentThreadShell forwards lifecycleSummary onto EnvironmentThreadShell
+    const utcNow = DateTime.makeUnsafe("2026-12-18T16:30:00.000Z");
+    const rawShell = {
+      createdBy: "user" as const,
+      creationSource: "web" as const,
+      id: "thread:raw-1" as ThreadId,
+      projectId: PROJ,
+      title: "Raw Shell",
+      providerInstanceId: "codex" as ProviderInstanceId,
+      modelSelection: { instanceId: "codex" as ProviderInstanceId, model: "gpt-5.4" },
+      runtimeMode: "full-access" as const,
+      interactionMode: "default" as const,
+      branch: null,
+      worktreePath: null,
+      lineage: {
+        parentThreadId: null,
+        relationshipToParent: null,
+        rootThreadId: "thread:raw-1" as ThreadId,
+      },
+      forkedFrom: null,
+      activeProviderThreadId: null,
+      latestRunId: "run-1" as RunId,
+      activeRunId: null,
+      status: "completed" as const,
+      pendingRuntimeRequest: null,
+      latestVisibleMessage: null,
+      latestUserMessageAt: null,
+      hasActionableProposedPlan: false,
+      itemCount: 2,
+      visibleItemCount: 2,
+      createdAt: utcNow,
+      updatedAt: utcNow,
+      archivedAt: null,
+      settledOverride: null,
+      settledAt: null,
+      deletedAt: null,
+      lifecycleSummary: baseSummary,
+    };
+    const presented = presentThreadShell(ENV, rawShell);
+    expect(presented.lifecycleSummary).toEqual(baseSummary);
+
+    // 1. Recorded operational obligation connects to peer thread in dependency graph
+    const releasePeer = makeThread({
+      id: "thread:release-train" as ThreadId,
+      title: "Release Train Coordinator",
+      runtime: {
+        status: "running",
+        activeRunId: "run-rel" as RunId,
+        providerInstanceId: "codex" as ProviderInstanceId,
+        providerName: "Codex",
+        lastError: null,
+        lastErrorClass: null,
+        updatedAt: "2026-12-18T16:55:00.000Z",
+      },
+    });
+    const waitingOwner = makeThread({
+      id: "thread:feature-a" as ThreadId,
+      title: "Feature A",
+      lifecycleSummary: baseSummary,
+    });
+    expect(extractLifecycleThreadRefs("Owner: thread:release-train, next mcp:peer-99.")).toEqual([
+      "thread:release-train",
+      "mcp:peer-99",
+    ]);
+    const graph = buildThreadDependencyGraph({
+      roots: [waitingOwner],
+      shells: [waitingOwner, releasePeer],
+      nowMs: NOW,
+    });
+    const dep = graph.get(`${ENV}:thread:feature-a`);
+    expect(dep?.activeCount).toBe(1);
+    expect(dep?.primaryChain[0]).toMatchObject({
+      kind: "thread_wait",
+      label: "Release Train Coordinator",
+      threadId: "thread:release-train",
+    });
+    const waitingStatus = classifyCanonicalThreadStatus({
+      thread: waitingOwner,
+      dependencies: dep,
+      nowMs: NOW,
+    });
+    expect(waitingStatus).toMatchObject({
+      state: "waiting",
+      group: "Waiting",
+      owner: "thread:release-train",
+      rootCause: "Waiting for scheduled release verification",
+      waitLabel: "Waiting on Release Train Coordinator",
+    });
+
+    // 2. Strict Needs you: user_action with needsUserOutput: false stays Waiting; needsUserOutput: true -> Needs you
+    const nonOutputUserAction = makeThread({
+      lifecycleSummary: {
+        ...baseSummary,
+        obligations: [
+          {
+            kind: "user_action",
+            reason: "External approval queued",
+            owner: "ops-review",
+            nextEvent: "Approval posted",
+            needsUserOutput: false,
+          },
+        ],
+      },
+    });
+    expect(
+      classifyCanonicalThreadStatus({ thread: nonOutputUserAction, nowMs: NOW }),
+    ).toMatchObject({
+      state: "waiting",
+      group: "Waiting",
+    });
+
+    const strictNeedsYou = makeThread({
+      lifecycleSummary: {
+        ...baseSummary,
+        obligations: [
+          {
+            kind: "user_action",
+            reason: "Confirm billing project change",
+            owner: "owner",
+            nextEvent: "User decision",
+            needsUserOutput: true,
+          },
+        ],
+      },
+    });
+    expect(classifyCanonicalThreadStatus({ thread: strictNeedsYou, nowMs: NOW })).toMatchObject({
+      state: "needs_you",
+      group: "Needs you",
+      owner: "owner",
+      rootCause: "Confirm billing project change",
+    });
+
+    // 3. Stopped and unknown obligations
+    const stoppedObligation = makeThread({
+      lifecycleSummary: {
+        ...baseSummary,
+        obligations: [
+          {
+            kind: "stopped",
+            reason: "Paused by owner Stop request",
+            owner: "owner",
+            nextEvent: "Explicit resume",
+            needsUserOutput: true,
+          },
+        ],
+      },
+    });
+    expect(classifyCanonicalThreadStatus({ thread: stoppedObligation, nowMs: NOW })).toMatchObject({
+      state: "stopped",
+      group: "Stopped",
+    });
+
+    const unknownObligation = makeThread({
+      lifecycleSummary: {
+        ...baseSummary,
+        obligations: [
+          {
+            kind: "unknown",
+            reason: "Remote state could not be verified",
+            owner: "remote-host",
+            nextEvent: "Reconnect",
+            needsUserOutput: false,
+          },
+        ],
+      },
+    });
+    expect(classifyCanonicalThreadStatus({ thread: unknownObligation, nowMs: NOW })).toMatchObject({
+      state: "unknown",
+      group: "Unknown",
+    });
+
+    // 4. Stop run ALWAYS beats a recorded receipt (never overridden)
+    const stoppedRunWithReceipt = makeThread({
+      latestRun: {
+        runId: "run-1" as RunId,
+        status: "cancelled",
+        requestedAt: "2026-12-18T16:00:00.000Z",
+        startedAt: "2026-12-18T16:01:00.000Z",
+        completedAt: "2026-12-18T16:10:00.000Z",
+        assistantMessageId: null,
+      },
+      lifecycleSummary: baseSummary,
+    });
+    expect(
+      classifyCanonicalThreadStatus({ thread: stoppedRunWithReceipt, nowMs: NOW }),
+    ).toMatchObject({
+      state: "stopped",
+      group: "Stopped",
+    });
+
+    // 5. Pending delivery gate without obligations -> Waiting
+    const pendingGateOnly = makeThread({
+      lifecycleSummary: {
+        ...baseSummary,
+        obligations: [],
+        obligationCount: 0,
+      },
+    });
+    expect(classifyCanonicalThreadStatus({ thread: pendingGateOnly, nowMs: NOW })).toMatchObject({
+      state: "waiting",
+      group: "Waiting",
+      rootCause: "Waiting for 6-hour release train",
+    });
+
+    // 6. Expired & superseded receipts -> Unknown (evaluated client-side against nowMs)
+    const expiredReceipt = makeThread({
+      lifecycleSummary: {
+        ...baseSummary,
+        validUntil: "2026-12-18T16:45:00.000Z",
+      },
+    });
+    expect(classifyCanonicalThreadStatus({ thread: expiredReceipt, nowMs: NOW })).toMatchObject({
+      state: "unknown",
+      group: "Unknown",
+      label: "Receipt expired",
+    });
+
+    const supersededRun = makeThread({
+      latestRun: {
+        runId: "run-2" as RunId,
+        status: "completed",
+        requestedAt: "2026-12-18T16:40:00.000Z",
+        startedAt: "2026-12-18T16:40:05.000Z",
+        completedAt: "2026-12-18T16:50:00.000Z",
+        assistantMessageId: null,
+      },
+      lifecycleSummary: baseSummary,
+    });
+    expect(classifyCanonicalThreadStatus({ thread: supersededRun, nowMs: NOW })).toMatchObject({
+      state: "unknown",
+      group: "Unknown",
+      label: "Receipt superseded",
+    });
+
+    // 7. Pending goal obligations persist across runs and past validUntil
+    const openGoal = makeThread({
+      latestRun: {
+        runId: "run-2" as RunId,
+        status: "completed",
+        requestedAt: "2026-12-18T16:40:00.000Z",
+        startedAt: "2026-12-18T16:40:05.000Z",
+        completedAt: "2026-12-18T16:50:00.000Z",
+        assistantMessageId: null,
+      },
+      lifecycleSummary: {
+        ...baseSummary,
+        validUntil: "2026-12-18T16:45:00.000Z",
+        goalScope: "Full fleet cleanup",
+        goalObligations: [
+          {
+            kind: "dependency",
+            reason: "Cleanup job still running on worker node",
+            owner: "cleanup-worker",
+            nextEvent: "Cleanup completion receipt",
+            needsUserOutput: false,
+          },
+        ],
+        goalObligationCount: 1,
+      },
+    });
+    expect(classifyCanonicalThreadStatus({ thread: openGoal, nowMs: NOW })).toMatchObject({
+      state: "waiting",
+      group: "Waiting",
+      owner: "cleanup-worker",
+      rootCause: "Cleanup job still running on worker node",
+    });
+
+    // 8. Scoped deployment N/A -> display-only Ready to resolve (never auto-settled)
+    const scopedWorker = makeThread({
+      lifecycleSummary: {
+        ...baseSummary,
+        gates: {
+          push: "verified",
+          merge: "verified",
+          deployment: "not_applicable",
+          deliverable: "verified",
+          verification: "verified",
+        },
+        pendingGates: [],
+        obligations: [],
+        obligationCount: 0,
+        scopedDeploymentExempt: true,
+      },
+    });
+    expect(classifyCanonicalThreadStatus({ thread: scopedWorker, nowMs: NOW })).toMatchObject({
+      state: "finished",
+      group: "Finished",
+      readyToResolve: true,
+      label: "Ready to resolve · deployment N/A",
+    });
+  });
+
+  it("distinguishes Planned (never started) and Paused (snoozed) from Finished, and fixes r4 engine defects", () => {
+    const planned = makeThread({
+      latestRun: null,
+      itemCount: 0,
+      visibleItemCount: 0,
+    });
+    expect(classifyCanonicalThreadStatus({ thread: planned, nowMs: NOW })).toMatchObject({
+      state: "planned",
+      group: "Planned",
+      label: "Planned",
+    });
+
+    const paused = makeThread({
+      snoozedUntil: "2026-12-18T18:00:00.000Z",
+      snoozedAt: "2026-12-18T16:50:00.000Z",
+    });
+    expect(classifyCanonicalThreadStatus({ thread: paused, nowMs: NOW })).toMatchObject({
+      state: "paused",
+      group: "Planned",
+      label: "Paused",
+    });
+
+    // Peer-tool fallback without activeWork.label returns "Waiting on another thread"
+    const peerWaitNoLabel = makeThread({
+      runtime: {
+        status: "running",
+        activeRunId: "run-1" as RunId,
+        providerInstanceId: "codex" as ProviderInstanceId,
+        providerName: "Codex",
+        lastError: null,
+        lastErrorClass: null,
+        updatedAt: "2026-12-18T16:59:00.000Z",
+      },
+      activeWork: {
+        label: undefined as unknown as string,
+        startedAt: "2026-12-18T16:58:00.000Z",
+        kind: "thread",
+      },
+    });
+    expect(classifyCanonicalThreadStatus({ thread: peerWaitNoLabel, nowMs: NOW })).toMatchObject({
+      state: "waiting",
+      waitLabel: "Waiting on another thread",
+    });
+
+    // Tightened OOM regex rejects unrelated RAM status + SIGKILL
+    expect(detectOomFailure("RAM 2GB free; SIGKILL")).toBe(false);
+    expect(detectOomFailure("Process killed by signal 9 (memory pressure)")).toBe(true);
+    expect(detectOomFailure("cgroup memory exhausted; SIGKILL")).toBe(true);
+
+    // Timeline liveMinMs excludes stale Needs you roots when an active Working thread exists
+    const liveWorking = makeThread({
+      id: "thread:live-work" as ThreadId,
+      runtime: {
+        status: "running",
+        activeRunId: "run-live" as RunId,
+        providerInstanceId: "codex" as ProviderInstanceId,
+        providerName: "Codex",
+        lastError: null,
+        lastErrorClass: null,
+        updatedAt: "2026-12-18T16:59:00.000Z",
+      },
+      latestRun: {
+        runId: "run-live" as RunId,
+        status: "running",
+        requestedAt: "2026-12-18T16:50:00.000Z",
+        startedAt: "2026-12-18T16:50:00.000Z",
+        completedAt: null,
+        assistantMessageId: null,
+      },
+    });
+    const staleNeedsYou = makeThread({
+      id: "thread:old-needs-you" as ThreadId,
+      hasPendingApprovals: true,
+      latestRun: {
+        runId: "run-old" as RunId,
+        status: "completed",
+        requestedAt: "2026-12-12T10:00:00.000Z",
+        startedAt: "2026-12-12T10:00:00.000Z",
+        completedAt: "2026-12-12T10:05:00.000Z",
+        assistantMessageId: null,
+      },
+    });
+    const statuses = new Map([
+      [
+        `${ENV}:thread:live-work`,
+        classifyCanonicalThreadStatus({ thread: liveWorking, nowMs: NOW }),
+      ],
+      [
+        `${ENV}:thread:old-needs-you`,
+        classifyCanonicalThreadStatus({ thread: staleNeedsYou, nowMs: NOW }),
+      ],
+    ]);
+    const timeline = buildDependencyTimeline({
+      threads: [liveWorking, staleNeedsYou],
+      statuses,
+      dependencies: new Map(),
+      nowMs: NOW,
+    });
+    expect(timeline.minMs).toBe(Date.parse("2026-12-18T16:50:00.000Z"));
+  });
+
+  it("keeps expired and superseded goal obligations visible in Waiting without summoning Needs you", () => {
+    const goalObligation = {
+      kind: "user_action" as const,
+      reason: "Approve production cutover window",
+      owner: "owner",
+      nextEvent: "Owner replies with window",
+      needsUserOutput: true,
+    };
+    const baseSummary = {
+      runId: "run-1",
+      acceptanceRevision: "run-1",
+      requestedAt: "2026-12-18T10:00:00.000Z",
+      recordedAt: "2026-12-18T10:05:00.000Z",
+      validUntil: "2026-12-18T20:00:00.000Z",
+      kind: "code" as const,
+      scope: "Rollout",
+      reportedBy: "worker",
+      gates: {
+        push: "verified" as const,
+        merge: "verified" as const,
+        deployment: "pending" as const,
+        deliverable: "verified" as const,
+        verification: "verified" as const,
+      },
+      pendingGates: [],
+      obligations: [],
+      obligationCount: 0,
+      goalObligations: [goalObligation],
+      goalObligationCount: 1,
+    };
+
+    // Current receipt -> Needs you
+    const currentThread = makeThread({
+      id: "thread:goal-current" as ThreadId,
+      latestRun: {
+        runId: "run-1" as RunId,
+        status: "completed",
+        requestedAt: "2026-12-18T10:00:00.000Z",
+        startedAt: "2026-12-18T10:00:00.000Z",
+        completedAt: "2026-12-18T10:04:00.000Z",
+        assistantMessageId: null,
+      },
+      lifecycleSummary: baseSummary,
+    });
+    expect(classifyCanonicalThreadStatus({ thread: currentThread, nowMs: NOW }).state).toBe(
+      "needs_you",
+    );
+
+    // Expired receipt -> Waiting (still visible, does NOT summon Needs you)
+    const expiredThread = makeThread({
+      id: "thread:goal-expired" as ThreadId,
+      latestRun: currentThread.latestRun,
+      lifecycleSummary: { ...baseSummary, validUntil: "2026-12-18T11:00:00.000Z" },
+    });
+    const expiredResult = classifyCanonicalThreadStatus({ thread: expiredThread, nowMs: NOW });
+    expect(expiredResult.state).toBe("waiting");
+    expect(expiredResult.group).toBe("Waiting");
+
+    // Superseded receipt (different completed run) -> Waiting (does NOT summon Needs you)
+    const supersededThread = makeThread({
+      id: "thread:goal-superseded" as ThreadId,
+      latestRun: {
+        ...currentThread.latestRun!,
+        runId: "run-2" as RunId,
+      },
+      lifecycleSummary: baseSummary,
+    });
+    const supersededResult = classifyCanonicalThreadStatus({
+      thread: supersededThread,
+      nowMs: NOW,
+    });
+    expect(supersededResult.state).toBe("waiting");
+    expect(supersededResult.group).toBe("Waiting");
   });
 });

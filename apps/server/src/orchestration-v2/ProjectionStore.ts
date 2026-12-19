@@ -1,4 +1,5 @@
 import { withReadSnapshot } from "@specweave-studio/shared/nodeSqliteClient";
+import { summarizeLifecycleReceipt } from "@specweave-studio/shared/threadLifecycleEvidence";
 import {
   answeredRuntimeRequestCopy,
   supersededMessageUserInputRequest,
@@ -400,6 +401,10 @@ export interface ProjectionRecordFilter {
   readonly runIds?: ReadonlyArray<RunId>;
   readonly turnItemTypes?: ReadonlyArray<OrchestrationV2TurnItem["type"]>;
   readonly turnItemStatuses?: ReadonlyArray<OrchestrationV2TurnItem["status"]>;
+  /** Restricts subagents only to rows linked to this child thread ID. */
+  readonly subagentChildThreadId?: ThreadId;
+  /** Restricts subagents only to rows with this origin. */
+  readonly subagentOrigin?: OrchestrationV2Subagent["origin"];
 }
 export type ProjectionRecordField = Exclude<
   keyof OrchestrationV2ThreadProjection,
@@ -1816,6 +1821,13 @@ function runlessSubagentActivity(projection: OrchestrationV2ThreadProjection): {
   return status === null || node === undefined ? null : { status, startedAt: node.startedAt };
 }
 
+function lifecycleSummaryField(
+  thread: Pick<OrchestrationV2ThreadProjection["thread"], "lifecycleReceipt" | "lifecycleRevision">,
+): Pick<OrchestrationV2ThreadShell, "lifecycleSummary"> {
+  const summary = summarizeLifecycleReceipt(thread.lifecycleReceipt, thread.lifecycleRevision);
+  return summary === null ? {} : { lifecycleSummary: summary };
+}
+
 export function threadShellFromProjection(
   projection: OrchestrationV2ThreadProjection,
   nativeSubagent: Pick<OrchestrationV2Subagent, "status" | "completedAt"> | null = null,
@@ -2080,6 +2092,7 @@ export function threadShellFromProjection(
     settledOverride: projection.thread.settledOverride,
     settledAt: projection.thread.settledAt,
     unsettledAt: projection.thread.unsettledAt ?? null,
+    ...lifecycleSummaryField(projection.thread),
     snoozedUntil: projection.thread.snoozedUntil ?? null,
     snoozedAt: projection.thread.snoozedAt ?? null,
     pinnedAt: projection.thread.pinnedAt ?? null,
@@ -2539,6 +2552,7 @@ function shellFromState(input: {
     settledOverride: input.state.thread.settledOverride,
     settledAt: input.state.thread.settledAt,
     unsettledAt: input.state.thread.unsettledAt ?? null,
+    ...lifecycleSummaryField(input.state.thread),
     snoozedUntil: input.state.thread.snoozedUntil ?? null,
     snoozedAt: input.state.thread.snoozedAt ?? null,
     pinnedAt: input.state.thread.pinnedAt ?? null,
@@ -4000,11 +4014,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             SELECT payload_json
             FROM orchestration_v2_projection_subagents
             WHERE thread_id = ${threadId}
+              ${filter?.subagentChildThreadId === undefined ? sql`` : sql`AND child_thread_id = ${filter.subagentChildThreadId}`}
+              ${filter?.subagentOrigin === undefined ? sql`` : sql`AND origin = ${filter.subagentOrigin}`}
             ORDER BY COALESCE(started_at, ''), subagent_id ASC
           `
               : sql<PayloadRow>`
             SELECT payload_json FROM orchestration_v2_projection_subagents
             WHERE thread_id = ${threadId}
+              ${filter?.subagentChildThreadId === undefined ? sql`` : sql`AND child_thread_id = ${filter.subagentChildThreadId}`}
+              ${filter?.subagentOrigin === undefined ? sql`` : sql`AND origin = ${filter.subagentOrigin}`}
               AND (status IN ('pending','starting','running','waiting')
                 OR run_id IN (SELECT value FROM json_each(${cohortRunIds}))
                 OR parent_node_id IN (SELECT value FROM json_each(${cohortNodeIds})))

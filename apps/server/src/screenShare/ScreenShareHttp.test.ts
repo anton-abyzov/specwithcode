@@ -7,7 +7,7 @@
  * proves the glue between a socket and those rules runs.
  */
 import * as NodeHttp from "node:http";
-import * as Net from "node:net";
+import * as NodeNet from "node:net";
 
 import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -16,6 +16,7 @@ import {
   AuthAccessWriteScope,
   AuthOrchestrationReadScope,
   encodeScreenShareHostFrame,
+  packScreenShareUnlock,
   decodeScreenShareHostFrame,
   MACHINE_COLOR_IDS,
   SCREEN_SHARE_CLOSE_ENDED,
@@ -102,10 +103,12 @@ const OFFICE = "env-office-machine";
 
 /** 1519: what the screen sharing routes log about refusals, to prove each one leaves a line. */
 const refusalLines: Array<string> = [];
+const routeLog: Array<string> = [];
 const refusalLogger = Logger.layer(
   [
     Logger.make(({ message, fiber }) => {
       const text = JSON.stringify(message);
+      routeLog.push(text, JSON.stringify(fiber.getRef(References.CurrentLogAnnotations)));
       if (!text.includes("Refused a screen sharing setup request")) return;
       refusalLines.push(
         `${text} ${JSON.stringify(fiber.getRef(References.CurrentLogAnnotations))}`,
@@ -313,7 +316,7 @@ const upgradeStatus = (url: string) =>
     () =>
       new Promise<number>((resolve, reject) => {
         const { hostname, port, pathname, search } = new URL(url);
-        const socket = Net.connect(Number(port), hostname, () => {
+        const socket = NodeNet.connect(Number(port), hostname, () => {
           socket.write(
             [
               `GET ${pathname}${search} HTTP/1.1`,
@@ -529,6 +532,8 @@ describe("the viewer socket", () => {
         assert.strictEqual(named.kind, "connect");
         // Not linked to a machine: it is named as it was approved, and no more.
         assert.isFalse("machine" in named);
+        // 1958: and the host does not read it as a proven machine link.
+        assert.isFalse("linked" in named);
       }),
     ),
   );
@@ -558,17 +563,23 @@ describe("the viewer socket", () => {
         assert.include(MACHINE_COLOR_IDS as ReadonlyArray<string>, machine.color);
         assert.strictEqual(named.label, "Work laptop");
         assert.strictEqual(named.claimedLabel, "Renamed laptop");
+        // 1958: a proven link the host can gate the lock screen on.
+        assert.strictEqual(named.linked, true);
 
-        // Linked to a machine this machine's records do not name: no machine name.
+        // Linked to a machine this machine's records do not name: no machine name,
+        // and still a proven link (1958).
         assert.isTrue(yield* server.linkTo("env-nobody-listed"));
-        assert.isFalse("machine" in (yield* openedAs));
+        const unnamed = yield* openedAs;
+        assert.isFalse("machine" in unnamed);
+        assert.strictEqual(unnamed.linked, true);
       }),
     ),
   );
 
-  it.live("passes one whole handshake and a sealed record that only the two ends can open", () =>
+  it.live("passes a sealed Unlock through both sockets without logging its contents", () =>
     live(
       Effect.gen(function* () {
+        routeLog.length = 0;
         const device = yield* makeDevice;
         const server = yield* startServer(device.thumbprint);
         const host = yield* attachedHost(server);
@@ -658,14 +669,41 @@ describe("the viewer socket", () => {
         assert.strictEqual(record.type, SCREEN_SHARE_RECORD.state);
         assert.deepStrictEqual(JSON.parse(decoder.decode(record.data)), state);
 
-        const back = yield* Effect.promise(() =>
-          makeScreenShareSealer(answer.keys.toTarget, sid).seal(SCREEN_SHARE_RECORD.end, json({})),
+        const marker = "test-only-λ-1958";
+        const body = packScreenShareUnlock(marker);
+        if (typeof body === "string") throw new Error(body);
+        const sealer = makeScreenShareSealer(answer.keys.toTarget, sid);
+        const opener = makeScreenShareOpener(accepted.keys.toTarget, sid);
+        const request = yield* Effect.promise(() =>
+          sealer.seal(SCREEN_SHARE_RECORD.unlock, body).finally(() => body.fill(0)),
         );
+        yield* viewer.send(wire(SCREEN_SHARE_WIRE.sealed, request));
+        const received = yield* fromViewer;
+        assert.isFalse(Buffer.from(received).includes(Buffer.from(marker)));
+        const unlocked = yield* Effect.promise(() => opener.open(received.subarray(1)));
+        try {
+          assert.strictEqual(unlocked.type, SCREEN_SHARE_RECORD.unlock);
+          assert.strictEqual(unlocked.data.length, 256);
+          assert.strictEqual(
+            decoder.decode(unlocked.data.subarray(1, unlocked.data[0]! + 1)),
+            marker,
+          );
+        } finally {
+          unlocked.data.fill(0);
+        }
+        assert.include(routeLog.join(" "), "A device asked to view");
+        for (const representation of [
+          marker,
+          Buffer.from(marker).toString("hex"),
+          Buffer.from(marker).toString("base64"),
+        ]) {
+          assert.notInclude(routeLog.join(" "), representation);
+        }
+
+        const back = yield* Effect.promise(() => sealer.seal(SCREEN_SHARE_RECORD.end, json({})));
         yield* viewer.send(wire(SCREEN_SHARE_WIRE.sealed, back));
         const returned = yield* fromViewer;
-        const end = yield* Effect.promise(() =>
-          makeScreenShareOpener(accepted.keys.toTarget, sid).open(returned.subarray(1)),
-        );
+        const end = yield* Effect.promise(() => opener.open(returned.subarray(1)));
         assert.strictEqual(end.type, SCREEN_SHARE_RECORD.end);
       }),
     ),

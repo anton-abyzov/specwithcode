@@ -400,6 +400,10 @@
       "types": "./src/liveAgent/planStatus.ts",
       "import": "./src/liveAgent/planStatus.ts"
     },
+    "./liveAgent/modelSelection": {
+      "types": "./src/liveAgent/modelSelection.ts",
+      "import": "./src/liveAgent/modelSelection.ts"
+    },
     "./liveAgent/commandLines": {
       "types": "./src/liveAgent/commandLines.ts",
       "import": "./src/liveAgent/commandLines.ts"

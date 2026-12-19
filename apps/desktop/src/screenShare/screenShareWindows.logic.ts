@@ -15,6 +15,17 @@ import {
 } from "./screenShareViewerName.logic.ts";
 
 export const SCREEN_SHARE_PROMPT_SIZE = { width: 460, height: 268 } as const;
+/** 1958: the control prompt also carries the Can unlock box and its sentence. */
+export const SCREEN_SHARE_CONTROL_PROMPT_SIZE = { width: 460, height: 372 } as const;
+/** The prompt window is reused for both kinds, so its size follows the kind it shows. */
+export const promptSize = (kind: ScreenSharePromptView["kind"]) =>
+  kind === "control" ? SCREEN_SHARE_CONTROL_PROMPT_SIZE : SCREEN_SHARE_PROMPT_SIZE;
+/**
+ * 1958 (AC-76): what Can unlock means, word for word in the consent prompt and
+ * in Settings. A literal, never escaped: it holds no text from outside.
+ */
+export const SCREEN_SHARE_UNLOCK_SENTENCE =
+  "It can also type this Mac's login password at the lock screen to unlock it. That password also opens the keychain and FileVault. Persi never keeps it.";
 /** Wide enough for a machine's name with its fleet label and ID; a longer line ends in an ellipsis. */
 export const SCREEN_SHARE_BANNER_SIZE = { width: 620, height: 44 } as const;
 
@@ -140,8 +151,8 @@ ${claimed}${code}${actions}
   );
 };
 
-const PROMPT_STYLE = `
-#panel { margin: 2px; padding: 18px 20px; height: ${SCREEN_SHARE_PROMPT_SIZE.height - 4}px; border: 1px solid var(--line); border-radius: 16px; background: var(--base); display: flex; flex-direction: column; gap: 6px; }
+const CONTROL_PROMPT_STYLE = `
+#panel { overflow: auto; overflow-wrap: anywhere; margin: 2px; padding: 18px 20px; height: ${SCREEN_SHARE_CONTROL_PROMPT_SIZE.height - 4}px; border: 1px solid var(--line); border-radius: 16px; background: var(--base); display: flex; flex-direction: column; gap: 6px; }
 h1 { margin: 0; font-size: 15px; line-height: 22px; font-weight: 600; }
 p { margin: 0; }
 .soft { color: var(--soft); }
@@ -149,17 +160,25 @@ p { margin: 0; }
 #actions { display: flex; gap: 8px; margin-top: auto; }
 .gap { flex: 1; }
 .primary { background: var(--accent); color: #fff; }
+.check { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-weight: 500; }
+.check input { margin: 0; width: 14px; height: 14px; accent-color: var(--accent); }
 ${DOT_STYLE}`;
 
-/** 1519: a device that views this screen asks to control it. Deny, or allow for good with authentication. */
+/**
+ * 1519: a device that views this screen asks to control it. Deny, or allow for good with
+ * authentication. 1958: with a "Can unlock this Mac" box, ticked by default; the preload reads it
+ * when Always allow is clicked, and the same Touch ID approves both.
+ */
 const controlPromptHtml = (view: ScreenSharePromptView, who: string, claimed: string): string =>
   page(
     "Screen control request",
-    PROMPT_STYLE,
+    CONTROL_PROMPT_STYLE,
     `<main id="panel" role="alertdialog" aria-labelledby="title">
 <h1 id="title">${who} wants to control this Mac</h1>
 <p class="soft">It could click, scroll and press keys here, now and later, with nobody at this Mac. It can type anywhere, password fields included. A banner stays on screen while it controls, with Stop.</p>
-${claimed}<div id="actions"><button id="deny">Deny</button><span class="gap"></span><button id="always" class="primary">Always allow control</button></div>
+${claimed}<label class="check"><input type="checkbox" id="canUnlock" checked aria-describedby="canUnlockNote"> Can unlock this Mac</label>
+<p class="soft small" id="canUnlockNote">${SCREEN_SHARE_UNLOCK_SENTENCE}</p>
+<div id="actions"><button id="deny">Deny</button><span class="gap"></span><button id="always" class="primary">Always allow control</button></div>
 <p class="soft small">Allowing asks for Touch ID or your password. <span id="left"></span></p>
 </main>`,
     { window: "prompt", sid: view.sid, expires: String(view.expiresAt), kind: "control" },
@@ -184,7 +203,7 @@ export const bannerHtml = (view: ScreenShareBannerView): string => {
 #stop { background: #fff; color: #1a1a1a; font-weight: 600; padding: 4px 14px; -webkit-app-region: no-drag; }
 ${DOT_STYLE}`,
     `<main id="bar" role="status">
-<span id="who"><span id="name">${banner.name}</span><span id="fixed">${banner.id} is ${view.controlling === true ? "controlling" : "viewing"} this screen</span></span>
+<span id="who"><span id="name">${banner.name}</span><span id="fixed">${banner.id} ${view.unlocked && view.controlling ? "unlocked this Mac and is controlling it" : view.controlling ? "is controlling this screen" : "is viewing this screen"}</span></span>
 <span id="elapsed">00:00</span><span class="gap"></span><button id="stop">Stop</button>
 </main>`,
     { window: "banner", started: String(view.startedAt) },
@@ -192,7 +211,13 @@ ${DOT_STYLE}`,
 };
 
 export type ScreenShareWindowAction =
-  | { readonly window: "prompt"; readonly sid: string; readonly answer: "deny" | "once" | "always" }
+  | {
+      readonly window: "prompt";
+      readonly sid: string;
+      readonly answer: "deny" | "once" | "always";
+      /** 1958: Can unlock was ticked when Always allow was clicked. Only ever with `always`. */
+      readonly unlock?: true;
+    }
   | { readonly window: "banner"; readonly action: "stop" }
   /** 1519 security review: the banner's page is loaded and its Stop button is wired. */
   | { readonly window: "banner"; readonly action: "ready" };
@@ -210,7 +235,11 @@ export const parseWindowAction = (value: unknown): ScreenShareWindowAction | nul
     typeof message.sid === "string" &&
     (message.answer === "deny" || message.answer === "once" || message.answer === "always")
   )
-    return { window: "prompt", sid: message.sid, answer: message.answer };
+    // 1958: unlock rides only on Always allow and only as `true`; anything else is no unlock,
+    // and the answer itself still counts.
+    return message.answer === "always" && message.unlock === true
+      ? { window: "prompt", sid: message.sid, answer: "always", unlock: true }
+      : { window: "prompt", sid: message.sid, answer: message.answer };
   return null;
 };
 

@@ -3,7 +3,7 @@
 //
 // Under control every key and click reaches this Mac: a browser in front, a
 // password field, macOS secure input and a system prompt stop nothing (the
-// owner removed 1490 D-04 on November 30, 2026). Only a lock stops input.
+// owner removed 1490 D-04 on November 30, 2026). Lock-screen rules follow below.
 //
 // D-19 (1958, December 18, 2026, superseding D-02 for a gate-3 host): a lock is either hard
 // ("locked": the session unreadable, another user on the console, a login not done) or the

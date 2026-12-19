@@ -17,19 +17,22 @@ import {
   type ProjectAttention,
 } from "@specweave-studio/client-runtime/state/projectAttention";
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
-import { buildThreadDependencyGraph } from "@specweave-studio/client-runtime/state/thread-status-engine";
+import {
+  buildThreadDependencyGraph,
+  classifyCanonicalThreadStatus,
+  type CanonicalThreadState,
+} from "@specweave-studio/client-runtime/state/thread-status-engine";
 import { LaptopIcon, WifiOffIcon } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { useNowMinute } from "../../../hooks/useNowMinute";
+import { useLifecycleNow } from "../../../hooks/useLifecycleNow";
 import { useEnvironments } from "../../../state/environments";
 import { useMachineIdentities } from "../../../studio/machineIdentity";
 import { useMachineNicknames } from "../../../studio/machineNickname";
 import { boardThreadWait, type BoardWait } from "../../../studio/boardNeedsYou";
 import { BOARD_CARD_THREADS, boardThreadOrder } from "../../../studio/projectBoardModel";
-import { projectThreadGroup, threadAttentionNote } from "../../../studio/projectWorkspaceModel";
+import { threadAttentionNote } from "../../../studio/projectWorkspaceModel";
 import {
-  nowFromMinute,
   THREAD_TONE_LABELS,
   threadStatusWord,
   threadTone,
@@ -51,6 +54,10 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
 export interface BoardThread {
   readonly thread: EnvironmentThreadShell;
   readonly tone: ThreadTone;
+  /** Canonical status from the shared engine. */
+  readonly canonicalState?: CanonicalThreadState | undefined;
+  /** Optional recorded open-reason or failure detail for hover tooltips. */
+  readonly detail?: string | null | undefined;
   /** True when the Threads pane groups this thread in "Needs you". */
   readonly needsYou?: boolean;
   /** What it waits on the person for and how to resolve it; null when it waits for nothing. */
@@ -210,7 +217,7 @@ export function useBoardThreads(input: {
   readonly loaders: ReactNode;
 } {
   const { threads, allShells, machineLabels, coordinatorIds, delegation, attention } = input;
-  const now = nowFromMinute(useNowMinute());
+  const now = useLifecycleNow(allShells ?? threads);
   // The thread list is a new array on every update of any thread. A page whose
   // threads and newest change are the same keeps its object, so its loader rests.
   const held = useRef(new Map<string, BoardThreadPage>());
@@ -334,13 +341,22 @@ export function useBoardThreads(input: {
         attentionRoot,
         delegation: delegationMap?.get(key),
         dependencies: dependencies.get(key),
+        nowMs: now,
       };
+      const canonical = classifyCanonicalThreadStatus({
+        thread,
+        hostOffline: offline,
+        ...statusContext,
+      });
+      const needsYou = canonical.group === "Needs you";
       const held = grouped.get(incrementId) ?? [];
       held.push({
         thread,
         tone: threadTone(thread, offline, statusContext),
-        needsYou: projectThreadGroup(thread, offline, statusContext) === "Needs you",
-        wait: boardThreadWait(thread, offline, { lead, coordinatorThreadId }),
+        canonicalState: canonical.state,
+        detail: canonical.detail,
+        needsYou,
+        wait: needsYou ? boardThreadWait(thread, offline, { lead, coordinatorThreadId }) : null,
         status: threadStatusWord(
           thread,
           offline,
@@ -374,6 +390,7 @@ export function useBoardThreads(input: {
     machineLabels,
     nickname,
     notes,
+    now,
     reachStates,
     threads,
     unreachable,
@@ -432,6 +449,36 @@ export function BoardMachineMark({
   );
 }
 
+const CANONICAL_BOARD_LABELS: Record<CanonicalThreadState, string> = {
+  needs_you: "Needs you",
+  working: "Working",
+  waiting: "Waiting",
+  failed: "Run failed",
+  stopped: "Stopped",
+  planned: "Planned",
+  paused: "Paused",
+  unknown: "Unknown",
+  finished: "Finished",
+  resolved: "Resolved",
+};
+
+/**
+ * Canonical status label for a board thread line. Uses the specific status word
+ * when available, otherwise falls back to the thread's canonical state so
+ * planned and unverified finished threads remain distinguishable and never
+ * regress to an opaque "Idle" label.
+ */
+export function boardThreadStatusLabel(
+  entry: Pick<BoardThread, "status" | "canonicalState" | "tone">,
+): string {
+  return (
+    entry.status ??
+    (entry.canonicalState
+      ? CANONICAL_BOARD_LABELS[entry.canonicalState]
+      : THREAD_TONE_LABELS[entry.tone])
+  );
+}
+
 /** A card's thread lines: each opens its thread. */
 export function BoardThreadLines({
   threads,
@@ -455,23 +502,32 @@ export function BoardThreadLines({
   return (
     <ul className="sws-board-threads" aria-label="Threads on this increment">
       {shown.map((entry) => {
+        const canonicalLabel = boardThreadStatusLabel(entry);
+        const visibleStatus =
+          entry.status ??
+          (entry.canonicalState && entry.canonicalState !== "resolved"
+            ? CANONICAL_BOARD_LABELS[entry.canonicalState]
+            : null);
         const statusDetail = (() => {
-          if (!entry.status) return THREAD_TONE_LABELS[entry.tone];
-          if (entry.status.startsWith("Answer needed")) {
+          const base = visibleStatus ?? canonicalLabel;
+          if (base.startsWith("Answer needed")) {
             const prompt = entry.thread.source?.pendingRuntimeRequest?.prompt
               ?.replace(/\s+/gu, " ")
               .trim();
-            return prompt ? `Answer needed · ${prompt}` : entry.status;
+            return prompt ? `Answer needed · ${prompt}` : base;
           }
-          if (entry.status.startsWith("Reply needed")) {
+          if (base.startsWith("Reply needed")) {
             const note = threadAttentionNote(entry.thread)?.trim();
-            return note ? `Reply needed · ${note}` : entry.status;
+            return note ? `Reply needed · ${note}` : base;
           }
-          if (entry.status.startsWith("Queue held")) {
+          if (base.startsWith("Queue held")) {
             const note = threadAttentionNote(entry.thread)?.trim();
-            return note ? `Queue held · ${note}` : entry.status;
+            return note ? `Queue held · ${note}` : base;
           }
-          return entry.status;
+          if (entry.detail && !base.includes(entry.detail)) {
+            return `${base} · ${entry.detail}`;
+          }
+          return base;
         })();
         const tooltipParts = [entry.thread.title, statusDetail];
         if (entry.boundTaskId) tooltipParts.push(`Task ${entry.boundTaskId}`);
@@ -492,7 +548,7 @@ export function BoardThreadLines({
                     type="button"
                     className="sws-board-thread"
                     data-tone={entry.tone}
-                    aria-label={`Open thread ${entry.thread.title}, ${THREAD_TONE_LABELS[entry.tone]}`}
+                    aria-label={`Open thread ${entry.thread.title}, ${canonicalLabel}`}
                     onClick={() => onOpen(entry.thread)}
                   />
                 }
@@ -511,7 +567,7 @@ export function BoardThreadLines({
                 onPickMachine={canPickMachine ? onPickMachine : undefined}
               />
             ) : null}
-            {entry.status ? (
+            {visibleStatus ? (
               <Tooltip>
                 <TooltipTrigger
                   render={
@@ -519,12 +575,12 @@ export function BoardThreadLines({
                       type="button"
                       className="sws-board-thread-status"
                       data-tone={entry.tone}
-                      aria-label={`Open thread ${entry.thread.title}: ${entry.status}`}
+                      aria-label={`Open thread ${entry.thread.title}: ${visibleStatus}`}
                       onClick={() => onOpen(entry.thread)}
                     />
                   }
                 >
-                  {entry.status}
+                  {visibleStatus}
                 </TooltipTrigger>
                 <TooltipPopup side="bottom">{tooltipText}</TooltipPopup>
               </Tooltip>

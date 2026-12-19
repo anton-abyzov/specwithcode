@@ -61,6 +61,10 @@ export function classifyProjectTreeSession(thread: EnvironmentThreadShell): {
       return { status: "working", label: "Working" };
     case "waiting":
       return { status: "working", label: "Waiting for background work" };
+    case "stopped":
+      return { status: "ready", label: "Stopped" };
+    case "unknown":
+      return { status: "attention", label: "Unknown" };
   }
   if (thread.hasActionableProposedPlan) return { status: "attention", label: "Plan ready" };
   if (thread.settledOverride === "settled") return { status: "resolved", label: "Resolved" };

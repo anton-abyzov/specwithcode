@@ -3038,8 +3038,8 @@ export function parseSpeechSecret(value: unknown): LiveAgentSpeechSecret | null 
 /** The lowest reasoning effort a preset accepts, for the quickest answer on a screen task. */
 export type LiveAgentReasoningEffort = "none" | "low";
 
-// Published standard input/output USD per million tokens. Terra and Astra: official model pages
-// checked December 16, 2026 (https://developers.openai.com/api/docs/models/), both take image
+// Published standard input/output USD per million tokens. Terra, Astra, and Luna: official model
+// pages checked December 19, 2026 (https://developers.openai.com/api/docs/models/), all take image
 // input. Availability depends on the API account. Keep the pair in one patch: changing a model
 // separately clears its prices and consent.
 //
@@ -3073,6 +3073,17 @@ export const LIVE_AGENT_VISION_MODELS = [
     effort: "low",
     imageRule: "patch32",
     stepMs: 1696,
+  },
+  {
+    value: "gpt-6-luna",
+    label: "GPT-6 Luna",
+    hint: "Lowest-cost screen tasks",
+    prices: { inputPerM: 0.1, outputPerM: 0.5 },
+    recommended: false,
+    retired: false,
+    effort: "none",
+    imageRule: "patch32",
+    stepMs: null,
   },
   {
     value: "gpt-5.4-mini",

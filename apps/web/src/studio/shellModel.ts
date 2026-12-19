@@ -387,7 +387,18 @@ export type ChatGroup = {
  * says why. The key stays "Offline", so folded groups keep their state.
  */
 export function threadGroupHeading(group: string): string {
-  return group === "Offline" ? "Not reachable from here" : group;
+  switch (group) {
+    case "Finished":
+      return "Finished, not resolved";
+    case "Planned":
+      return "Planned & paused";
+    case "Unknown":
+      return "Unknown & offline";
+    case "Offline":
+      return "Not reachable from here";
+    default:
+      return group;
+  }
 }
 
 const STATUS_GROUP_ORDER: readonly ProjectThreadGroup[] = PROJECT_THREAD_GROUPS;
@@ -535,6 +546,8 @@ export function buildThreadPaneGroups(
   delegation?: ReadonlyMap<string, ThreadDelegationState>,
   /** Multi-hop dependency graph per `environmentId:threadId`. */
   dependencies?: ReadonlyMap<string, ThreadDependencySummary>,
+  /** Clock timestamp for evaluating snooze and receipt freshness. */
+  nowMs?: number,
 ): ThreadPaneGroup[] {
   const groupOf = (thread: EnvironmentThreadShell): ProjectThreadGroup => {
     const key = `${thread.environmentId}:${thread.id}`;
@@ -546,6 +559,7 @@ export function buildThreadPaneGroups(
       delegation: delegation?.get(key),
       runningSubagents: runningSubagents?.get(key),
       dependencies: dependencies?.get(key),
+      nowMs,
     }).group;
   };
   const needle = query.trim().toLowerCase();
@@ -562,8 +576,11 @@ export function buildThreadPaneGroups(
     "Needs you": [],
     Working: [],
     Waiting: [],
-    Offline: [],
-    Idle: [],
+    Failed: [],
+    Stopped: [],
+    Planned: [],
+    Unknown: [],
+    Finished: [],
     Resolved: [],
   };
   for (const thread of threads) {
@@ -609,10 +626,12 @@ const movingFigures = (
 export function waitingCount(
   threads: readonly EnvironmentThreadShell[],
   unreachable?: ReadonlySet<string>,
+  nowMs?: number,
 ): number {
   return threads.filter(
     (thread) =>
-      projectThreadGroup(thread, unreachable?.has(thread.environmentId) ?? false) === "Needs you",
+      projectThreadGroup(thread, unreachable?.has(thread.environmentId) ?? false, { nowMs }) ===
+      "Needs you",
   ).length;
 }
 
@@ -632,6 +651,8 @@ export function threadsSummary(
   delegation?: ReadonlyMap<string, ThreadDelegationState>,
   /** Multi-hop dependency graph per `environmentId:threadId`. */
   dependencies?: ReadonlyMap<string, ThreadDependencySummary>,
+  /** Current timestamp (ms) for evaluating lifecycle receipt currency. */
+  nowMs?: number,
 ): string {
   const summarizeThreads = (
     list: readonly EnvironmentThreadShell[],
@@ -650,6 +671,7 @@ export function threadsSummary(
         delegation: delegation?.get(key),
         runningSubagents: runningSubagents?.get(key),
         dependencies: dependencies?.get(key),
+        nowMs,
       }).group;
       if (group === "Working") working += 1;
       else if (group === "Waiting") {
@@ -682,6 +704,7 @@ export function threadsSummary(
           delegation: delegation?.get(key),
           runningSubagents: runningSubagents?.get(key),
           dependencies: dependencies?.get(key),
+          nowMs,
         }).group;
         if (group === "Working") working += 1;
         else if (group === "Waiting") {
@@ -735,7 +758,7 @@ export function threadsSummary(
     )
       .map((figure) => ` · ${figure}`)
       .join("")}${attention.staleCount > 0 ? ` · ${attention.staleCount} last observed` : ""}.`;
-  const waiting = waitingCount(threads, unreachable);
+  const waiting = waitingCount(threads, unreachable, nowMs);
   const listedCounts = summarizeThreads(threads, () => undefined);
   if (threads.length === 0)
     return remoteWorkers > 0
@@ -870,6 +893,7 @@ export function threadTone(
     readonly delegation?: ThreadDelegationState | undefined;
     readonly runningSubagents?: number | undefined;
     readonly dependencies?: ThreadDependencySummary | undefined;
+    readonly nowMs?: number | undefined;
   } = {},
 ): ThreadTone {
   const canonical = classifyCanonicalThreadStatus({
@@ -881,18 +905,21 @@ export function threadTone(
     delegation: context.delegation,
     runningSubagents: context.runningSubagents,
     dependencies: context.dependencies,
+    nowMs: context.nowMs,
   });
   if (canonical.group === "Resolved") return "resolved";
-  if (canonical.group === "Offline" || hostOffline) return "unknown";
+  if (canonical.group === "Unknown" || hostOffline) return "unknown";
   if (canonical.group === "Needs you") {
     return resolveSidebarThreadStatus(thread) === "limited" ? "limited" : "waiting";
   }
   if (canonical.group === "Working") return "working";
   if (canonical.group === "Waiting") return "background";
-  if (canonical.idleReason?.kind === "limited") return "idle";
-  if (canonical.idleReason?.kind === "failed" || canonical.idleReason?.kind === "stalled")
-    return "failed";
-  if (canonical.idleReason?.kind === "held") return "held";
+  if (canonical.group === "Failed") {
+    return canonical.idleReason?.kind === "limited" ? "idle" : "failed";
+  }
+  if (canonical.group === "Stopped") {
+    return canonical.idleReason?.kind === "held" ? "held" : "idle";
+  }
   return "idle";
 }
 
@@ -1014,6 +1041,7 @@ export function threadStatusWord(
     readonly delegation?: ThreadDelegationState | undefined;
     readonly runningSubagents?: number | undefined;
     readonly dependencies?: ThreadDependencySummary | undefined;
+    readonly nowMs?: number | undefined;
   } = {},
 ): string | null {
   const canonical = classifyCanonicalThreadStatus({
@@ -1025,32 +1053,47 @@ export function threadStatusWord(
     delegation: context.delegation,
     runningSubagents: context.runningSubagents,
     dependencies: context.dependencies,
+    nowMs: context.nowMs,
   });
   if (canonical.group === "Resolved") return null;
-  // Its last known state is stale; "Blocked" or "Working" would be a guess.
-  if (canonical.group === "Offline" || hostOffline)
+  if (
+    hostOffline ||
+    context.attentionRoot?.freshness === "offline" ||
+    context.attentionRoot?.freshness === "unauthorized"
+  ) {
     return hostDownWord(hostReach, hostIdentityMismatch, hostNote);
-  const status = resolveSidebarThreadStatus(thread);
-  if (status === "approval" && thread.source?.pendingRuntimeRequest !== null)
+  }
+  if (canonical.group === "Unknown") {
+    return canonical.label;
+  }
+  const status = resolveSidebarThreadStatus(thread, { nowMs: context.nowMs });
+  if (thread.hasPendingApprovals && thread.source?.pendingRuntimeRequest !== null)
     return approvalWaitLabel(thread);
-  if (status === "input" && thread.source?.pendingRuntimeRequest !== null)
+  if (thread.hasPendingUserInput && thread.source?.pendingRuntimeRequest !== null)
     return withAsk("Answer needed", thread.source?.pendingRuntimeRequest?.prompt);
   if (canonical.group === "Needs you") {
     if (status === "limited") return "Usage limit reached";
     const blocker = threadBlocker(thread);
     if (blocker !== null) return withAsk("Reply needed", blockerAsk(blocker));
+    if (canonical.rootCause) return withAsk("Needs you", canonical.rootCause);
     return thread.hasActionableProposedPlan ? "Plan ready" : "Needs you";
   }
   if (canonical.group === "Waiting") {
     return canonical.waitLabel ?? threadDependencyWait(thread) ?? "Waiting for background work";
   }
   if (canonical.group === "Working") return "Working";
-  // Idle sub-states: usage limit (outside Needs you), failures (including OOM), stalled, held, stopped.
-  if (canonical.idleReason?.kind === "limited") return canonical.idleReason.label;
-  if (canonical.idleReason?.kind === "failed") return canonical.idleReason.label;
-  if (canonical.idleReason?.kind === "stalled") return canonical.idleReason.label;
-  if (canonical.idleReason?.kind === "held") return "Queue held";
-  if (canonical.idleReason?.kind === "stopped") return canonical.idleReason.label;
+  if (canonical.group === "Failed" || canonical.group === "Stopped") {
+    return canonical.label;
+  }
+  if (canonical.group === "Planned") {
+    return canonical.state === "paused" ? canonical.label : null;
+  }
+  if (canonical.group === "Finished") {
+    if (canonical.readyToResolve || canonical.idleReason?.kind === "unread_results") {
+      return canonical.label;
+    }
+    return null;
+  }
   return null;
 }
 

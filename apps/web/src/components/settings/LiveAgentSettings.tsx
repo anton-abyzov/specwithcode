@@ -397,15 +397,21 @@ function LiveAgentControls({
   async function choosePlan(choice: LiveAgentPlanChoice) {
     if (plan.check.kind !== "read") return;
     const current = plan.check.status;
-    if (choice.model === current.model || choice.tier === current.tier) return;
+    const modelChanges = choice.model !== undefined && choice.model !== current.model;
+    const tierChanges = choice.tier !== undefined && choice.tier !== current.tier;
+    if (!modelChanges && !tierChanges) return;
+    const patch: LiveAgentPlanChoice = {
+      ...(modelChanges ? { model: choice.model } : {}),
+      ...(tierChanges ? { tier: choice.tier } : {}),
+    };
     setBusy(true);
     setError(null);
     try {
-      const result = await savePlanChoice(bridge, choice);
+      const result = await savePlanChoice(bridge, patch);
       if (!alive.current) return;
       if (!result.ok) return setError(errorText(result.error));
       plan.accept(result.value);
-      if (choice.model !== undefined) {
+      if (modelChanges) {
         setModelChanged(true);
         setSpeechChanged(false);
         // Start and Agree stay off until the page shows what the new model needs.

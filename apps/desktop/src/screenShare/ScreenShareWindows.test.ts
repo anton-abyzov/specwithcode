@@ -31,7 +31,7 @@ vi.mock("electron", () => ({
   },
 }));
 vi.mock("../electron/DesktopOffscreen.ts", () => ({
-  createDesktopBrowserWindow: () => {
+  createDesktopBrowserWindow: (options: Record<string, unknown>) => {
     const window = new NodeEvents.EventEmitter() as NodeEvents.EventEmitter &
       Record<string, unknown>;
     let visible = false;
@@ -46,6 +46,10 @@ vi.mock("../electron/DesktopOffscreen.ts", () => ({
       setVisibleOnAllWorkspaces: () => {},
       setContentProtection: () => {},
       loadURL: () => Promise.resolve(),
+      sizes: [] as Array<[number, number]>,
+      setSize(width: number, height: number) {
+        (this.sizes as Array<[number, number]>).push([width, height]);
+      },
       showInactive: () => {
         visible = true;
       },
@@ -56,12 +60,17 @@ vi.mock("../electron/DesktopOffscreen.ts", () => ({
         visible = false;
       },
     });
+    window.options = options;
     mocks.windows.push(window);
     return window;
   },
 }));
 
 import { BANNER_READY_MS, ScreenShareWindows } from "./ScreenShareWindows.ts";
+import {
+  SCREEN_SHARE_CONTROL_PROMPT_SIZE,
+  SCREEN_SHARE_PROMPT_SIZE,
+} from "./screenShareWindows.logic.ts";
 
 type FakeWindow = NodeEvents.EventEmitter & {
   webContents: { mainFrame: unknown };
@@ -188,5 +197,72 @@ describe("banner readiness", () => {
     expect(windows.ready()).toBe(false);
     say(mocks.windows[2] as FakeWindow, "ready");
     expect(windows.ready()).toBe(true);
+  });
+});
+
+describe("the prompt window (1958)", () => {
+  const SID = "0f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9";
+  const prompt = {
+    sid: SID,
+    label: "Work laptop",
+    shortId: "7F3A",
+    stage: "ask" as const,
+    expiresAt: 1,
+  };
+  type PromptWindow = FakeWindow & {
+    options: { width: number; height: number };
+    sizes: Array<[number, number]>;
+  };
+  let answers: Array<[string, string, boolean]>;
+  let windows: ScreenShareWindows;
+  beforeEach(() => {
+    mocks.listeners.length = 0;
+    mocks.windows.length = 0;
+    answers = [];
+    windows = new ScreenShareWindows("/preload.js", {
+      answer: (sid, answer, unlock) => answers.push([sid, answer, unlock]),
+      stop: () => {},
+      bannerLost: () => {},
+    });
+  });
+  afterEach(() => windows.dispose());
+
+  const send = (window: FakeWindow, message: unknown, frame?: unknown) => {
+    for (const listener of mocks.listeners)
+      listener(
+        { sender: window.webContents, senderFrame: frame ?? window.webContents.mainFrame },
+        message,
+      );
+  };
+
+  it("opens at the size of the kind it shows, and resizes when reused for the other kind", () => {
+    windows.showPrompt({ ...prompt, kind: "control" });
+    const window = mocks.windows[0] as PromptWindow;
+    expect(window.options).toMatchObject(SCREEN_SHARE_CONTROL_PROMPT_SIZE);
+    windows.showPrompt(prompt);
+    expect(mocks.windows).toHaveLength(1);
+    expect(window.sizes.at(-1)).toEqual([
+      SCREEN_SHARE_PROMPT_SIZE.width,
+      SCREEN_SHARE_PROMPT_SIZE.height,
+    ]);
+    windows.showPrompt({ ...prompt, kind: "control" });
+    expect(window.sizes.at(-1)).toEqual([
+      SCREEN_SHARE_CONTROL_PROMPT_SIZE.width,
+      SCREEN_SHARE_CONTROL_PROMPT_SIZE.height,
+    ]);
+  });
+
+  it("passes Can unlock on with Always allow only, and only from the prompt's own frame", () => {
+    windows.showPrompt({ ...prompt, kind: "control" });
+    const window = mocks.windows[0] as PromptWindow;
+    send(window, { window: "prompt", sid: SID, answer: "always", unlock: true });
+    send(window, { window: "prompt", sid: SID, answer: "always" });
+    send(window, { window: "prompt", sid: SID, answer: "deny", unlock: true });
+    send(window, { window: "prompt", sid: SID, answer: "always", unlock: true }, { name: "child" });
+    expect(answers).toEqual([
+      [SID, "always", true],
+      [SID, "always", false],
+      [SID, "deny", false],
+    ]);
   });
 });

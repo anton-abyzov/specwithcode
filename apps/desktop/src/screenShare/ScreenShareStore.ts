@@ -18,8 +18,11 @@ import {
   SCREEN_SHARE_COOLDOWN_WINDOW_MS,
   SCREEN_SHARE_GRANT_IDLE_MS,
   type ScreenShareAuditEntry,
+  ScreenShareAuditLockEvent,
   type ScreenShareGrant,
+  type ScreenShareUnlockGrant,
 } from "@specweave-studio/contracts";
+import * as Schema from "effect/Schema";
 import { type KeptViewer, parseViewerMachine } from "./screenShareViewerName.logic.ts";
 import {
   isScreenShareMachineKey,
@@ -59,6 +62,13 @@ interface Stored {
    * nothing else.
    */
   readonly controlGrants?: ReadonlyArray<ScreenShareGrant>;
+  /**
+   * 1958: devices among `controlGrants` a person here also allowed to unlock
+   * this Mac (Can unlock). Optional for the same reason: an older app drops it
+   * the next time it writes, which takes unlock away and nothing else. An entry
+   * counts only beside a live control grant for the same device.
+   */
+  readonly unlockGrants?: ReadonlyArray<ScreenShareUnlockGrant>;
 }
 
 interface Strikes {
@@ -69,6 +79,8 @@ interface Strikes {
 const MAX_GRANTS = 50;
 const MAX_STRIKE_DEVICES = 200;
 const MAX_KNOWN_DEVICES = 200;
+/** 1958: lock-screen events kept on one session's entry; the oldest go first. */
+const MAX_LOCK_EVENTS = 100;
 
 const parseStrikes = (value: unknown): Record<string, Strikes> => {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
@@ -104,18 +116,40 @@ const parseGrant = (value: unknown): ScreenShareGrant | null => {
     : null;
 };
 
+const parseUnlockGrant = (value: unknown): ScreenShareUnlockGrant | null => {
+  if (typeof value !== "object" || value === null) return null;
+  const grant = value as Record<string, unknown>;
+  return isString(grant.thumbprint) &&
+    isString(grant.grantedAt) &&
+    isString(grant.lastUsedAt) &&
+    Number.isFinite(Date.parse(grant.lastUsedAt))
+    ? { thumbprint: grant.thumbprint, grantedAt: grant.grantedAt, lastUsedAt: grant.lastUsedAt }
+    : null;
+};
+
 const machineField = (value: unknown) => {
   const machine = parseViewerMachine(value);
   return machine === undefined ? {} : { machine };
 };
+
+const isLockEvent = Schema.is(ScreenShareAuditLockEvent);
 
 /**
  * An entry of the session list as it was stored. Its machine is read again
  * like any other: one that does not read is left out, the entry stays.
  */
 const parseAudit = (entry: ScreenShareAuditEntry): ScreenShareAuditEntry => {
-  const { machine: stored, ...rest } = entry as ScreenShareAuditEntry & { machine?: unknown };
-  return { ...rest, ...machineField(stored) };
+  const { machine, lock, ...rest } = entry;
+  const events = Array.isArray(lock)
+    ? lock.slice(-MAX_LOCK_EVENTS).flatMap((item: unknown) => {
+        if (typeof item !== "object" || item === null) return [];
+        const { event, at } = item as Record<string, unknown>;
+        return isLockEvent(event) && isString(at) && Number.isFinite(Date.parse(at))
+          ? [{ event, at }]
+          : [];
+      })
+    : [];
+  return { ...rest, ...machineField(machine), ...(events.length ? { lock: events } : {}) };
 };
 
 /** A grant with the name its device has now. `lastUsedAt` is not touched: a name is not a use. */
@@ -164,7 +198,15 @@ const parseStored = (text: string): Stored | null => {
   const controlGrants = Array.isArray(stored.controlGrants)
     ? stored.controlGrants.map(parseGrant)
     : [];
-  const controlReadable = controlGrants.every((grant) => grant !== null);
+  const controlReadable =
+    Array.isArray(stored.controlGrants) && controlGrants.every((grant) => grant !== null);
+  // 1958: so is an unlock list. Unlock rests on control: without a control list
+  // that reads, no unlock entry stands either.
+  const unlockGrants =
+    controlReadable && Array.isArray(stored.unlockGrants)
+      ? stored.unlockGrants.map(parseUnlockGrant)
+      : [];
+  const unlockReadable = unlockGrants.every((grant) => grant !== null);
   return {
     v: 1,
     enabled: stored.enabled,
@@ -176,6 +218,7 @@ const parseStored = (text: string): Stored | null => {
     strikes: parseStrikes(stored.strikes),
     known: Array.isArray(stored.known) ? stored.known.filter(isString) : [],
     controlGrants: controlReadable ? (controlGrants as ReadonlyArray<ScreenShareGrant>) : [],
+    unlockGrants: unlockReadable ? (unlockGrants as ReadonlyArray<ScreenShareUnlockGrant>) : [],
   };
 };
 
@@ -203,6 +246,7 @@ export class ScreenShareStore {
       strikes: {},
       known: [],
       controlGrants: [],
+      unlockGrants: [],
     };
   }
 
@@ -323,13 +367,16 @@ export class ScreenShareStore {
 
   /**
    * Removing a device also forgets that it was here before: it is asked, and
-   * types the code, again. Its control grant goes with it.
+   * types the code, again. Its control and unlock grants go with it.
    */
   removeGrant(thumbprint: string): boolean {
     return this.save({
       ...this.state,
       grants: this.state.grants.filter((grant) => grant.thumbprint !== thumbprint),
       controlGrants: (this.state.controlGrants ?? []).filter(
+        (grant) => grant.thumbprint !== thumbprint,
+      ),
+      unlockGrants: (this.state.unlockGrants ?? []).filter(
         (grant) => grant.thumbprint !== thumbprint,
       ),
       known: this.state.known.filter((known) => known !== thumbprint),
@@ -352,24 +399,102 @@ export class ScreenShareStore {
     return this.liveControlGrants().some((grant) => grant.thumbprint === thumbprint);
   }
 
-  /** A person here chose "Always allow control" and authenticated. False when it could not be kept. */
+  /**
+   * A person here chose "Always allow control" and authenticated. False when it
+   * could not be kept. 1958: any unlock entry for the device goes: each consent
+   * decides Can unlock afresh, so a box left unticked leaves no old unlock behind.
+   */
   addControlGrant(device: KeptViewer & { readonly thumbprint: string }): boolean {
     const at = new Date(this.io.now()).toISOString();
     const others = this.liveControlGrants().filter(
       (grant) => grant.thumbprint !== device.thumbprint,
     );
+    const controlGrants = [...others, { ...device, grantedAt: at, lastUsedAt: at }].slice(
+      -MAX_GRANTS,
+    );
     return this.save({
       ...this.state,
-      controlGrants: [...others, { ...device, grantedAt: at, lastUsedAt: at }].slice(-MAX_GRANTS),
+      controlGrants,
+      unlockGrants: this.liveUnlockGrants(controlGrants).filter(
+        (grant) => grant.thumbprint !== device.thumbprint,
+      ),
     });
   }
 
-  /** False when the use could not be written; the grant then ends on its old date. */
+  /**
+   * False when the use could not be written; the grant then ends on its old
+   * date. Unlock entries whose control grant ended are dropped on the way, so
+   * the file keeps none without a control grant beside it.
+   */
   touchControlGrant(thumbprint: string): boolean {
+    const at = new Date(this.io.now()).toISOString();
+    const controlGrants = this.liveControlGrants().map((grant) =>
+      grant.thumbprint === thumbprint ? { ...grant, lastUsedAt: at } : grant,
+    );
+    return this.save({
+      ...this.state,
+      controlGrants,
+      unlockGrants: this.liveUnlockGrants(controlGrants),
+    });
+  }
+
+  /**
+   * 1958: unlock entries used within `SCREEN_SHARE_GRANT_IDLE_MS` whose device
+   * also holds a live control grant. Unlock never outlives control.
+   */
+  private liveUnlockGrants(
+    control: ReadonlyArray<ScreenShareGrant> = this.liveControlGrants(),
+  ): ReadonlyArray<ScreenShareUnlockGrant> {
+    const now = this.io.now();
+    return (this.state.unlockGrants ?? []).filter(
+      (grant) =>
+        now - Date.parse(grant.lastUsedAt) < SCREEN_SHARE_GRANT_IDLE_MS &&
+        control.some((held) => held.thumbprint === grant.thumbprint),
+    );
+  }
+
+  /** 1958: devices that may also type this Mac's login password at its lock screen. */
+  get unlockGrants(): ReadonlyArray<ScreenShareUnlockGrant> {
+    return this.liveUnlockGrants();
+  }
+
+  hasUnlockGrant(thumbprint: string): boolean {
+    return this.liveUnlockGrants().some((grant) => grant.thumbprint === thumbprint);
+  }
+
+  /**
+   * 1958: a person here turned Can unlock on for this device and authenticated.
+   * False without a live control grant for it, or when it could not be kept.
+   */
+  addUnlockGrant(thumbprint: string): boolean {
+    if (!this.hasControlGrant(thumbprint)) return false;
+    const at = new Date(this.io.now()).toISOString();
+    const others = this.liveUnlockGrants().filter((grant) => grant.thumbprint !== thumbprint);
+    return this.save({
+      ...this.state,
+      unlockGrants: [...others, { thumbprint, grantedAt: at, lastUsedAt: at }].slice(-MAX_GRANTS),
+    });
+  }
+
+  /** 1958: Can unlock off for this device; its control grant stays. False when not written. */
+  removeUnlockGrant(thumbprint: string): boolean {
+    return this.save({
+      ...this.state,
+      unlockGrants: (this.state.unlockGrants ?? []).filter(
+        (grant) => grant.thumbprint !== thumbprint,
+      ),
+    });
+  }
+
+  /**
+   * 1958: an Unlock that went through, or a control session that started with
+   * Can unlock on. False when not written; the grant then ends on its old date.
+   */
+  touchUnlockGrant(thumbprint: string): boolean {
     const at = new Date(this.io.now()).toISOString();
     return this.save({
       ...this.state,
-      controlGrants: this.liveControlGrants().map((grant) =>
+      unlockGrants: this.liveUnlockGrants().map((grant) =>
         grant.thumbprint === thumbprint ? { ...grant, lastUsedAt: at } : grant,
       ),
     });
@@ -396,12 +521,36 @@ export class ScreenShareStore {
   /**
    * Adds an entry, or replaces the one with the same id. The newest come last.
    * False when it could not be written: the caller must not go on as if it was.
+   * 1958: a replacement without `lock` keeps the lock events already recorded,
+   * so a session's later update never drops them.
    */
   recordAudit(entry: ScreenShareAuditEntry): boolean {
+    const previous = this.state.audit.find((existing) => existing.id === entry.id);
     const others = this.state.audit.filter((existing) => existing.id !== entry.id);
+    const kept =
+      entry.lock === undefined && previous?.lock !== undefined
+        ? { ...entry, lock: previous.lock }
+        : entry;
     return this.save({
       ...this.state,
-      audit: [...others, entry].slice(-SCREEN_SHARE_AUDIT_LIMIT),
+      audit: [...others, kept].slice(-SCREEN_SHARE_AUDIT_LIMIT),
+    });
+  }
+
+  /**
+   * 1958: one lock-screen event on the entry with this id, after the ones it
+   * has; the rest of the entry and its place in the list stay. Kinds and times
+   * only. False when there is no such entry or it could not be written.
+   */
+  appendLockEvent(id: string, event: ScreenShareAuditLockEvent, at: string): boolean {
+    if (!this.state.audit.some((entry) => entry.id === id)) return false;
+    return this.save({
+      ...this.state,
+      audit: this.state.audit.map((entry) =>
+        entry.id === id
+          ? { ...entry, lock: [...(entry.lock ?? []), { event, at }].slice(-MAX_LOCK_EVENTS) }
+          : entry,
+      ),
     });
   }
 

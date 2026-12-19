@@ -286,6 +286,7 @@ export type ScreenViewerEvent =
   | { readonly t: "action"; readonly action: ScreenShareAction }
   /** No field contents enter the reducer or the model. */
   | { readonly t: "submit_unlock"; readonly now: number }
+  | { readonly t: "send_failed" }
   | { readonly t: "end_here"; readonly leaveUnlocked?: true }
   | {
       readonly t: "closed";
@@ -448,6 +449,11 @@ const hideLockPicture = (model: ScreenViewerModel): ScreenViewerStep =>
     ? { model: { ...model, hasPicture: false }, effects: [{ t: "clear_picture" }] }
     : stay(model);
 
+// An exit cancels local progress. Keep the last send time for the retry delay and
+// honor any "unlocking" state the machine still reports when control resumes.
+const leaveControl = (model: ScreenViewerModel): ScreenViewerStep =>
+  hideLockPicture(withoutActions({ ...model, unlockPending: false }));
+
 /** Whether the open apps can be asked for: this view can act and the helper reads unlocked too. */
 const canAskApps = (model: ScreenViewerModel): boolean =>
   screenViewerCanAct(model) &&
@@ -567,7 +573,14 @@ function onState(
         model: {
           ...viewport.model,
           control,
-          unlockPending: model.unlockPending && lockScreen?.state === "locked",
+          // While a retry is in flight a picture update can still describe
+          // the previous rejection. Only a change of state answers the retry.
+          unlockPending:
+            model.unlockPending &&
+            (lockScreen?.state === "locked" ||
+              (lockScreen?.state === "still_locked" &&
+                phase.kind === "live" &&
+                phase.lockScreen?.state === "still_locked")),
           pinSaved: model.pinSaved || save,
           hasPicture: sameDisplay && model.hasPicture,
           waitingSince: sameDisplay ? model.waitingSince : now,
@@ -658,7 +671,7 @@ function onRecord(
               ...(state.reason === undefined ? {} : { reason: state.reason }),
             };
     const next: ScreenViewerModel = { ...model, control };
-    if (control.mode !== "controlling") return hideLockPicture(withoutActions(next));
+    if (control.mode !== "controlling") return leaveControl(next);
     if (control.blocked === "locked") return hideLockPicture(next);
     return askApps(next);
   }
@@ -864,8 +877,8 @@ export function reduceScreenViewer(
         : stay(model);
     case "stop_control": {
       if (phase.kind !== "live" || model.control.mode === "viewing") return stay(model);
-      const next = hideLockPicture({
-        ...withoutActions(model),
+      const next = leaveControl({
+        ...model,
         control: { mode: "viewing", requested: true },
       });
       return {
@@ -950,6 +963,8 @@ export function reduceScreenViewer(
               { t: "close" },
             ],
       );
+    case "send_failed":
+      return ended(model, { kind: "connection_lost" });
     case "closed":
       return ended(model, screenViewerEndOfClose(event.code, event.reason, event.opened), []);
     case "tick": {

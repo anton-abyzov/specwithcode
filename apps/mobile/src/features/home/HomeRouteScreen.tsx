@@ -7,7 +7,12 @@ import { Platform, useWindowDimensions } from "react-native";
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
 
 import { NativeHeaderToolbar, NativeStackScreenOptions } from "../../native/StackHeader";
-import { useProjects, useServerConfigs, useNavigationThreadShells } from "../../state/entities";
+import {
+  useProjects,
+  useServerConfigs,
+  useNavigationThreadShells,
+  useThreadShells,
+} from "../../state/entities";
 import { usePendingNewTasks } from "../../state/use-pending-new-tasks";
 import { useWorkspaceState } from "../../state/workspace";
 import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
@@ -33,6 +38,7 @@ export function HomeRouteScreen() {
   const projects = useProjects();
   const serverConfigs = useServerConfigs();
   const threads = useNavigationThreadShells();
+  const allThreads = useThreadShells();
   const { environments: workspaceEnvironments, state: catalogState } = useWorkspaceState();
   const { savedConnectionsById } = useSavedRemoteConnections();
   const navigation = useNavigation();
@@ -271,6 +277,7 @@ export function HomeRouteScreen() {
           selectedEnvironmentId={selectedEnvironmentId}
           selectedProjectKey={selectedProjectKey}
           threads={threads}
+          allThreads={allThreads}
         />
       </>
     </AndroidHomeFabLayout>

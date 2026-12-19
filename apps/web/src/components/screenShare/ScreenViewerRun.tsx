@@ -33,7 +33,7 @@ import {
   type ScreenViewerModel,
   type ScreenViewerStats,
 } from "./screenViewer.logic";
-import { ScreenViewerMeasure } from "./screenViewerMeasure.logic";
+import { ScreenViewerMeasure, measureDesktopInput } from "./screenViewerMeasure.logic";
 import {
   screenViewerLockInputReady,
   screenViewerLockScreen,
@@ -379,7 +379,7 @@ function ScreenViewerSessionRun({
       send: (typing, events, done) => {
         const displayId = displayRef.current;
         const session = sessionRef.current;
-        if (displayId === null || !session || screenViewerLockScreen(session.model))
+        if (displayId === null || !session || !measureDesktopInput(session.model, session.model))
           return done("unsent");
         const n = measure.input(events, performance.now());
         session.typeText(displayId, events, n, typing, (outcome, posted) => {
@@ -429,11 +429,7 @@ function ScreenViewerSessionRun({
       }
       // Both the render and the session must agree it is a desktop before
       // recording key counts or timings. The session may be one render ahead.
-      if (
-        atLock ||
-        screenViewerLockScreen(session.model) ||
-        session.model.control.blocked === "locked"
-      ) {
+      if (!measureDesktopInput(model, session.model)) {
         session.sendInput(displayId, events);
         return;
       }
@@ -450,12 +446,7 @@ function ScreenViewerSessionRun({
     onKeyPress: () => {
       setUnsentKey(false);
       const session = sessionRef.current;
-      if (
-        !atLock &&
-        session &&
-        !screenViewerLockScreen(session.model) &&
-        session.model.control.blocked !== "locked"
-      )
+      if (session && measureDesktopInput(model, session.model))
         measure.keyPressed(blockedRef.current);
     },
     onUnsentKey: () => setUnsentKey(true),

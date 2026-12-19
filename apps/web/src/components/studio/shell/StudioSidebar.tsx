@@ -63,7 +63,7 @@ import { useComposerDraftStore } from "../../../composerDraftStore";
 import { useScratchProject } from "../../../hooks/useScratchProject";
 import { requestChatSettings } from "../../../studio/chatSettingsRequest";
 import { useLocalStorage } from "../../../hooks/useLocalStorage";
-import { useNowMinute } from "../../../hooks/useNowMinute";
+import { useLifecycleNow } from "../../../hooks/useLifecycleNow";
 import { useOpenChat } from "../../../hooks/useOpenChat";
 import { useAideEnabled, useClientSettings } from "../../../hooks/useSettings";
 import { useThreadActions } from "../../../hooks/useThreadActions";
@@ -167,7 +167,6 @@ import {
   compactAge,
   DEFAULT_CHAT_LIST_OPTIONS,
   modelLabel,
-  nowFromMinute,
   parseChatListOptions,
   runFailureReason,
   THREAD_TONE_LABELS,
@@ -256,7 +255,7 @@ export default function StudioSidebar() {
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const { startNewChat } = useScratchProject();
   const actions = useThreadActions();
-  const now = nowFromMinute(useNowMinute());
+  const now = useLifecycleNow(allThreads);
   const onOverview = useLocation({ select: (location) => location.pathname === "/" });
   const onLiveProcesses = useLocation({
     select: (location) => location.pathname === "/processes",

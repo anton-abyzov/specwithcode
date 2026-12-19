@@ -680,6 +680,102 @@ describe("native shells and explicit instance selection", () => {
       stateDetail: "pnpm verify",
     });
   });
+
+  it("surfaces non-owner usage-limit failures, recorded obligations, and expired receipts in Overview", () => {
+    const at = Date.parse("2026-12-18T12:00:00.000Z");
+    const handedOffLimited = shell({
+      id: "handed-off-limit" as never,
+      title: "Moved worker",
+      executionMachineId: "other-host" as never,
+      runtime: {
+        status: "failed",
+        lastErrorClass: "usage_limit",
+      } as EnvironmentThreadShell["runtime"],
+    });
+    const cleanGates = {
+      push: "verified",
+      merge: "verified",
+      deployment: "verified",
+      deliverable: "verified",
+      verification: "verified",
+    } as const;
+    const waitingObligation = shell({
+      id: "ob-wait" as never,
+      title: "Release coordinator",
+      latestRun: {
+        runId: "run-1",
+        status: "completed",
+        requestedAt: "2026-12-18T11:00:00.000Z",
+      } as never,
+      lifecycleSummary: {
+        threadLifecycleRevision: "rev-1",
+        runId: "run-1",
+        acceptanceRevision: "rev-1",
+        requestedAt: "2026-12-18T11:00:00.000Z",
+        recordedAt: "2026-12-18T11:10:00.000Z",
+        validUntil: "2026-12-19T00:00:00.000Z",
+        kind: "code",
+        scope: "Release",
+        reportedBy: "coordinator",
+        obligationCount: 1,
+        obligations: [
+          {
+            kind: "dependency",
+            reason: "Wait for merge checks",
+            owner: "ci-runner",
+            nextEvent: "Merge checks pass",
+            needsUserOutput: false,
+          },
+        ],
+        goalObligationCount: 0,
+        goalObligations: [],
+        gates: cleanGates,
+        pendingGates: [],
+        scopedDeploymentExempt: false,
+      },
+    });
+    const expiredReceipt = shell({
+      id: "expired-1" as never,
+      title: "Stale check",
+      latestRun: {
+        runId: "run-2",
+        status: "completed",
+        requestedAt: "2026-12-18T08:00:00.000Z",
+      } as never,
+      lifecycleSummary: {
+        threadLifecycleRevision: "rev-2",
+        runId: "run-2",
+        acceptanceRevision: "rev-2",
+        requestedAt: "2026-12-18T08:00:00.000Z",
+        recordedAt: "2026-12-18T08:05:00.000Z",
+        validUntil: "2026-12-18T09:00:00.000Z",
+        kind: "code",
+        scope: "Check",
+        reportedBy: "worker",
+        obligationCount: 0,
+        obligations: [],
+        goalObligationCount: 0,
+        goalObligations: [],
+        gates: cleanGates,
+        pendingGates: [],
+        scopedDeploymentExempt: false,
+      },
+    });
+    const views = deriveSessions(
+      [handedOffLimited, waitingObligation, expiredReceipt],
+      [],
+      new Set(["host"]),
+      at,
+    );
+    expect(views.find((v) => v.thread.id === "handed-off-limit")?.state).toBe(
+      "Usage limit reached",
+    );
+    expect(views.find((v) => v.thread.id === "ob-wait")?.state).toContain("ci-runner");
+    expect(views.find((v) => v.thread.id === "ob-wait")?.stateDetail).toContain(
+      "Wait for merge checks",
+    );
+    expect(views.find((v) => v.thread.id === "expired-1")?.state).toBe("Receipt expired");
+  });
 });
 
 it("fresh explicit native allowance supports missing windows without treating credit metadata as permission", () => {

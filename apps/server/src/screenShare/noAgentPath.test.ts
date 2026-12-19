@@ -1,5 +1,5 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off - reads this repository's own source files.
-import * as NodeFs from "node:fs";
+import * as NodeFS from "node:fs";
 // @effect-diagnostics-next-line nodeBuiltinImport:off - joins paths under this repository.
 import * as NodePath from "node:path";
 
@@ -30,13 +30,39 @@ const SCREEN_SHARE = /screen[-_ ]?shar/i;
 const serverSource = NodePath.resolve(import.meta.dirname, "..");
 
 const filesUnder = (folder: string): ReadonlyArray<string> =>
-  NodeFs.readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
+  NodeFS.readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
     const path = NodePath.join(folder, entry.name);
     if (entry.isDirectory()) return filesUnder(path);
     return entry.name.endsWith(".ts") ? [path] : [];
   });
 
 describe("screen sharing has no agent path", () => {
+  it("offers no Unlock RPC, tool name or HTTP route", () => {
+    const names = [
+      ...Object.keys(WS_METHODS),
+      ...Object.values(WS_METHODS),
+      ...Object.keys(CLIENT_GUARDED_RPC_SCOPES),
+    ];
+    expect(names.filter((name) => /unlock/i.test(String(name)))).toEqual([]);
+    // Match actual identifiers and route literals, not prose about Git worktrees.
+    const identifiers = /["'`][A-Za-z0-9._:/-]*unlock(?:[A-Z_./:-][A-Za-z0-9._:/-]*)?["'`]/iu;
+    const files = ["mcp", "screenShare"].flatMap((dir) =>
+      filesUnder(NodePath.join(serverSource, dir)),
+    );
+    const exposed = files.filter(
+      (file) => !file.endsWith(".test.ts") && identifiers.test(NodeFS.readFileSync(file, "utf8")),
+    );
+    expect(exposed.map((file) => NodePath.relative(serverSource, file))).toEqual([]);
+    for (const prefix of [
+      SCREEN_SHARE_ROUTE_PREFIX,
+      SCREEN_SHARE_HOST_PATH,
+      SCREEN_SHARE_VIEW_PATH,
+    ]) {
+      expect(screenShareSocketOf(`${prefix}/unlock`, "websocket")).toBeNull();
+      expect(screenShareSocketOf(`${prefix}/unlock`, undefined)).toBeNull();
+    }
+  });
+
   it("no RPC method names it", () => {
     const named = [...Object.keys(WS_METHODS), ...Object.values(WS_METHODS)].filter((name) =>
       SCREEN_SHARE.test(String(name)),
@@ -50,7 +76,7 @@ describe("screen sharing has no agent path", () => {
   it("no MCP toolkit mentions it", () => {
     const files = filesUnder(NodePath.join(serverSource, "mcp"));
     expect(files.length).toBeGreaterThan(20);
-    expect(files.filter((file) => SCREEN_SHARE.test(NodeFs.readFileSync(file, "utf8")))).toEqual(
+    expect(files.filter((file) => SCREEN_SHARE.test(NodeFS.readFileSync(file, "utf8")))).toEqual(
       [],
     );
   });
@@ -122,7 +148,7 @@ describe("screen sharing has no agent path", () => {
     const users = filesUnder(serverSource)
       .filter((file) => !file.includes(`${NodePath.sep}screenShare${NodePath.sep}`))
       .filter((file) =>
-        /screenShare\/|ScreenShareRelay|ScreenShareHttp/.test(NodeFs.readFileSync(file, "utf8")),
+        /screenShare\/|ScreenShareRelay|ScreenShareHttp/.test(NodeFS.readFileSync(file, "utf8")),
       )
       .map((file) => NodePath.relative(serverSource, file));
     expect(users).toEqual(["server.ts"]);
@@ -132,7 +158,7 @@ describe("screen sharing has no agent path", () => {
     const naming = filesUnder(serverSource)
       .filter((file) => !file.endsWith(".test.ts"))
       .filter((file) => !file.includes(`${NodePath.sep}screenShare${NodePath.sep}`))
-      .filter((file) => SCREEN_SHARE.test(NodeFs.readFileSync(file, "utf8")))
+      .filter((file) => SCREEN_SHARE.test(NodeFS.readFileSync(file, "utf8")))
       .map((file) => NodePath.relative(serverSource, file))
       .toSorted();
     expect(naming).toEqual([
@@ -144,10 +170,10 @@ describe("screen sharing has no agent path", () => {
     const made = filesUnder(serverSource)
       .filter((file) => !file.endsWith(".test.ts"))
       .flatMap(
-        (file) => NodeFs.readFileSync(file, "utf8").match(/new ScreenShareRelay[<(]/g) ?? [],
+        (file) => NodeFS.readFileSync(file, "utf8").match(/new ScreenShareRelay[<(]/g) ?? [],
       );
     expect(made).toHaveLength(1);
-    const http = NodeFs.readFileSync(
+    const http = NodeFS.readFileSync(
       NodePath.join(serverSource, "screenShare", "ScreenShareHttp.ts"),
       "utf8",
     );
@@ -158,7 +184,7 @@ describe("screen sharing has no agent path", () => {
       "export const screenShareSocketRefusal",
       "export const routeLayer",
     ]);
-    const server = NodeFs.readFileSync(NodePath.join(serverSource, "server.ts"), "utf8");
+    const server = NodeFS.readFileSync(NodePath.join(serverSource, "server.ts"), "utf8");
     expect(server.match(/ScreenShareHttp\.(?!ts")\w+/g)).toEqual(["ScreenShareHttp.routeLayer"]);
   });
 });

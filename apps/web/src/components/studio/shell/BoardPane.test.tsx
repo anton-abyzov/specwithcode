@@ -147,7 +147,7 @@ const working = (
     label: machine.label ?? "Desk",
     moved: machine.moved ?? false,
     executionMachineId: machine.id ?? "host",
-    state: "live",
+    state: tone === "unknown" ? "unknown" : "live",
     description: machine.moved ? "Moved from Desk, runs on Laptop" : "Runs on Desk",
   },
   color: machine.color ?? "violet",

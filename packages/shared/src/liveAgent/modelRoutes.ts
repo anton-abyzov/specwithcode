@@ -29,6 +29,55 @@ export function isAnthropicApiKey(value: string): boolean {
  * https://platform.claude.com/docs/en/about-claude/pricing
  * Only pinned IDs with reviewed prices can be selected, never an alias or a model family guess.
  * The longer Haiku prompt rate applies to the whole request, including the output. */
+/** Direct Claude API models with reviewed first-party pricing (Standard speed only). */
+export const LIVE_AGENT_ANTHROPIC_MODELS = [
+  {
+    value: "claude-sonnet-5-5",
+    label: "Claude Sonnet 5.5",
+    prices: { inputPerM: 2, outputPerM: 10 },
+  },
+  { value: "claude-sonnet-5", label: "Claude Sonnet 5", prices: { inputPerM: 2, outputPerM: 10 } },
+  {
+    value: "claude-sonnet-4-6",
+    label: "Claude Sonnet 4.6",
+    prices: { inputPerM: 3, outputPerM: 15 },
+  },
+  {
+    value: "claude-haiku-5-5",
+    label: "Claude Haiku 5.5",
+    prices: { inputPerM: 0.1, outputPerM: 0.5 },
+  },
+  {
+    value: "claude-haiku-4-5-20251001",
+    label: "Claude Haiku 4.5",
+    prices: { inputPerM: 1, outputPerM: 5 },
+  },
+  { value: "claude-opus-5-5", label: "Claude Opus 5.5", prices: { inputPerM: 4, outputPerM: 20 } },
+  { value: "claude-opus-5", label: "Claude Opus 5", prices: { inputPerM: 5, outputPerM: 25 } },
+  { value: "claude-opus-4-8", label: "Claude Opus 4.8", prices: { inputPerM: 5, outputPerM: 25 } },
+  { value: "claude-opus-4-7", label: "Claude Opus 4.7", prices: { inputPerM: 5, outputPerM: 25 } },
+  { value: "claude-opus-4-6", label: "Claude Opus 4.6", prices: { inputPerM: 5, outputPerM: 25 } },
+  {
+    value: "claude-opus-4-5-20251101",
+    label: "Claude Opus 4.5",
+    prices: { inputPerM: 5, outputPerM: 25 },
+  },
+  {
+    value: "claude-fable-5-2",
+    label: "Claude Fable 5.2",
+    prices: { inputPerM: 8, outputPerM: 40 },
+  },
+  {
+    value: "claude-fable-5-1",
+    label: "Claude Fable 5.1",
+    prices: { inputPerM: 10, outputPerM: 50 },
+  },
+] as const satisfies readonly {
+  readonly value: string;
+  readonly label: string;
+  readonly prices: LiveAgentPrices;
+}[];
+
 export function anthropicPrices(model: string, inputTokens = 0): LiveAgentPrices | null {
   switch (model) {
     case "claude-haiku-5-5":

@@ -268,7 +268,7 @@ describe("chats in the sidebar", () => {
           projectLabel,
         },
       ).map((g) => g.label),
-    ).toEqual(["Needs you", "Working", "Idle"]);
+    ).toEqual(["Needs you", "Working", "Planned & paused"]);
   });
   it("sorts by name or creation when asked", () => {
     const rows = [
@@ -449,25 +449,28 @@ describe("a project's Threads pane", () => {
       ["Needs you", ["ask"]],
       ["Working", ["busy"]],
       ["Waiting", []],
-      ["Offline", []],
-      ["Idle", ["idle-new", "idle-old"]],
+      ["Failed", []],
+      ["Stopped", []],
+      ["Planned", ["idle-new", "idle-old"]],
+      ["Unknown", []],
+      ["Finished", []],
       ["Resolved", ["done", "stored"]],
     ]);
   });
   it("sorts inside a heading by the chosen order and narrows by title", () => {
-    const idle = (sort: Parameters<typeof buildThreadPaneGroups>[1], query?: string) =>
+    const planned = (sort: Parameters<typeof buildThreadPaneGroups>[1], query?: string) =>
       buildThreadPaneGroups(rows, sort, query)
-        .find((g) => g.group === "Idle")
+        .find((g) => g.group === "Planned")
         ?.threads.map((t) => t.id);
-    expect(idle("title")).toEqual(["idle-new", "idle-old"]);
-    expect(idle("activity", "B")).toEqual(["idle-old"]);
+    expect(planned("title")).toEqual(["idle-new", "idle-old"]);
+    expect(planned("activity", "B")).toEqual(["idle-old"]);
     const byModel = buildThreadPaneGroups(
       [
         thread({ id: "g", modelSelection: { instanceId: "grok", model: "grok-5" } as never }),
         thread({ id: "c", modelSelection: { instanceId: "claudeAgent", model: "x" } as never }),
       ],
       "model",
-    ).find((g) => g.group === "Idle");
+    ).find((g) => g.group === "Planned");
     expect(byModel?.threads.map((t) => t.id)).toEqual(["c", "g"]);
     expect(parseThreadSort("model")).toBe("model");
     expect(parseThreadSort("sideways")).toBe("activity");
@@ -484,13 +487,13 @@ describe("a project's Threads pane", () => {
         },
       };
     });
-    const idle = buildThreadPaneGroups(rows, "activity").find((g) => g.group === "Idle")!;
-    expect(idle.threads).toHaveLength(rows.length);
-    expect(idle.threads[0]?.id).toBe("0");
+    const planned = buildThreadPaneGroups(rows, "activity").find((g) => g.group === "Planned")!;
+    expect(planned.threads).toHaveLength(rows.length);
+    expect(planned.threads[0]?.id).toBe("0");
     expect(reads).toBeLessThanOrEqual(rows.length);
     const updated = { ...rows[1]!, latestUserMessageAt: at(-1) };
     const next = buildThreadPaneGroups([rows[0]!, updated], "activity");
-    expect(next.find((g) => g.group === "Idle")?.threads[0]).toBe(updated);
+    expect(next.find((g) => g.group === "Planned")?.threads[0]).toBe(updated);
   });
 
   it("keeps busy rows still while their turns stream, moving one only when it takes on new work", () => {
@@ -699,7 +702,7 @@ describe("failed runs", () => {
         buildThreadPaneGroups([row], "activity")
           .filter((g) => g.threads.length > 0)
           .map((g) => g.group),
-      ).toEqual(["Idle"]);
+      ).toEqual(["Failed"]);
     }
   });
   it("keep the usage-limit wording and the person's real requests", () => {
@@ -839,7 +842,7 @@ describe("threads on an unreachable host", () => {
       undefined,
       offline,
     );
-    expect(groups.find((g) => g.group === "Offline")?.threads).toHaveLength(2);
+    expect(groups.find((g) => g.group === "Unknown")?.threads).toHaveLength(2);
     expect(groups.find((g) => g.group === "Needs you")?.threads).toHaveLength(0);
   });
 
@@ -864,11 +867,11 @@ describe("threads on an unreachable host", () => {
       });
     for (const freshness of ["synchronizing", "cached", "empty"] as const) {
       const groups = groupsFor(freshness);
-      expect(groups.find((g) => g.group === "Offline")?.threads ?? []).toHaveLength(0);
+      expect(groups.find((g) => g.group === "Unknown")?.threads ?? []).toHaveLength(0);
       expect(groups.find((g) => g.group === "Needs you")?.threads).toEqual([blocked]);
       expect(groups.find((g) => g.group === "Working")?.threads).toEqual([working]);
     }
-    expect(groupsFor("offline").find((g) => g.group === "Offline")?.threads).toHaveLength(2);
+    expect(groupsFor("offline").find((g) => g.group === "Unknown")?.threads).toHaveLength(2);
   });
 
   it("keeps a resolved thread resolved and is unchanged once the host is back", () => {
@@ -934,7 +937,7 @@ describe("a turn that ended with live background work", () => {
       buildThreadPaneGroups([row], "activity").find((g) => g.group === "Waiting")?.threads,
     ).toEqual([row]);
     expect(
-      buildThreadPaneGroups([row], "activity").find((g) => g.group === "Idle")?.threads,
+      buildThreadPaneGroups([row], "activity").find((g) => g.group === "Finished")?.threads,
     ).toEqual([]);
     expect(threadTone(row)).toBe("background");
     expect(threadStatusWord(row)).toBe("Background command running");
@@ -955,17 +958,22 @@ describe("a turn that ended with live background work", () => {
   });
 
   it.each([
-    ["a real blocker", { reportedBlocker: "Which channel should this go to?" }, "Needs you"],
+    [
+      "a real blocker",
+      { reportedBlocker: "Which channel should this go to?" },
+      "Needs you",
+      "ready",
+    ],
     // December 1, 2026: a held queue names itself, but no longer asks the person.
-    ["a held queue", { heldQueuedCount: 1 }, "Idle"],
-    ["a settled mark", { settledOverride: "settled" }, "Resolved"],
-  ] as const)("lets %s outrank the wait", (_name, overrides, group) => {
+    ["a held queue", { heldQueuedCount: 1 }, "Stopped", "stopped"],
+    ["a settled mark", { settledOverride: "settled" }, "Resolved", "ready"],
+  ] as const)("lets %s outrank the wait", (_name, overrides, group, expectedSidebarStatus) => {
     const row = worker(overrides as unknown as ThreadOverrides);
     expect(
       buildThreadPaneGroups([row], "activity").find((g) => g.group === group)?.threads,
     ).toEqual([row]);
     expect(threadStatusWord(row)).not.toBe("Background command running");
-    expect(resolveSidebarThreadStatus(row)).toBe("ready");
+    expect(resolveSidebarThreadStatus(row)).toBe(expectedSidebarStatus);
     expect(resolveThreadStatusPill({ thread: row })?.label).not.toBe("Waiting");
   });
 
@@ -1406,7 +1414,7 @@ describe("the Threads header splits working from waiting on threads", () => {
     const lead = threadRowLead(
       parent,
       ownTone,
-      "Idle",
+      "Failed",
       new Map([["host-1:stalled-parent", stalledDelegation]]),
     );
     expect(lead.tone).toBe("failed");

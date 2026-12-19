@@ -134,6 +134,7 @@ type CardThread = {
   readonly tone: string;
   readonly needsYou?: boolean | undefined;
   readonly status?: string | null | undefined;
+  readonly detail?: string | null | undefined;
   readonly wait?: BoardWait | null | undefined;
 };
 
@@ -155,7 +156,7 @@ export function boardCardWaits<T extends CardThread>(
         wait: {
           reason: "other",
           what: clean(entry.status) ?? "Needs you",
-          detail: null,
+          detail: clean(entry.detail),
           action: "Open thread",
           how: "Open the thread to see what it asks of you.",
         },

@@ -161,7 +161,8 @@ import { legacySidebarAssistantLinks, withoutAssistants } from "./LegacySidebar.
 import { LegacySidebarAssistantLinks } from "./LegacySidebarAssistantLinks";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { useLocalStorage } from "../hooks/useLocalStorage";
-import { useNowMinute } from "../hooks/useNowMinute";
+import { useLifecycleNow } from "../hooks/useLifecycleNow";
+import { useUnreachableHosts } from "../studio/unreachableHosts";
 import { threadRunHealth } from "@specweave-studio/client-runtime/state/models";
 import { activeDelegatedParentKeys } from "@specweave-studio/client-runtime/state/thread-status-engine";
 import {
@@ -1325,15 +1326,14 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: {
   // Same semantics as the legacy sidebar (never-visited counts as read):
   // switching sidebars must not light up every historical thread as unread.
   const isUnread = hasUnseenCompletion({ ...thread, lastVisitedAt });
+  const nowMs = useLifecycleNow(thread);
   const status = resolveSidebarThreadStatus(thread, {
     hasActiveDelegatedWork: props.hasActiveDelegatedWork,
+    nowMs,
   });
-  const nowMinute = useNowMinute();
   // A turn that has gone quiet for longer than its work explains: shown so a
   // stuck thread does not read "Working" for hours.
-  const runStalled =
-    status === "working" &&
-    threadRunHealth(thread, Date.parse(`${nowMinute}:00Z`))?.state === "stalled";
+  const runStalled = status === "working" && threadRunHealth(thread, nowMs)?.state === "stalled";
   const isInFlight =
     status === "working" || status === "waiting" || status === "approval" || status === "input";
   // A woken thread reappears at its original position (the sort is
@@ -1410,19 +1410,31 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: {
                     icon: "failed" as const,
                     className: "text-error-foreground",
                   }
-                : isWoke
+                : status === "stopped"
                   ? {
-                      label: "Woke",
-                      icon: "woke" as const,
-                      className: "text-warning-foreground",
+                      label: "Stopped",
+                      icon: null,
+                      className: "text-muted-foreground",
                     }
-                  : isUnread
+                  : status === "unknown"
                     ? {
-                        label: "Done",
-                        icon: "done" as const,
-                        className: "text-success-foreground",
+                        label: "Unknown",
+                        icon: null,
+                        className: "text-warning-foreground",
                       }
-                    : null;
+                    : isWoke
+                      ? {
+                          label: "Woke",
+                          icon: "woke" as const,
+                          className: "text-warning-foreground",
+                        }
+                      : isUnread
+                        ? {
+                            label: "Done",
+                            icon: "done" as const,
+                            className: "text-success-foreground",
+                          }
+                        : null;
   const isWokeStatus = topStatus?.icon === "woke";
 
   const branchMismatch = resolveLocalCheckoutBranchMismatch({
@@ -2457,8 +2469,26 @@ export default function Sidebar() {
     [allProjects, aideEnabled],
   );
   const projectOrder = useUiStateStore((store) => store.projectOrder);
+  const unreachableHosts = useUnreachableHosts();
+  const coordinatorIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const project of catalogProjects) {
+      const id = project.workspaceSettings?.coordinatorThreadId;
+      if (id) ids.add(id);
+    }
+    return ids;
+  }, [catalogProjects]);
   const allThreads = useThreadShells();
-  const activeDelegatedParents = useMemo(() => activeDelegatedParentKeys(allThreads), [allThreads]);
+  const nowMs = useLifecycleNow(allThreads);
+  const activeDelegatedParents = useMemo(
+    () =>
+      activeDelegatedParentKeys(allThreads, {
+        coordinatorIds,
+        unreachable: unreachableHosts,
+        nowMs: Number.isFinite(nowMs) ? nowMs : undefined,
+      }),
+    [allThreads, coordinatorIds, unreachableHosts, nowMs],
+  );
   const threads = useMemo(
     () => threadsVisibleWithAide(allThreads, catalogProjects, aideEnabled),
     [allThreads, catalogProjects, aideEnabled],
@@ -2668,7 +2698,6 @@ export default function Sidebar() {
     [projectGroups],
   );
 
-  const nowMinute = useNowMinute();
   const changeRequestSnapshotByKey = useAtomValue(threadChangeRequestSnapshotsAtom);
   // Snooze wake times are second-precise, so classifying with the quantized
   // minute would hold a woken thread on the shelf for up to a minute. The
@@ -2912,6 +2941,7 @@ export default function Sidebar() {
     // the shelf for the rest of the minute. snoozeWakeTick re-runs this
     // memo exactly at the next wake boundary.
     void snoozeWakeTick;
+    void nowMs;
     const preciseNow = new Date().toISOString();
     // Subagent child threads live in the parent's Agents surface, not the
     // sidebar roster (v2 models them as real threads with lineage).
@@ -3016,7 +3046,7 @@ export default function Sidebar() {
       snoozeNow: preciseNow,
     };
   }, [
-    nowMinute,
+    nowMs,
     optimisticDrop,
     scopedProjectKeys,
     serverConfigs,

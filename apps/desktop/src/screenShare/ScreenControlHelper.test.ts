@@ -5,7 +5,9 @@ import * as NodeStream from "node:stream";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
+  probeScreenControlHelper,
   RESCUE_BATCH,
+  relockWithFreshHelper,
   releaseWithFreshHelper,
   rescueBatches,
   startScreenControlHelper,
@@ -72,6 +74,243 @@ const fakeHelper = (options: {
   );
   return { child, lines };
 };
+
+describe("gate-3 screen control", () => {
+  const enabled = { lockScreen: true, lockClicks: false, relockOnExit: false };
+  const record = () => {
+    const bytes = new Uint8Array(256);
+    bytes.set([3, 0x61, 0xc3, 0xa9]);
+    return bytes;
+  };
+  const wiped = (bytes: Uint8Array) => bytes.every((byte) => byte === 0);
+  const start = async (gate = 3) => {
+    const helper = fakeHelper({ answerRelease: true, gate });
+    const onGate = vi.fn();
+    const onBlocked = vi.fn();
+    const onExit = vi.fn();
+    const onFinished = vi.fn();
+    const result = await startScreenControlHelper({
+      path: "/helper",
+      onGate,
+      onBlocked,
+      onExit,
+      onFinished,
+      spawn: () => helper.child as never,
+    });
+    if (result.kind !== "ok") throw new Error("no test helper");
+    return { ...helper, link: result.link, onGate, onBlocked, onExit, onFinished };
+  };
+  // Keep the actual Buffer the pipe was given. The test controls when it flushes.
+  const holdWrite = (helper: Awaited<ReturnType<typeof start>>, throws = false) => {
+    helper.link.configure(enabled);
+    const writing = {
+      line: Buffer.alloc(0) as Buffer,
+      finish: (_error?: Error) => {},
+    };
+    helper.child.stdin.write = ((line: Buffer, finish: (error?: Error) => void) => {
+      writing.line = line;
+      writing.finish = finish;
+      if (throws) throw new Error("closed");
+      return false;
+    }) as typeof helper.child.stdin.write;
+    return writing;
+  };
+
+  it.each(["throw", "destroyed"])(
+    "a failed initial configuration (%s) never reports the exit of a live link",
+    async (failure) => {
+      const { child } = fakeHelper({ answerRelease: true, gate: 3 });
+      if (failure === "throw")
+        child.stdin.write = () => {
+          throw new Error("closed");
+        };
+      else {
+        child.stdin.destroy();
+        child.kill = () => {
+          queueMicrotask(() => child.emit("exit", 0, null));
+          return true;
+        };
+      }
+      const onExit = vi.fn();
+      const onFinished = vi.fn();
+      const result = await startScreenControlHelper({
+        path: "/helper",
+        onBlocked: vi.fn(),
+        onExit,
+        onFinished,
+        spawn: () => child as never,
+      });
+      expect(result.kind).toBe("unavailable");
+      if (result.kind !== "unavailable" || !result.exited) throw new Error("missing exit wait");
+      await result.exited;
+      expect(onFinished).toHaveBeenCalledOnce();
+      expect(onExit).not.toHaveBeenCalled();
+    },
+  );
+
+  it("reads the installed helper version without writing a single command", async () => {
+    for (const gate of [2, 3]) {
+      const helper = fakeHelper({ answerRelease: true, gate });
+      expect(await probeScreenControlHelper("/helper", () => helper.child as never)).toBe(
+        gate === 3,
+      );
+      expect(helper.lines).toEqual([]);
+      expect(helper.child.stdin.writableEnded).toBe(true);
+    }
+    const refused = fakeHelper({ answerRelease: true, silent: true });
+    const result = probeScreenControlHelper("/helper", () => refused.child as never);
+    refused.child.stdout.write('{"t":"ready","trusted":false,"gate":3}\n');
+    await expect(result).resolves.toBeNull();
+    expect(refused.lines).toEqual([]);
+  });
+
+  it("never sends gate-3 commands to a gate-2 helper and wipes the refused bytes", async () => {
+    const { link, lines } = await start(2);
+    expect(link.lockScreen).toBe(false);
+    link.configure(enabled);
+    const bytes = record();
+    await expect(link.unlock(bytes)).resolves.toEqual({ ok: false, reason: "not_lock_screen" });
+    expect(wiped(bytes)).toBe(true);
+    expect(await link.relock()).toBe(false);
+    expect(await link.leaveUnlocked()).toBe(false);
+    expect(await link.lockState()).toBeNull();
+    expect(lines).toEqual([{ t: "config", gate: 2 }]);
+    await link.stop();
+  });
+
+  it("starts closed, maps lock_screen to the old blocked value, and refuses unknown gate reasons", async () => {
+    const { link, lines, child, onGate, onBlocked } = await start();
+    const closed = { lockScreen: false, lockClicks: false, relockOnExit: false };
+    expect(link.lockScreen).toBe(true);
+    const denied = record();
+    await expect(link.unlock(denied)).resolves.toEqual({ ok: false, reason: "not_lock_screen" });
+    expect(wiped(denied)).toBe(true);
+    link.configure({ ...closed, lockClicks: true });
+    link.configure(enabled);
+    const malformed = record();
+    malformed[200] = 1;
+    await expect(link.unlock(malformed)).resolves.toEqual({ ok: false, reason: "malformed" });
+    expect(wiped(malformed)).toBe(true);
+    link.keepAlive();
+    expect(lines).toEqual([
+      { t: "config", gate: 3, ...closed },
+      { t: "config", gate: 3, ...closed },
+      { t: "config", gate: 3, ...enabled },
+      { t: "keep" },
+    ]);
+    for (const blocked of ["lock_screen", "locked", "future", null])
+      child.stdout.write(`${JSON.stringify({ t: "gate", blocked })}\n`);
+    expect(onGate.mock.calls).toEqual([["lock_screen"], ["locked"], ["locked"], [null]]);
+    expect(onBlocked.mock.calls).toEqual([["locked"], ["locked"], ["locked"], [null]]);
+    await link.stop();
+  });
+
+  it("writes a fixed binary line, clears both buffers and accepts just one outstanding request", async () => {
+    const helper = await start();
+    const writing = holdWrite(helper);
+    const bytes = record();
+    const pending = helper.link.unlock(bytes);
+    expect(wiped(bytes)).toBe(true);
+    expect(Buffer.isBuffer(writing.line)).toBe(true);
+    expect(writing.line.length).toBe(534);
+    expect(
+      writing.line.equals(Buffer.from('{"t":"unlock","h":"0361c3a9' + "00".repeat(252) + '"}\n')),
+    ).toBe(true);
+    const second = record();
+    await expect(helper.link.unlock(second)).resolves.toEqual({ ok: false, reason: "busy" });
+    expect(wiped(second)).toBe(true);
+    writing.finish();
+    expect(wiped(writing.line)).toBe(true);
+    helper.child.stdout.write('{"t":"unlock","ok":false,"reason":"changed"}\n');
+    await expect(pending).resolves.toEqual({ ok: false, reason: "changed" });
+    const retry = helper.link.unlock(record());
+    helper.child.stdout.write('{"t":"unlock","ok":true}\n');
+    writing.finish();
+    await expect(retry).resolves.toEqual({ ok: true });
+    helper.child.emit("exit", 1, null);
+    await helper.link.stop();
+    expect(helper.onExit).toHaveBeenCalledWith({ exitedArmed: true });
+    expect(helper.onFinished).toHaveBeenCalledOnce();
+  });
+
+  it.each(["throw", "callback", "error", "stop", "exit", "timeout"])(
+    "wipes a pending line on %s and never assigns a late reply to another run",
+    async (failure) => {
+      vi.useFakeTimers();
+      try {
+        const helper = await start();
+        const writing = holdWrite(helper, failure === "throw");
+        const bytes = record();
+        const pending = helper.link.unlock(bytes);
+        expect(wiped(bytes)).toBe(true);
+        if (failure === "callback") {
+          helper.child.stdout.write('{"t":"unlock","ok":true}\n');
+          writing.finish(new Error("closed"));
+        }
+        if (failure === "error") helper.child.stdin.emit("error", new Error("closed"));
+        if (failure === "stop") void helper.link.stop();
+        if (failure === "exit") helper.child.emit("exit", 1, null);
+        if (failure === "timeout") await vi.advanceTimersByTimeAsync(11_000);
+        await expect(pending).resolves.toEqual({
+          ok: false,
+          reason: failure === "timeout" ? "timeout" : "stopping",
+        });
+        expect(wiped(writing.line)).toBe(true);
+        const next = record();
+        const retry = helper.link.unlock(next);
+        helper.child.stdout.write('{"t":"unlock","ok":true}\n');
+        writing.finish();
+        await expect(retry).resolves.toEqual({ ok: false, reason: "stopping" });
+        expect(wiped(next)).toBe(true);
+        await helper.link.stop();
+        if (failure === "stop") expect(helper.onExit).not.toHaveBeenCalled();
+        else expect(helper.onExit).toHaveBeenCalledWith({ exitedArmed: true });
+        expect(helper.onFinished).toHaveBeenCalledOnce();
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it("disarms only on the acknowledgement of a requested leave", async () => {
+    for (const requested of [false, true]) {
+      const { link, child, onExit } = await start();
+      link.configure({ ...enabled, relockOnExit: true });
+      const answer = requested ? link.leaveUnlocked() : null;
+      child.stdout.write('{"t":"left_unlocked"}\n');
+      if (answer) expect(await answer).toBe(true);
+      child.emit("exit", 0, null);
+      expect(onExit).toHaveBeenCalledWith({ exitedArmed: !requested });
+    }
+  });
+
+  it("rechecks with a fresh helper two seconds after re-lock and never assumes the shortcut worked", async () => {
+    vi.useFakeTimers();
+    try {
+      for (const screenLocked of [false, true]) {
+        const helper = fakeHelper({ answerRelease: true, gate: 3 });
+        const answer = relockWithFreshHelper("/helper", () => helper.child as never);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(helper.lines.at(-1)).toEqual({ t: "relock" });
+        helper.child.stdout.write('{"t":"relocked","ok":true}\n');
+        await vi.advanceTimersByTimeAsync(1_999);
+        expect(helper.lines.at(-1)).toEqual({ t: "relock" });
+        await vi.advanceTimersByTimeAsync(1);
+        expect(helper.lines.at(-1)).toEqual({ t: "lock_state" });
+        helper.child.stdout.write(
+          `${JSON.stringify({ t: "lock_state", screenLocked, lockScreen: screenLocked })}\n`,
+        );
+        expect(await answer).toBe(screenLocked);
+        expect(helper.child.stdin.writableEnded).toBe(true);
+      }
+      const old = fakeHelper({ answerRelease: true, gate: 2 });
+      expect(await relockWithFreshHelper("/helper", () => old.child as never)).toBeNull();
+      expect(old.lines).toEqual([{ t: "config", gate: 2 }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
 
 describe("screen control helper", () => {
   it("1519 text: posts text only to a helper that said it can, and passes on its input source", async () => {

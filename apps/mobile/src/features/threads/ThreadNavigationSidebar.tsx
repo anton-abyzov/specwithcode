@@ -27,7 +27,12 @@ import { SymbolView } from "../../components/AppSymbol";
 import { NATIVE_LIQUID_GLASS_SUPPORTED } from "../../native/native-glass";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
 import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
-import { useProjects, useServerConfigs, useNavigationThreadShells } from "../../state/entities";
+import {
+  useProjects,
+  useServerConfigs,
+  useNavigationThreadShells,
+  useThreadShells,
+} from "../../state/entities";
 import { useThreadSearch } from "../../state/queries";
 import { useThreadListV2ShelfPreferences } from "./use-thread-list-v2-shelf-preferences";
 import { usePendingThreadOrder } from "../../state/thread-order";
@@ -75,6 +80,7 @@ import {
   THREAD_LIST_V2_SETTLED_PAGE_COUNT,
   type ThreadListV2ListItem,
 } from "./threadListV2";
+import { useMobileLifecycleNow } from "./useMobileLifecycleNow";
 
 /** The sidebar list: flat v2 rows with queued tasks spliced in, plus a
     settled "Show more" pager row. */
@@ -139,6 +145,7 @@ function ThreadNavigationSidebarPane(
   const projects = useProjects();
   const serverConfigs = useServerConfigs();
   const threads = useNavigationThreadShells();
+  const allThreads = useThreadShells();
   const { environments: workspaceEnvironments, state: catalogState } = useWorkspaceState();
   const { savedConnectionsById } = useSavedRemoteConnections();
   const searchInputRef = useRef<TextInputInstance>(null);
@@ -310,6 +317,7 @@ function ThreadNavigationSidebarPane(
   // next wake boundary re-runs the partition with a fresh clock so a woken
   // thread reappears immediately instead of on the next minute tick.
   const [snoozeWakeTick, bumpSnoozeWakeTick] = useState(0);
+  const lifecycleNowMs = useMobileLifecycleNow(threads, nowMinute, snoozeWakeTick);
   useEffect(() => {
     // Refresh immediately because the mount-time value can be hours old.
     setNowMinute(new Date().toISOString().slice(0, 16));
@@ -370,11 +378,35 @@ function ThreadNavigationSidebarPane(
     nowMinute,
     snoozeWakeTick,
   ]);
+  const coordinatorIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const project of projects) {
+      const id = project.workspaceSettings?.coordinatorThreadId;
+      if (id) ids.add(id);
+    }
+    return ids;
+  }, [projects]);
+  const unreachableEnvironments = useMemo(() => {
+    const ids = new Set<string>();
+    for (const environment of workspaceEnvironments) {
+      if (
+        environment.connectionState === "offline" ||
+        environment.connectionState === "error" ||
+        environment.connectionState === "unsupported"
+      ) {
+        ids.add(environment.environmentId);
+      }
+    }
+    return ids;
+  }, [workspaceEnvironments]);
   const threadListV2Layout = useMemo(() => {
     threadListInboxReturns.observe(workingShelfEnabled ? threads : null);
     return buildThreadListV2Items({
       pendingOrder,
       threads: threads.filter((thread) => thread.archivedAt === null),
+      allThreads,
+      coordinatorIds,
+      unreachable: unreachableEnvironments,
       environmentId: options.selectedEnvironmentId,
       projectRefs: selectedProjectScope === null ? null : selectedProjectScope.projectRefs,
       searchQuery: props.searchQuery,
@@ -383,7 +415,7 @@ function ThreadNavigationSidebarPane(
       snoozeEnvironmentIds,
       queuedThreadKeys,
       settledLimit: settledVisibleCount,
-      now: new Date().toISOString(),
+      now: new Date(lifecycleNowMs).toISOString(),
       workingShelfEnabled,
       workingShelfExpanded,
       inboxReturnAt: threadListInboxReturns.returnedAt,
@@ -396,6 +428,7 @@ function ThreadNavigationSidebarPane(
     workingShelfExpanded,
     pendingOrder,
     queuedThreadKeys,
+    lifecycleNowMs,
     nowMinute,
     snoozeWakeTick,
     snoozedShelfExpanded,
@@ -408,6 +441,9 @@ function ThreadNavigationSidebarPane(
     settlementEnvironmentIds,
     snoozeEnvironmentIds,
     threads,
+    allThreads,
+    coordinatorIds,
+    unreachableEnvironments,
     selectedProjectScope,
   ]);
   // Re-partition the moment the earliest snooze expires (clamped to the
@@ -455,6 +491,7 @@ function ThreadNavigationSidebarPane(
       settledShelfExpanded,
       settledShelfHeaderIndex: threadListV2Layout.settledShelfHeaderIndex,
       snoozeLabelNow: `${nowMinute}:00.000Z`,
+      lifecycleNowMs,
       snoozeEnvironmentIds,
       queuedThreadKeys,
       moveAvailability: threadMoveAvailability,
@@ -469,6 +506,7 @@ function ThreadNavigationSidebarPane(
     }
     return items;
   }, [
+    lifecycleNowMs,
     nowMinute,
     options.selectedEnvironmentId,
     pendingTasks,
@@ -705,6 +743,8 @@ function ThreadNavigationSidebarPane(
               snoozePresetMinute={item.snoozePresetMinute ?? ""}
               snoozeWakeLabelText={item.snoozeWakeLabelText}
               timeLabel={item.timeLabel}
+              status={item.status}
+              statusDetail={item.statusDetail}
               project={projectByKey.get(scopeKey) ?? null}
               projectTitle={projectTitleByProjectKey.get(scopeKey)}
               providerInstance={resolveProviderInstance(thread)}

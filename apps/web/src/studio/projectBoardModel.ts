@@ -117,7 +117,17 @@ export { PROJECT_BOARD_COLUMNS };
 export const BOARD_CARD_THREADS = 2;
 
 /** The states a card's thread line can be in, most urgent first. */
-const TONE_URGENCY = ["waiting", "failed", "working", "background", "unknown", "idle", "resolved"];
+const TONE_URGENCY = [
+  "waiting",
+  "limited",
+  "failed",
+  "held",
+  "working",
+  "background",
+  "unknown",
+  "idle",
+  "resolved",
+];
 
 /**
  * A card's threads in the order they matter: one that needs the person first,
@@ -157,10 +167,14 @@ export function boardOutOfReachNote(
   threads: ReadonlyArray<{
     readonly tone: string;
     readonly thread: { readonly title: string };
-    readonly machine: { readonly label: string };
+    readonly machine: { readonly label: string; readonly state?: string | undefined };
   }>,
 ): string {
-  const held = threads.filter((entry) => entry.tone === "unknown");
+  const held = threads.filter(
+    (entry) =>
+      entry.tone === "unknown" &&
+      (entry.machine.state === undefined || entry.machine.state === "unknown"),
+  );
   const first = held[0];
   if (first === undefined) return "";
   const machine = first.machine.label.split(" → ").at(-1) ?? first.machine.label;
