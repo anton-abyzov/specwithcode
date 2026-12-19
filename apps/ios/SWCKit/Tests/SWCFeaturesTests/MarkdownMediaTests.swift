@@ -22,6 +22,18 @@ struct MarkdownMediaTests {
     ])
   }
 
+  @Test("Remote audio in an image embed becomes an ordinary link")
+  func audioLinks() {
+    let url = "https://example.com/take.MP3?download=1#t=2"
+    #expect(MarkdownParser.parse("Hear ![Take](\(url)) here.") == [.paragraph("Hear [Take](\(url)) here.")])
+    #expect(MarkdownParser.parse("![](//example.com/clip.wav)") == [.paragraph("[Audio](https://example.com/clip.wav)")])
+    #expect(MarkdownParser.parse("`![Take](\(url))`") == [.paragraph("`![Take](\(url))`")])
+    #expect(MarkdownParser.parse("[![Take](\(url))](https://example.com)") == [.paragraph("[Take](https://example.com)")])
+    #expect(MarkdownParser.parse("![art](https://example.com/art.png?name=a.mp3)") == [
+      .image(alt: "art", source: .web(URL(string: "https://example.com/art.png?name=a.mp3")!))
+    ])
+  }
+
   @Test("Encoded, angle-bracketed, titled and linked images resolve")
   func imageForms() {
     #expect(MarkdownParser.parse("![a](</Users/me/my shots/a.png>)") == [.image(alt: "a", source: .host("/Users/me/my shots/a.png"))])

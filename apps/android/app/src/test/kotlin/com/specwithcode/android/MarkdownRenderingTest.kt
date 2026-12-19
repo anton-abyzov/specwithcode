@@ -154,6 +154,17 @@ class MarkdownRenderingTest {
         assertEquals("/srv/report.md", HostFileLink.pathForTarget("/srv/report.md"))
     }
 
+    @Test fun remoteAudioImageEmbedsBecomeLinksWithoutTouchingCodeOrImageQueries() {
+        val url = "https://example.com/take.MP3?download=1#t=2"
+        assertEquals(listOf(Block.Paragraph("Hear [Take]($url) here.")), MarkdownParser.parse("Hear ![Take]($url) here."))
+        assertEquals(listOf(Block.Paragraph("[Audio](https://example.com/clip.wav)")), MarkdownParser.parse("![](//example.com/clip.wav)"))
+        assertEquals(listOf(Block.Paragraph("`![Take]($url)`")), MarkdownParser.parse("`![Take]($url)`"))
+        assertEquals(listOf(Block.Paragraph("[Take](https://example.com)")), MarkdownParser.parse("[![Take]($url)](https://example.com)"))
+        assertEquals(url, MarkdownParser.inline("[Take]($url)").single().url)
+        val art = "https://example.com/art.png?name=a.mp3"
+        assertEquals(listOf(Block.Image("art", MarkdownImageSource.Web(art))), MarkdownParser.parse("![art]($art)"))
+    }
+
     @Test fun mediaFallbackPicksTheFirstNamedPictureUnlessOneIsEmbedded() {
         val named = "Saved `/Users/me/shot.png` and [the log](/Users/me/run.log)."
         assertEquals("/Users/me/shot.png", MarkdownMedia.firstUnembeddedImage(MarkdownParser.parse(named)))

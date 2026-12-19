@@ -24,6 +24,12 @@ nonisolated enum TranscriptWindow {
 
 /// What the transcript follows while a reply arrives.
 nonisolated enum TranscriptTail {
+  /// A focused send while reading earlier rows must not pin the viewport
+  /// to the new row as the editor resizes.
+  static func followsSend(nearBottom: Bool, composerFocused: Bool) -> Bool {
+    nearBottom || !composerFocused
+  }
+
   /// Changes whenever the bottom of the transcript changes: a new last row, or
   /// the last reply, reasoning or checklist growing.
   static func signature(_ rows: some BidirectionalCollection<TranscriptRow>, showsTyping: Bool) -> String {

@@ -9,6 +9,13 @@ struct TranscriptWindowTests {
     (0..<count).map { TranscriptRow(id: "r\($0)", kind: .assistant(markdown: "Reply \($0)", streaming: false)) }
   }
 
+  @Test func sendingWhileReadingEarlierRowsKeepsTheFocusedViewport() {
+    #expect(!TranscriptTail.followsSend(nearBottom: false, composerFocused: true))
+    #expect(TranscriptTail.followsSend(nearBottom: true, composerFocused: true))
+    #expect(TranscriptTail.followsSend(nearBottom: false, composerFocused: false))
+    #expect(TranscriptTail.followsSend(nearBottom: true, composerFocused: false))
+  }
+
   @Test func aLongTranscriptShowsOnlyItsNewestRows() {
     let all = rows(3_000)
     let window = TranscriptWindow.shown(all, limit: TranscriptWindow.step)
