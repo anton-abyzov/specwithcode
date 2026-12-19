@@ -182,6 +182,8 @@ final class OpenAISpeechLink {
   private var wanted = false
   private var task: URLSessionWebSocketTask?
   private var connection = 0
+  /// Key generation that authenticated `task`, or 0 when no socket is open. Queue.
+  private var connectionKey = 0
   private var opened = false
   private var connectedAt = 0.0
   private var turns: [Turn] = []
@@ -319,6 +321,7 @@ final class OpenAISpeechLink {
     connection &+= 1
     let id = connection
     self.task = task
+    connectionKey = keyGeneration
     opened = false
     connectedAt = Self.now
     trace("connect")
@@ -341,8 +344,11 @@ final class OpenAISpeechLink {
         case .failure:
           let status = (task.response as? HTTPURLResponse)?.statusCode ?? 0
           self.trace("closed status=\(status) code=\(task.closeCode.rawValue)")
-          if status == 401 || status == 403 { self.markExpired() }
-          self.drop(id, reason: self.expired ? "expired" : "connect_failed")
+          if status == 401 || status == 403 {
+            self.authFailed(id)
+          } else {
+            self.drop(id, reason: self.expired ? "expired" : "connect_failed")
+          }
         case .success(let message):
           switch message {
           case .string(let text): self.handle(Data(text.utf8))
@@ -392,8 +398,7 @@ final class OpenAISpeechLink {
       // Only the secret itself needs a new one. A session that ran out (60 minutes) is a plain
       // close: the next turn reconnects with the same secret.
       if code.contains("api_key") || code.contains("secret") || code == "unauthorized" {
-        markExpired()
-        drop(connection, reason: "expired")
+        authFailed(connection)
         return
       }
       if code == "session_expired" {
@@ -467,16 +472,33 @@ final class OpenAISpeechLink {
         // A late failure from a closed socket must not mark a newer secret expired.
         guard self.connection == id, self.task === task else { return }
         let status = (task.response as? HTTPURLResponse)?.statusCode ?? 0
-        if status == 401 || status == 403 { self.markExpired() }
-        self.drop(id, reason: self.expired ? "expired" : "connect_failed")
+        if status == 401 || status == 403 {
+          self.authFailed(id)
+        } else {
+          self.drop(id, reason: self.expired ? "expired" : "connect_failed")
+        }
       }
     }
   }
 
   /// The connection is gone: every turn still owed an answer fails with `reason`.
+  /// An auth failure belongs to the latest key only when this socket opened with it. If a fresher
+  /// key arrived while the old socket was open, drop the old socket without poisoning the new key
+  /// and reconnect with the newer key when listening still wants a connection.
+  private func authFailed(_ id: Int) {
+    if connectionKey == keyGeneration {
+      markExpired()
+      drop(id, reason: "expired")
+      return
+    }
+    drop(id, reason: "connect_failed")
+    if wanted { _ = connect() }
+  }
+
   private func drop(_ id: Int, reason: String?) {
     guard id == connection, let task else { return }
     self.task = nil
+    connectionKey = 0
     opened = false
     task.cancel(with: .normalClosure, reason: nil)
     trace("drop reason=\(reason ?? "closed")")

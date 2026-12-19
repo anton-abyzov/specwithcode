@@ -188,30 +188,21 @@ const ON_THIS_MAC = "Using speech recognition on this Mac.";
 /** OpenAI cannot hear and its backup, Speech Recognition, is not allowed. */
 const NO_BACKUP = "Speech Recognition is off, so voice is off. Allow it or type.";
 
-function speechRefusalReason(error: LiveAgentBridgeError): string | null {
-  if (error === "no_speech_key") return "To use OpenAI speech, add an OpenAI API key in Settings.";
-  if (error === "not_configured") return "OpenAI speech is off in Settings.";
-  if (error === "disabled") return "Persi Jarvis is off in Settings.";
-  if (error === "key_rejected") return "OpenAI did not accept the API key.";
-  if (error === "budget") return "This session reached its spending limit.";
-  if (error === "rules_hold") return "Current rules prevent OpenAI speech.";
-  if (error === "consent_required") return "Review screen and audio sharing in Settings first.";
-  if (error === "grant_revoked") return "Permission for this session ended.";
-  return null;
-}
-
-/**
- * At startup there is no previous secret, so the helper is already using this Mac, when Speech
- * Recognition allows it. Without it nothing hears, and the note never claims otherwise.
- */
-export function speechUnavailableText(
-  error: LiveAgentBridgeError | "helper",
-  appleSpeech = true,
-): string {
+const SPEECH_REFUSALS: Partial<Record<LiveAgentBridgeError, string>> = {
+  no_speech_key: "To use OpenAI speech, add an OpenAI API key in Settings.",
+  not_configured: "OpenAI speech is off in Settings.",
+  disabled: "Persi Jarvis is off in Settings.",
+  key_rejected: "OpenAI did not accept the API key.",
+  budget: "This session reached its spending limit.",
+  rules_hold: "Current rules prevent OpenAI speech.",
+  consent_required: "Review screen and audio sharing in Settings first.",
+  grant_revoked: "Permission for this session ended.",
+};
+/** Startup speech note: mentions on-Mac backup only when Speech Recognition allows it. */
+export function speechUnavailableText(error: LiveAgentBridgeError | "helper", appleSpeech = true) {
   const after = appleSpeech ? ON_THIS_MAC : NO_BACKUP;
   if (error === "helper") return `OpenAI speech needs a newer Persi on this Mac. ${after}`;
-  const reason = speechRefusalReason(error) ?? "OpenAI speech is not available right now.";
-  return `${reason} ${after}`;
+  return `${SPEECH_REFUSALS[error] ?? "OpenAI speech is not available right now."} ${after}`;
 }
 
 /** Speech Recognition as the helper last reported it lets the recognizer on this Mac hear. */
@@ -433,11 +424,14 @@ export class LiveAgentSessions {
 
   /** Hold only the listen while the first OpenAI secret mints with Speech Recognition off. */
   async #firstKeyHeard(live: Live): Promise<boolean> {
-    const first = live.firstKey;
-    if (!first || live.speech !== "openai-realtime" || appleSpeechAllowed(live.permissions?.speech))
+    if (live.speech !== "openai-realtime" || appleSpeechAllowed(live.permissions?.speech))
       return true;
+    if (live.speechMint === "refused") return false;
+    const first = live.firstKey;
+    if (!first) return true;
     const shown = live.state === "idle";
-    if (shown) live.pipe?.notify({ op: "state", state: "listening", label: "Starting microphone…" });
+    if (shown)
+      live.pipe?.notify({ op: "state", state: "listening", label: "Starting microphone…" });
     const held = await new Promise<boolean>((resolve) => {
       const settle = (value = false) => {
         if (live.listenHold !== settle) return;
@@ -654,7 +648,10 @@ export class LiveAgentSessions {
         return { ok: false, error: "busy" };
       if (ask === null || !running.pipe || running.probe || running.halted)
         return ask === null
-          ? { ok: true, value: this.#report(running.mode, running.permissions, running.capabilities) }
+          ? {
+              ok: true,
+              value: this.#report(running.mode, running.permissions, running.capabilities),
+            }
           : { ok: false, error: "busy" };
       const reply = await running.pipe
         .request({ op: "permissions", action: ask.action, name: ask.name })
@@ -666,7 +663,10 @@ export class LiveAgentSessions {
         // A wider mode may have been waiting on exactly this permission (M-06).
         running.changed?.();
       }
-      return { ok: true, value: this.#report(running.mode, running.permissions, running.capabilities) };
+      return {
+        ok: true,
+        value: this.#report(running.mode, running.permissions, running.capabilities),
+      };
     }
     const owner = ask?.owner;
     if (owner?.signal.aborted) return { ok: false, error: "unavailable" };
@@ -990,14 +990,13 @@ export class LiveAgentSessions {
     return !live.halted;
   }
 
-  /**
-   * OpenAI speech was chosen: the helper gets a secret now and a new one every 45 minutes until
-   * the session ends. Nothing here can fail or hold up the start: without the capability or a
-   * secret the helper uses this Mac's recognizer, and the person reads one note why.
-   */
+  /** Mint the first OpenAI speech secret and schedule renewals; never holds up start. */
   #speechKeys(live: Live): Promise<boolean> {
     if (live.capabilities.includes("cloudSpeech")) return this.#speechKey(live, true);
-    this.#deps.notify(speechUnavailableText("helper", appleSpeechAllowed(live.permissions?.speech)));
+    live.speechMint = "refused";
+    this.#deps.notify(
+      speechUnavailableText("helper", appleSpeechAllowed(live.permissions?.speech)),
+    );
     return Promise.resolve(false);
   }
 
@@ -1015,31 +1014,24 @@ export class LiveAgentSessions {
     }
     if (sent === "over") return false;
     const error = typeof sent === "number" ? null : sent;
-    if (first && error !== null)
-      this.#deps.notify(
-        speechUnavailableText(error, appleSpeechAllowed(live.permissions?.speech)),
-      );
-    // Changing a key or consent ends the grant. Retry only transport and service failures.
+    if (first && error !== null) {
+      this.#deps.notify(speechUnavailableText(error, appleSpeechAllowed(live.permissions?.speech)));
+      if (live.capabilities.includes("speechBackup"))
+        void live.pipe?.request({ op: "speechKey", unavailable: true }).catch(() => null);
+    }
+    // Retry only transport and service failures; key/consent refusals stop minting this session.
     if (
       error !== null &&
-      error !== "speech_unavailable" &&
-      error !== "unavailable" &&
-      error !== "timeout" &&
-      error !== "busy" &&
-      error !== "internal"
+      !["speech_unavailable", "unavailable", "timeout", "busy", "internal"].includes(error)
     ) {
       live.speechMint = "refused";
-      // A previous secret may still work until expiry. Only the helper knows when it switches.
-      if (!first) {
-        const reason = speechRefusalReason(error) ?? "Check Settings before your next session.";
+      if (!first)
         this.#deps.notify(
-          `${reason} Jarvis won't request OpenAI speech access again this session.`,
+          `${SPEECH_REFUSALS[error] ?? "Check Settings before your next session."} Jarvis won't request OpenAI speech access again this session.`,
         );
-      }
       return false;
     }
-    // A transient failure tries again soon, then at the usual pace. A secret in use is renewed at 45
-    // minutes, or sooner when it ends sooner, but never within a minute.
+    // Renew at 45 min (or 75% of remaining TTL, >= 60 s); retry transient failures on the backoff ladder.
     const wait =
       typeof sent === "number"
         ? Math.min(
@@ -1323,7 +1315,9 @@ export class LiveAgentSessions {
     if (live.speech === "openai-realtime") {
       const ready = this.#speechKeys(live);
       live.firstKey = ready;
-      void ready.then(() => { if (live.firstKey === ready) live.firstKey = null; });
+      void ready.then(() => {
+        if (live.firstKey === ready) live.firstKey = null;
+      });
       await new Promise<void>((resolve) => {
         let cancel = () => {};
         const done = () => {
@@ -1391,14 +1385,17 @@ export class LiveAgentSessions {
     live.early = null;
     for (const event of early) live.loop.handle(event);
     live.running.resolve(true);
-    // Never rearm behind someone who already submitted a request or touched the mic.
+    const noSpeech =
+      live.speech === "openai-realtime" &&
+      !appleSpeechAllowed(live.permissions?.speech) &&
+      (live.speechMint === "refused" || live.speechFailures > 0);
     if (
       this.#live === live &&
       live.pendingInput !== undefined &&
+      !(live.pendingInput && noSpeech) &&
       !early.some(({ event }) => event === "typed" || event === "mute" || event === "final")
-    ) {
+    )
       void this.listen(live.pendingInput, live.pendingShortcut);
-    }
     delete live.pendingInput;
     delete live.pendingShortcut;
     if (live.mode !== live.applied) void this.#reconcile(live);

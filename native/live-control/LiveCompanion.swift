@@ -3284,9 +3284,18 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
   // MARK: Cancel
 
+  /// Desktop put the pill in `.listening` (for example "Starting microphone…") before the mic opened.
+  var awaitingListen: Bool { state == .listening && !listening }
+  var overrideForTest: String? { override }
+
   /// Esc once: cancel the open pill and stop the voice.
   func escape() {
     if expanded && !confirming && !handingOff { closeInput() }
+    if state == .listening {
+      state = .idle
+      override = nil
+      render()
+    }
     bubble.orderOut(nil)
     dismissConfirm()
     dismissHandoff()

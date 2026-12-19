@@ -837,15 +837,17 @@ final class LiveAgentSpeech {
   }
 
   static var unavailableReason: String {
-    if AVCaptureDevice.authorizationStatus(for: .audio) != .authorized { return "Allow microphone access or type." }
+    if !micAuthorized() && AVCaptureDevice.authorizationStatus(for: .audio) != .authorized {
+      return "Allow microphone access or type."
+    }
     if !usesApple {
-      if !LiveSpeech.hostDeclaresVoice() { return "Voice is unavailable in this build. Type instead." }
+      if !micAuthorized() { return "Voice is unavailable in this build. Type instead." }
       return localNotReady
     }
     if speechStatus() != .authorized && appleRole == .required {
       return fallback == nil ? "Allow Speech Recognition or type." : noFallback
     }
-    if !LiveSpeech.hostDeclaresVoice() { return "Voice is unavailable in this build. Type instead." }
+    if !micAuthorized() { return "Voice is unavailable in this build. Type instead." }
     if appleRole == .backup {
       return speechStatus() == .authorized ? "Speech is unavailable. Try again or type." : noBackup
     }

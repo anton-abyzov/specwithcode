@@ -728,7 +728,7 @@ it("keeps Speech Recognition required for OpenAI speech without a saved key (M3-
   expect(bridge.start).toHaveBeenCalledExactlyOnceWith({ listen: false });
 });
 
-it("says Apple speech is OpenAI's backup before asking for it, and drops it once allowed (M3-03)", async () => {
+it("explains the mic check needs Speech Recognition on OpenAI speech, and drops it once allowed (M3-03)", async () => {
   const { bridge, click, report } = await mount({
     speechBackend: "openai-realtime",
     hasSpeechKey: true,
@@ -736,19 +736,49 @@ it("says Apple speech is OpenAI's backup before asking for it, and drops it once
   const missing = ok({
     ...report,
     speechBackup: true,
-    permissions: { ...report.permissions, speech: "missing" as const },
+    permissions: {
+      ...report.permissions,
+      microphone: "granted" as const,
+      speech: "missing" as const,
+    },
   });
   bridge.permissions.mockResolvedValue(missing);
   bridge.permissionAction.mockResolvedValue(missing);
   await click("Try the mic");
-  expect(text()).toContain("OpenAI hears your requests.");
+  expect(text()).toContain("This mic check needs Speech Recognition");
+  expect(text()).toContain(
+    "The check listens with Apple speech on this Mac. Persi Jarvis works without it on OpenAI speech, and uses it only as a backup.",
+  );
+  expect(text()).not.toContain("Voice is not allowed yet");
   expect(text()).toContain("Speech Recognition");
   expect(bridge.start).not.toHaveBeenCalled();
   const allowed = ok({ ...report, speechBackup: true });
   bridge.permissions.mockResolvedValue(allowed);
   bridge.permissionAction.mockResolvedValue(allowed);
   await click("Allow");
+  expect(text()).not.toContain("This mic check needs Speech Recognition");
   expect(text()).not.toContain("OpenAI hears your requests.");
+});
+
+it("keeps Voice is not allowed yet on OpenAI speech when Microphone is also missing (M3-03)", async () => {
+  const { bridge, click, report } = await mount({
+    speechBackend: "openai-realtime",
+    hasSpeechKey: true,
+  });
+  const missingBoth = ok({
+    ...report,
+    speechBackup: true,
+    permissions: {
+      ...report.permissions,
+      microphone: "missing" as const,
+      speech: "missing" as const,
+    },
+  });
+  bridge.permissions.mockResolvedValue(missingBoth);
+  await click("Try the mic");
+  expect(text()).toContain("Voice is not allowed yet");
+  expect(text()).not.toContain("This mic check needs Speech Recognition");
+  expect(text()).toContain("OpenAI hears your requests.");
 });
 
 it("asks for the OpenAI key in place only when none is saved, and saves it with the model", async () => {

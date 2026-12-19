@@ -7679,7 +7679,11 @@ describe("a session on this Mac", () => {
         await flush();
         expect(listens()).toHaveLength(0);
         expect(states()).toEqual([
-          expect.objectContaining({ op: "state", state: "listening", label: "Starting microphone…" }),
+          expect.objectContaining({
+            op: "state",
+            state: "listening",
+            label: "Starting microphone…",
+          }),
         ]);
         pending.resolve(secretOf(SECRET));
         expect(await heard).toBe(true);
@@ -7725,7 +7729,7 @@ describe("a session on this Mac", () => {
         cancel.resolve();
       });
 
-      it.each(["stop", "second press", "mic off", "takeover", "typed"] as const)(
+      it.each(["stop", "second press", "mic off", "takeover", "typed", "mute"] as const)(
         "a %s ends the held listen and nothing listens later",
         async (how) => {
           const { sessions, pending } = await started();
@@ -7737,8 +7741,10 @@ describe("a session on this Mac", () => {
           if (how === "takeover") wire.socket.push(encodeHelperMessage({ event: "takeover" })!);
           if (how === "typed")
             wire.socket.push(encodeHelperMessage({ event: "typed", text: "open settings" })!);
+          if (how === "mute") wire.socket.push(encodeHelperMessage({ event: "mute", on: true })!);
           await flush();
           expect(await heard).toBe(false);
+          if (how === "mute") expect(states()[1]).toMatchObject({ op: "state", state: "idle" });
           pending.resolve(secretOf(SECRET));
           await flush();
           await flush();
@@ -7747,6 +7753,61 @@ describe("a session on this Mac", () => {
           cancel.resolve();
         },
       );
+
+      it("never listens after a fast first-key refusal before start completes or on a later press", async () => {
+        const grantPending = Promise.withResolvers<{ ok: true; value: LiveAgentGrant }>();
+        const startSession = vi.fn(() => grantPending.promise);
+        speechSecret.mockResolvedValueOnce({ ok: false, error: "no_speech_key" } as never);
+        const sessions = await begin(
+          true,
+          ["cloudSpeech", "speechBackup"],
+          { startSession },
+          denied,
+        );
+        // Queue a start-time voice request before start finishes.
+        expect(await sessions.listen(true, true)).toBe(true);
+        grantPending.resolve({ ok: true, value: grant });
+        await flush();
+        await flush();
+        expect(sessions.running).toBe(true);
+        expect(wire.received).toContainEqual(
+          expect.objectContaining({ op: "speechKey", unavailable: true }),
+        );
+        expect(listens()).toHaveLength(0);
+        // A later talk-shortcut press after refusal also never fires listen(true).
+        expect(await sessions.listen(true, true)).toBe(false);
+        expect(listens()).toHaveLength(0);
+        // Allowing Speech Recognition later lets the backup hear again.
+        wire.socket.push(encodeHelperMessage({ event: "permissions", permissions: granted })!);
+        await flush();
+        expect(await sessions.listen(true, true)).toBe(true);
+        expect(listens()).toHaveLength(1);
+        sessions.stop();
+        cancel.resolve();
+      });
+
+      it("does not fire start-time listen after a fast transient first-key failure", async () => {
+        const grantPending = Promise.withResolvers<{ ok: true; value: LiveAgentGrant }>();
+        const startSession = vi.fn(() => grantPending.promise);
+        speechSecret.mockResolvedValueOnce({ ok: false, error: "unavailable" } as never);
+        const sessions = await begin(
+          true,
+          ["cloudSpeech", "speechBackup"],
+          { startSession },
+          denied,
+        );
+        expect(await sessions.listen(true, true)).toBe(true);
+        grantPending.resolve({ ok: true, value: grant });
+        await flush();
+        await flush();
+        expect(sessions.running).toBe(true);
+        expect(wire.received).toContainEqual(
+          expect.objectContaining({ op: "speechKey", unavailable: true }),
+        );
+        expect(listens()).toHaveLength(0);
+        sessions.stop();
+        cancel.resolve();
+      });
 
       it("does not hold the listen when Speech Recognition can back OpenAI up", async () => {
         const { sessions, pending } = await started(granted);
@@ -11515,7 +11576,9 @@ describe("OpenAI speech in the turn loop", () => {
     expect(speechFallbackText("lost", false)).toBe(
       "OpenAI speech did not answer, and Speech Recognition is off. Nothing was run. Say it again.",
     );
-    expect(speechFallbackText("lost")).toBe("OpenAI speech did not answer. Nothing was run. Say it again.");
+    expect(speechFallbackText("lost")).toBe(
+      "OpenAI speech did not answer. Nothing was run. Say it again.",
+    );
     expect(speechUnavailableText("no_speech_key", false)).toBe(
       "To use OpenAI speech, add an OpenAI API key in Settings. Speech Recognition is off, so voice is off. Allow it or type.",
     );

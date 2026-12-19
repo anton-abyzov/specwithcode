@@ -1336,6 +1336,16 @@ describe("helper wire", () => {
     expect(newer?.type === "reply" && newer.reply).toMatchObject({
       capabilities: ["capture", "speechBackup"],
     });
+    expect(request({ id: 2, op: "speechKey", unavailable: true })).toEqual({
+      id: 2,
+      op: "speechKey",
+      unavailable: true,
+    });
+    expect(encodeRequest({ id: 2, op: "speechKey", unavailable: true })).not.toBeNull();
+    expect(request({ id: 2, op: "speechKey", unavailable: false })).toBeNull();
+    expect(
+      request({ id: 2, op: "speechKey", unavailable: true, secret: "ek_test_SYNTHETIC" }),
+    ).toBeNull();
     for (const capabilities of [["capture", "capture"], ["a b"], [7]])
       expect(
         message({

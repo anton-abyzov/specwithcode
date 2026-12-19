@@ -1024,6 +1024,12 @@ struct CloudSpeechTests {
     if case .speechKey(let secret, let model)? = key?.body {
       expect(secret == Self.secret && model == "gpt-live-transcribe", "speechKey parses")
     } else { expect(false, "speechKey parses") }
+    let unavail = AgentWire.parseRequest(#"{"id":2,"op":"speechKey","unavailable":true}"#)
+    if case .speechKeyUnavailable? = unavail?.body {
+      expect(unavail?.json["unavailable"] as? Bool == true, "speechKey unavailable parses and round-trips")
+    } else { expect(false, "speechKey unavailable parses") }
+    expect(AgentWire.parseRequest(#"{"id":2,"op":"speechKey","unavailable":false}"#) == nil,
+           "speechKey unavailable rejects false")
     for bad in [#"{"id":2,"op":"speechKey","secret":"ek_test_SYNTHETIC\n","model":"gpt-live-transcribe"}"#,
                 #"{"id":2,"op":"speechKey","secret":"ek_test_SYNTHETIC","model":"gpt-live-transcribe\n"}"#,
                 #"{"id":1,"op":"hello","version":6,"mode":"act","speechBackend":"openai-realtime\n"}"#] {
@@ -1363,19 +1369,91 @@ struct CloudSpeechTests {
     until("onKeyLost carries generation") { genRig.sync { genRig.keyLostGens } == [7] }
     genRig.link.close()
     refusedGen.stop()
-    // Pill mic click during the first-key window holds in .starting instead of failing with noBackup (R3-1).
+    expect(!AgentSpeechKeys.holdsForFirstKey(role: .backup, micReady: true, appleAllowed: false, cloudKey: false,
+                                             accepted: 0, sinceHello: 1, unavailable: true),
+           "desktop-reported key unavailable: no wait")
+    // Stale auth failure on an open key #1 socket after key #2 was set must not poison key #2 (R4-3).
+    let refreshServer = MockServer()
+    let refreshRig = Rig(url: refreshServer.url, key: false)
+    refreshRig.link.setKey(secret: "ek_test_SYNTHETIC_1", model: "gpt-live-transcribe", generation: 1)
+    refreshRig.link.warm()
+    until("key 1 socket opened") { refreshServer.sync { $0.headers.count == 1 } }
+    refreshRig.link.setKey(secret: "ek_test_SYNTHETIC_2", model: "gpt-live-transcribe", generation: 2)
+    until("key 2 set on link") { refreshRig.sync { refreshRig.keyReadyGens == [1, 2] } }
+    refreshServer.sync {
+      $0.send($0.connections[0], ["type": "error", "error": ["code": "unauthorized"]])
+    }
+    until("key 2 reconnects after key 1 auth error") { refreshServer.sync { $0.headers.count == 2 } }
+    expect(refreshServer.sync { $0.headers[1]["authorization"] } == "Bearer ek_test_SYNTHETIC_2",
+           "reconnected socket uses key 2")
+    expect(refreshRig.sync { refreshRig.keyLostGens }.isEmpty,
+           "auth failure on key 1 socket never fires onKeyLost for key 2")
+    refreshRig.link.close()
+    refreshServer.stop()
+    // Pill mic click, Esc during listenHold, second listen(true), speechKey unavailable, and Speech grant (R4-1/2/4).
     let pillServer = MockServer()
     let pill = Helper(server: pillServer)
     pill.send(#"{"id":1,"op":"hello","version":\#(AgentWire.version),"mode":"guide","speechBackend":"openai-realtime"}"#)
     until("pill hello") { pill.lines().count == 1 }
-    pill.controller.permissionSnapshot = { denied }
+    let pillMutes = { pill.lines().filter { $0.contains("\"mute\"") } }
+    var pillPerms = denied
+    pill.controller.permissionSnapshot = { pillPerms }
     pill.controller.simulateRunningForTest(listening: false)
+    // Esc once while desktop shows "Starting microphone…" emits mute:true and clears the pill state (R4-2).
+    pill.send(#"{"id":2,"op":"state","state":"listening","label":"Starting microphone…"}"#)
+    until("pill shows desktop hold") {
+      pill.controller.companionAwaitingListenForTest && pill.controller.companionOverrideForTest == "Starting microphone…"
+    }
+    let mutesBeforeEsc = pillMutes().count
+    pill.controller.triggerEscapeOnceForTest()
+    until("Esc emits mute for desktop listenHold") { pillMutes().count == mutesBeforeEsc + 1 }
+    expect(!pill.controller.companionAwaitingListenForTest && pill.controller.companionOverrideForTest == nil,
+           "Esc clears desktop Starting microphone state on pill")
+    // Pill mic click holds in .starting; second pill click cancels and emits mute:true (R4-2).
     pill.controller.triggerEnableVoiceForTest()
     expect(pill.controller.awaitingKeyForTest && pill.controller.micStatusForTest == .starting,
            "pill mic click before first key holds in Starting mic instead of failing with noBackup")
+    let mutesBeforeSecondClick = pillMutes().count
     pill.controller.triggerEnableVoiceForTest()
+    until("second pill click emits mute") { pillMutes().count == mutesBeforeSecondClick + 1 }
     expect(!pill.controller.awaitingKeyForTest && pill.controller.micStatusForTest == .off,
            "second pill mic click cancels the held listen")
+    // A second talk-shortcut listen(true) while voiceAwaitingKey cancels instead of no-oping (R4-1).
+    pill.controller.triggerEnableVoiceForTest()
+    expect(pill.controller.awaitingKeyForTest, "re-entered voiceAwaitingKey")
+    let mutesBeforeListen = pillMutes().count
+    pill.send(#"{"id":3,"op":"listen","on":true}"#)
+    until("listen(true) cancels voiceAwaitingKey") {
+      pill.lines().contains { $0.contains("\"id\":3") } && pillMutes().count == mutesBeforeListen + 1
+    }
+    expect(!pill.controller.awaitingKeyForTest && pill.controller.micStatusForTest == .off,
+           "second listen(true) cancels voiceAwaitingKey cleanly")
+    // Granting Speech Recognition during voiceAwaitingKey wakes the mic instead of timing out with noBackup (R4-4).
+    pill.controller.triggerEnableVoiceForTest()
+    expect(pill.controller.awaitingKeyForTest, "holding for key before Speech grant")
+    LiveAgentSpeech.speechStatus = { .authorized }
+    pillPerms = [.screen: .granted, .inputMonitoring: .granted, .microphone: .granted, .speech: .granted]
+    pill.controller.checkPermissions()
+    expect(!pill.controller.awaitingKeyForTest && pill.controller.listeningForTest,
+           "granting Speech Recognition wakes voiceAwaitingKey and starts listening")
+    pill.send(#"{"id":4,"op":"listen","on":false}"#)
+    until("listen off after Speech grant wake") { pill.lines().contains { $0.contains("\"id\":4") } }
+    LiveAgentSpeech.speechStatus = { .denied }
+    pillPerms = denied
+    pill.controller.checkPermissions()
+    // speechKey unavailable cancels an active voiceAwaitingKey immediately and stops later clicks from holding (R4-1).
+    pill.controller.triggerEnableVoiceForTest()
+    expect(pill.controller.awaitingKeyForTest, "holding before refusal arrives")
+    let mutesBeforeUnavail = pillMutes().count
+    pill.send(#"{"id":5,"op":"speechKey","unavailable":true}"#)
+    until("speechKey unavailable ends voiceAwaitingKey") {
+      pill.lines().contains { $0.contains("\"id\":5") } && pillMutes().count == mutesBeforeUnavail + 1
+    }
+    expect(!pill.controller.awaitingKeyForTest && pill.controller.micStatusForTest == .diagnostic(LiveAgentSpeech.noBackup),
+           "speechKey unavailable ends voiceAwaitingKey with noBackup immediately")
+    pill.controller.triggerEnableVoiceForTest()
+    expect(!pill.controller.awaitingKeyForTest && pill.controller.micStatusForTest == .diagnostic(LiveAgentSpeech.noBackup),
+           "pill click after speechKey unavailable fails immediately instead of holding 8 s")
     pill.links.first?.close()
     pill.peer.readabilityHandler = nil
     pillServer.stop()

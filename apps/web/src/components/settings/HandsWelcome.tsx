@@ -1742,6 +1742,11 @@ export function HandsSteps({
   // Any words will do. A plain test phrase, so it never reads as a wake word: only the shortcut
   // starts listening. The words recognized are shown under "You said", apart from this phrase.
   const phrase = tx("Can you hear me?");
+  const speechBackupOnly =
+    speechRole === "backup" &&
+    !!report &&
+    report.permissions.microphone === "granted" &&
+    !voiceGrantMet(report.permissions.speech);
   const { title, hint } = hearingCheckCopy(
     {
       phase,
@@ -1749,6 +1754,7 @@ export function HandsSteps({
       playing,
       needsAccess: showVoiceAccess && !voiceReady,
       localSpeech: localSpeechFlag && choosesLocalSpeech(config ?? null),
+      speechBackupOnly,
       keys: config?.shortcut ? macShortcut(config.shortcut) : "",
       enabled: !!config?.enabled,
       phrase,
@@ -2805,8 +2811,11 @@ export function HandsSteps({
             {explainKey ? resumeReason : copy[page]}
           </DialogDescription>
           {!explainKey && resumeReason}
-          {/* Apple speech is OpenAI's backup: say what it does before it is asked for. */}
-          {((page === "welcome" && showVoiceAccess) || (page === "sample" && !practicing)) &&
+          {/* Apple speech is OpenAI's backup: say what it does before it is asked for (unless the noPermission hint already says so). */}
+          {((page === "welcome" &&
+            showVoiceAccess &&
+            !(phase === "noPermission" && speechBackupOnly)) ||
+            (page === "sample" && !practicing)) &&
             report &&
             speechRole === "backup" &&
             !voiceGrantMet(report.permissions.speech) && (
