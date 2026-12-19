@@ -182,14 +182,13 @@ export class ScreenShareRelock {
   orphan(sid: string) {
     if (this.closing) return;
     this.closing = true;
-    this.deps.track(
-      this.deps
-        .verifyOrphan()
-        .catch(() => null)
-        .then((locked) => {
-          this.closing = false;
-          this.deps.result(sid, locked === true);
-        }),
-    );
+    this.verification = this.deps
+      .verifyOrphan()
+      .catch(() => null)
+      .then((locked) => {
+        this.closing = false;
+        this.deps.result(sid, locked === true);
+      });
+    this.deps.track(this.verification);
   }
 }

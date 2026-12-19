@@ -694,6 +694,18 @@ describe("ScreenShareStore and Can unlock (1958, AC-75)", () => {
     expect(JSON.parse(textOf(file)).unlockGrants).toEqual([]);
   });
 
+  it("drops stored unlock entries when the control list is missing or the wrong shape", () => {
+    for (const controlGrants of [undefined, null, "invalid", { thumbprint: "t1" }]) {
+      const { io, file } = withUnlock();
+      put(file, { ...JSON.parse(textOf(file)), controlGrants });
+      const store = new ScreenShareStore(io);
+      expect(store.hasGrant("t1")).toBe(true);
+      expect(store.hasUnlockGrant("t1")).toBe(false);
+      store.setEnabled(true);
+      expect(JSON.parse(textOf(file)).unlockGrants).toEqual([]);
+    }
+  });
+
   it("an unlock entry without a control grant beside it is not an unlock", () => {
     const { io, file } = withUnlock();
     put(file, { ...JSON.parse(textOf(file)), controlGrants: [] });

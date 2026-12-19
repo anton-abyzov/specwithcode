@@ -416,7 +416,6 @@ export function startScreenControlHelper(input: {
         newline = buffered.indexOf("\n");
         if (message === null) continue;
         if (message.t === "ready" && !started && !stopped) {
-          started = true;
           clearTimeout(readyTimer);
           if (!message.trusted) {
             resolve({ kind: "no_permission", exited: stop() });
@@ -435,8 +434,13 @@ export function startScreenControlHelper(input: {
               ? { t: "config", gate: 3, lockScreen: false, lockClicks: false, relockOnExit: false }
               : { t: "config", gate: 2 },
           );
+          if (child.stdin.destroyed && !input.probeOnly) failPipe();
           if (stopped) resolve({ kind: "unavailable", exited: finished });
-          else resolve({ kind: "ok", link });
+          else {
+            // Only links handed to the session own an unexpected-exit notification.
+            started = true;
+            resolve({ kind: "ok", link });
+          }
         } else if (message.t === "gate" && started && !stopped) {
           const raw = message.blocked;
           if (lockScreen) {

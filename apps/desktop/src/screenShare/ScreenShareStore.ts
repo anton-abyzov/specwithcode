@@ -198,7 +198,8 @@ const parseStored = (text: string): Stored | null => {
   const controlGrants = Array.isArray(stored.controlGrants)
     ? stored.controlGrants.map(parseGrant)
     : [];
-  const controlReadable = controlGrants.every((grant) => grant !== null);
+  const controlReadable =
+    Array.isArray(stored.controlGrants) && controlGrants.every((grant) => grant !== null);
   // 1958: so is an unlock list. Unlock rests on control: without a control list
   // that reads, no unlock entry stands either.
   const unlockGrants =

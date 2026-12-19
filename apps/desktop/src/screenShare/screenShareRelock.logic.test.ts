@@ -128,6 +128,25 @@ describe("Re-lock after remote control", () => {
     expect(link.relock).not.toHaveBeenCalled();
   });
 
+  it("settled waits for independent verification after the helper exits", async () => {
+    const { link, relock, result, verifyOrphan } = testClock();
+    let finish!: (locked: boolean) => void;
+    verifyOrphan.mockReturnValueOnce(
+      new Promise<boolean>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    relock.gone(link);
+    const settled = vi.fn();
+    const waiting = relock.settled().then(settled);
+    await Promise.resolve();
+    expect(settled).not.toHaveBeenCalled();
+    finish(false);
+    await waiting;
+    expect(result).toHaveBeenCalledWith(owner.sid, false);
+    expect(settled).toHaveBeenCalledOnce();
+  });
+
   it("a grant removal during grace ends it only for that device", async () => {
     const { link, relock, advance } = testClock();
     relock.end(owner, link, "no_host");
