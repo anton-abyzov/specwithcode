@@ -12,7 +12,7 @@
 
 use persi_live_control::capture::{self, Capturer, Frame};
 use persi_live_control::displays::{self, Display, Rect};
-use persi_live_control::mask::Policy;
+use persi_live_control::mask::{self, Policy};
 use persi_live_control::overlay::{
     self, EXCLUDE_FROM_CAPTURE, Kind, Overlay, OverlayEvent, ink::Ink, pill,
 };
@@ -31,9 +31,10 @@ use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetForegroundWindow, GetMessageW, LWA_ALPHA,
     MSG, PostMessageW, PostQuitMessage, RegisterClassW, SW_SHOWNOACTIVATE,
-    SetLayeredWindowAttributes, ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WM_CLOSE,
-    WM_DESTROY, WM_LBUTTONUP, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    SetLayeredWindowAttributes, SetWindowDisplayAffinity, ShowWindow, TranslateMessage,
+    WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WINDOW_EX_STYLE, WM_CLOSE, WM_DESTROY, WM_LBUTTONUP,
+    WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+    WS_POPUP,
 };
 use windows::core::PCWSTR;
 
@@ -188,8 +189,13 @@ const ORANGE: u32 = 0xF08020;
 /// A fresh frame of the screen as it is now, with nothing masked: only the windows' own
 /// capture exclusion can keep them out.
 fn frame(display: &Display) -> Frame {
+    frame_with(display, Policy::default())
+}
+
+/// A fresh frame with `policy` masking.
+fn frame_with(display: &Display, policy: Policy) -> Frame {
     settle();
-    let mut c = Capturer::new(display.clone(), Policy::default()).expect("start capture");
+    let mut c = Capturer::new(display.clone(), policy).expect("start capture");
     let seq = c.seq();
     // A frame composed after every overlay was up, or the first one when nothing changed.
     c.grab_after(seq, Duration::from_millis(300))
@@ -330,6 +336,68 @@ fn the_mark_ink_and_pill_show_on_screen_and_never_in_a_frame() {
     println!(
         "overlay: {} windows, {checked} pixels under them checked, none in the frame",
         windows.len()
+    );
+
+    // The mask leaves the overlays alone: Windows already keeps them out, so a mask naming them
+    // must not black out what they point at.
+    let hwnds: Vec<isize> = windows.iter().map(|w| w.hwnd).collect();
+    let named = Policy {
+        windows: hwnds.clone(),
+        ..Policy::default()
+    };
+    assert!(mask::protected_rects(&named).is_empty());
+    assert!(
+        !mask::protected_rects(&Policy {
+            windows: vec![control.hwnd],
+            ..Policy::default()
+        })
+        .is_empty()
+    );
+    let f = frame_with(&display, named);
+    assert!(f.masked.is_empty(), "{:?}", f.masked);
+    for w in &windows {
+        assert_eq!(
+            foreign(&f, w.rect, control_rect),
+            0,
+            "{:?} was masked black",
+            w.kind
+        );
+    }
+
+    // Positive control on the overlays' own drawing: with the exclusion lifted, the pill and the
+    // highlight do show in a frame. Then it is put back.
+    let pill_w = windows.iter().find(|w| w.kind == Kind::Pill).unwrap();
+    let ink_w = windows.iter().find(|w| w.hwnd == inks[0].hwnd).unwrap();
+    for w in [pill_w, ink_w] {
+        // SAFETY: a window of this process.
+        unsafe { SetWindowDisplayAffinity(HWND(w.hwnd as *mut _), WDA_NONE) }
+            .expect("lift the exclusion");
+    }
+    let f = frame(&display);
+    let pill_px = foreign(&f, pill_w.rect, control_rect);
+    let ink_px = foreign(&f, ink_w.rect, control_rect);
+    println!(
+        "overlay: with the exclusion lifted, the pill shows {pill_px} of {} pixels and the \
+         highlight {ink_px} of {}",
+        pill_w.rect.area(),
+        ink_w.rect.area()
+    );
+    assert!(
+        pill_px as i64 > pill_w.rect.area() / 2,
+        "the pill drew too little"
+    );
+    assert!(ink_px > 200, "the highlight drew too little");
+    for w in [pill_w, ink_w] {
+        // SAFETY: a window of this process.
+        unsafe { SetWindowDisplayAffinity(HWND(w.hwnd as *mut _), WDA_EXCLUDEFROMCAPTURE) }
+            .expect("restore the exclusion");
+        assert_eq!(overlay::affinity(w.hwnd), EXCLUDE_FROM_CAPTURE);
+    }
+    let f = frame(&display);
+    assert_eq!(
+        foreign(&f, pill_w.rect, control_rect),
+        0,
+        "the pill stayed in frames"
     );
     drop(o);
     settle();
