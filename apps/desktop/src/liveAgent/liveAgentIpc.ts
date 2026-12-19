@@ -11,6 +11,8 @@
  */
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Optional local audio, only in a development home.
 import { open as openFile, constants } from "node:fs/promises";
+import { ClientSettingsSchema, DEFAULT_CLIENT_SETTINGS } from "@specweave-studio/contracts";
+import { computeFontSizeTransition } from "@specweave-studio/shared/liveAgent/jarvisAssistant";
 import {
   isInputCard,
   LIVE_AGENT_SAMPLE_LIMIT,
@@ -38,6 +40,7 @@ import { DesktopLocalEnvironmentAuth } from "../backend/DesktopLocalEnvironmentA
 import * as DesktopLocalService from "../backend/DesktopLocalService.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import {
+  CLIENT_SETTINGS_CHANGED_CHANNEL,
   LIVE_AGENT_ACTIVATE_CHANNEL,
   LIVE_AGENT_GET_CONFIG_CHANNEL,
   LIVE_AGENT_SHAREABLE_APPS_CHANNEL,
@@ -56,6 +59,8 @@ import {
   LIVE_AGENT_VISION_MODELS_CHANNEL,
 } from "../ipc/channels.ts";
 import * as DesktopIpc from "../ipc/DesktopIpc.ts";
+import * as QuickEntry from "../quickEntry/QuickEntryWindow.ts";
+import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import { MacPermissions } from "../permissions/MacPermissions.ts";
 import { appGlobalShortcuts } from "../quickEntry/appGlobalShortcuts.ts";
 import { listAgentApps, liveControlHelperPath } from "../window/LiveControl.ts";
@@ -235,9 +240,109 @@ export const make = Effect.gen(function* () {
   const voiceWindow = makeVoiceWindowOpener(
     environment.path.join(environment.dirname, "live-agent-voice-preload.cjs"),
   );
+
+  const clientSettingsOpt = yield* Effect.serviceOption(
+    DesktopClientSettings.DesktopClientSettings,
+  );
+  const quickEntryOpt = yield* Effect.serviceOption(QuickEntry.QuickEntry);
+  const encodeClientSettings = Schema.encodeEffect(ClientSettingsSchema);
+  const appVersion = readDesktopAppVersion();
+
   const sessions = new LiveAgentSessions({
     openSettings: () =>
       run(desktop.dispatchMenuAction("open-jarvis-preferences", { reveal: true, target: "main" })),
+    appControl: {
+      ...(appVersion ? { appVersion } : {}),
+      readWindowContext: async () => {
+        const windows = await run(electronWindow.appWindows).catch(() => []);
+        const liveWindows = windows.filter((window) => !window.isDestroyed());
+        const focusedWindow = liveWindows.find((window) => window.isFocused());
+        const primary = focusedWindow ?? liveWindows[0];
+        let fontSizeInterface: number = DEFAULT_CLIENT_SETTINGS.fontSizeInterface;
+        if (Option.isSome(clientSettingsOpt)) {
+          const saved = await run(clientSettingsOpt.value.get).catch(() => Option.none());
+          if (Option.isSome(saved)) {
+            fontSizeInterface = saved.value.fontSizeInterface;
+          }
+        }
+        return {
+          windowTitle: primary ? primary.getTitle() || null : null,
+          focused: Boolean(focusedWindow),
+          fontSizeInterface,
+        };
+      },
+      setFontSizeInterface: async (intent) => {
+        if (Option.isNone(clientSettingsOpt)) {
+          throw new Error("Client settings store unavailable");
+        }
+        const store = clientSettingsOpt.value;
+        const state: {
+          transition: ReturnType<typeof computeFontSizeTransition> | null;
+          written: typeof DEFAULT_CLIENT_SETTINGS | null;
+        } = { transition: null, written: null };
+        const verified = store.update
+          ? await run(
+              store.update((saved) => {
+                const base = Option.isSome(saved) ? saved.value : DEFAULT_CLIENT_SETTINGS;
+                const nextTransition = computeFontSizeTransition(base.fontSizeInterface, intent);
+                state.transition = nextTransition;
+                if (nextTransition.status !== "changed") return null;
+                state.written = { ...base, fontSizeInterface: nextTransition.next };
+                return state.written;
+              }),
+            )
+          : await (async () => {
+              const saved = await run(store.get);
+              const base = Option.isSome(saved) ? saved.value : DEFAULT_CLIENT_SETTINGS;
+              const nextTransition = computeFontSizeTransition(base.fontSizeInterface, intent);
+              state.transition = nextTransition;
+              if (nextTransition.status !== "changed") return saved;
+              state.written = { ...base, fontSizeInterface: nextTransition.next };
+              await run(store.set(state.written));
+              return run(store.get);
+            })();
+        const transition = state.transition;
+        if (!transition) {
+          return {
+            transition: { status: "unchanged", current: DEFAULT_CLIENT_SETTINGS.fontSizeInterface },
+            effectiveSize: null,
+          };
+        }
+        if (transition.status !== "changed") {
+          return {
+            transition,
+            effectiveSize: Option.isSome(verified) ? verified.value.fontSizeInterface : null,
+          };
+        }
+        if (Option.isSome(verified)) {
+          const encoded = await run(encodeClientSettings(verified.value));
+          const appWindows = await run(electronWindow.appWindows).catch(() => []);
+          const quickWindows = Option.isSome(quickEntryOpt)
+            ? Option.toArray(await run(quickEntryOpt.value.window).catch(() => Option.none()))
+            : [];
+          for (const window of [...appWindows, ...quickWindows]) {
+            await run(
+              Effect.try(() => {
+                if (window.isDestroyed() || window.webContents.isDestroyed()) return;
+                window.webContents.send(CLIENT_SETTINGS_CHANGED_CHANNEL, encoded);
+              }).pipe(
+                Effect.catch((cause) =>
+                  Effect.logWarning("Could not share client settings with a window", cause),
+                ),
+              ),
+            );
+          }
+          return { transition, effectiveSize: verified.value.fontSizeInterface };
+        }
+        // Treat missing post-write readback as unverified (null) and never broadcast unverified values.
+        return { transition, effectiveSize: null };
+      },
+      zoomWindow: (direction) => run(desktop.zoomMain(direction)),
+      openAppearanceSettings: () =>
+        run(
+          desktop.dispatchMenuAction("open-appearance-settings", { reveal: true, target: "main" }),
+        ),
+    },
     ...(rehearsal ? { rehearsal } : {}),
     host: environment,
     voiceWindow,
@@ -591,3 +696,11 @@ export const make = Effect.gen(function* () {
 });
 
 export const layer = Layer.effect(DesktopLiveAgent, make);
+
+function readDesktopAppVersion(): string | undefined {
+  try {
+    return Electron.app?.getVersion?.() || undefined;
+  } catch {
+    return undefined;
+  }
+}

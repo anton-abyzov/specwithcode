@@ -1,5 +1,11 @@
-import { describe, it, expect, vi } from "vite-plus/test";
-import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
+// @vitest-environment jsdom
+import { act, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vite-plus/test";
+import type {
+  EnvironmentProject,
+  EnvironmentThreadShell,
+} from "@specweave-studio/client-runtime/state/shell";
 import {
   EnvironmentId,
   MessageId,
@@ -9,14 +15,110 @@ import {
   type ModelSelection,
   type OrchestrationV2ThreadProjection,
 } from "@specweave-studio/contracts";
+
+const mockStartTurn = vi.fn();
+const mockInterruptTurn = vi.fn();
+let mockFontSize = 16;
+let mockPersistedFontSizeOverride: number | null | undefined = undefined;
+let mockPersistFailure: Error | null = null;
+let mockWriteGate: Promise<void> | null = null;
+let lastVoiceAsk: ((words: string, signal: AbortSignal) => Promise<string | null>) | null = null;
+let lastVoiceUnavailableReason: string | null | undefined = undefined;
+const mockSetFontSize = vi.fn();
+const mockReadStoredClientSetting = vi.fn(async () => mockFontSize);
+const mockReadPersistedClientSetting = vi.fn(async () =>
+  mockPersistedFontSizeOverride !== undefined ? mockPersistedFontSizeOverride : mockFontSize,
+);
+const mockUpdateStoredClientSetting = vi.fn(
+  async (_key: string, change: (current: number) => number) => {
+    if (mockWriteGate) await mockWriteGate;
+    if (mockPersistFailure) throw mockPersistFailure;
+    const next = change(mockFontSize);
+    mockFontSize = next;
+    mockSetFontSize(next);
+    return next;
+  },
+);
+
+vi.mock("../../hooks/useSettings", () => ({
+  useClientSettings: (selector: (s: { fontSizeInterface: number }) => unknown) =>
+    selector({ fontSizeInterface: mockFontSize }),
+  readStoredClientSetting: (...args: unknown[]) => mockReadStoredClientSetting(...(args as [])),
+  readPersistedClientSetting: (...args: unknown[]) =>
+    mockReadPersistedClientSetting(...(args as [])),
+  updateStoredClientSetting: (key: string, change: (current: number) => number) =>
+    mockUpdateStoredClientSetting(key, change),
+}));
+
+vi.mock("../../state/query", () => ({
+  useEnvironmentQuery: () => ({ isPending: false, data: null }),
+}));
+
+vi.mock("../../state/entities", () => ({
+  useThreadShell: () => null,
+  useThreadProjection: () => null,
+  readThreadShell: () => null,
+}));
+
+vi.mock("../../state/use-orchestration-command", () => ({
+  useOrchestrationCommand: (command: unknown) => {
+    if (command === "startTurn") return mockStartTurn;
+    return mockInterruptTurn;
+  },
+}));
+
+vi.mock("../../state/threads", () => ({
+  threadEnvironment: {
+    startTurn: "startTurn",
+    interruptTurn: "interruptTurn",
+  },
+  environmentThreadDetails: {
+    threadAtom: vi.fn(),
+  },
+}));
+
+vi.mock("./VoiceCall", () => ({
+  useVoiceCall: (
+    ask: (words: string, signal: AbortSignal) => Promise<string | null>,
+    unavailableReason: string | null,
+  ) => {
+    lastVoiceAsk = ask;
+    lastVoiceUnavailableReason = unavailableReason;
+    return {
+      available: false,
+      active: false,
+      consentOpen: false,
+      unavailableReason: null,
+      hostStatus: null,
+      start: vi.fn(),
+      end: vi.fn(),
+      allow: vi.fn(),
+      cancelConsent: vi.fn(),
+    };
+  },
+  VoiceCallBar: () => null,
+  VoiceConsentDialog: () => null,
+}));
+
+vi.mock("../ui/dialog", () => ({
+  Dialog: ({ open, children }: { open?: boolean; children?: ReactNode }) =>
+    open ? <div role="dialog">{children}</div> : null,
+  DialogPopup: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  DialogHeader: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  DialogTitle: ({ children }: { children?: ReactNode }) => <h2>{children}</h2>,
+  DialogDescription: ({ children }: { children?: ReactNode }) => <p>{children}</p>,
+}));
+
 import {
   askPersiTip,
   belongsToProject,
+  jarvisProviderLabel,
   projectAgentKey,
   projectTurn,
   watchAgentReply,
   openDecision,
 } from "./ProjectAgent.logic";
+import { ProjectAgent } from "./ProjectAgent";
 
 const projectId = ProjectId.make("project");
 const threadId = ThreadId.make("thread");
@@ -158,5 +260,261 @@ describe("Project voice ownership", () => {
     x.emit("starting");
     expect(x.remove).toHaveBeenCalledOnce();
     expect(x.interrupt).toHaveBeenCalledExactlyOnceWith(runId);
+  });
+});
+
+describe("Unified Persi Jarvis modal (1964)", () => {
+  const roots: ReturnType<typeof createRoot>[] = [];
+  let menuListener: ((name: string) => void) | null = null;
+
+  const project = {
+    id: projectId,
+    environmentId,
+    workspaceRoot: "/tmp/notes-app",
+  } as unknown as EnvironmentProject;
+
+  beforeEach(() => {
+    (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT =
+      true;
+    mockFontSize = 16;
+    mockPersistFailure = null;
+    mockWriteGate = null;
+    mockPersistedFontSizeOverride = undefined;
+    lastVoiceAsk = null;
+    lastVoiceUnavailableReason = undefined;
+    mockStartTurn.mockReset().mockResolvedValue({ _tag: "Success", value: {} });
+    mockInterruptTurn.mockReset();
+    mockSetFontSize.mockReset();
+    mockReadStoredClientSetting.mockClear();
+    mockReadPersistedClientSetting.mockClear();
+    mockUpdateStoredClientSetting.mockClear();
+    localStorage.clear();
+    menuListener = null;
+    Object.defineProperty(window, "desktopBridge", {
+      configurable: true,
+      value: {
+        onMenuAction: (listener: (name: string) => void) => {
+          menuListener = listener;
+          return () => {
+            if (menuListener === listener) menuListener = null;
+          };
+        },
+        liveAgent: {
+          getConfig: vi.fn(async () => ({
+            ok: true,
+            value: { provider: "codex-plan", model: "gpt-5.4-mini" },
+          })),
+          saveConfig: vi.fn(),
+          status: vi.fn(),
+          permissions: vi.fn(),
+          start: vi.fn(),
+        },
+      },
+    });
+  });
+
+  afterEach(async () => {
+    for (const root of roots.splice(0)) await act(async () => root.unmount());
+    document.body.innerHTML = "";
+  });
+
+  async function mountModal(overrides: Partial<Parameters<typeof ProjectAgent>[0]> = {}) {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    roots.push(root);
+    const onOpenSettings = vi.fn();
+    await act(async () => {
+      root.render(
+        <ProjectAgent
+          project={project}
+          title="Notes App"
+          machine="M5"
+          viewLabel="Coordinator (threads pane)"
+          onOpenSettings={onOpenSettings}
+          coordinator={ThreadId.make("coordinator")}
+          model={{ model: "claude-sonnet-4-6" } as ModelSelection}
+          tracks={false}
+          workspace="local"
+          fromOrigin={false}
+          blocked={null}
+          openThread={vi.fn()}
+          {...overrides}
+        />,
+      );
+    });
+    return { container, onOpenSettings };
+  }
+
+  async function openAndSend(container: HTMLElement, prompt: string) {
+    if (!container.querySelector('[role="dialog"]')) {
+      const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Ask Persi"]');
+      expect(trigger).not.toBeNull();
+      await act(async () => {
+        trigger!.click();
+      });
+    }
+    const textarea = container.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="Message Persi"]',
+    );
+    expect(textarea).not.toBeNull();
+    const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+    await act(async () => {
+      setValue.call(textarea, prompt);
+      textarea!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const submitButton = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Send to Persi"]',
+    );
+    expect(submitButton?.disabled).toBe(false);
+    await act(async () => {
+      submitButton!.click();
+    });
+  }
+
+  it("opens from ask-project-persi menu action and answers 'what is this window?' using Persi Jarvis's actual model without creating a project thread", async () => {
+    const { container } = await mountModal({ model: null });
+    expect(menuListener).not.toBeNull();
+    await act(async () => {
+      menuListener!("ask-project-persi");
+    });
+    expect(container.querySelector('[role="dialog"]')?.textContent).toContain("Persi Jarvis");
+
+    await openAndSend(container, "what is this window?");
+    const log = container.querySelector('[role="log"]')?.textContent ?? "";
+    expect(log).toContain("Persi");
+    expect(log).toContain("Notes App");
+    expect(log).toContain("M5");
+    expect(log).toContain("Coordinator (threads pane)");
+    expect(log).toContain("16px");
+    expect(log).toContain("gpt-5.4-mini");
+    expect(log).not.toContain("claude-sonnet-4-6");
+    expect(mockStartTurn).not.toHaveBeenCalled();
+  });
+
+  it("answers 'how do I make the font bigger?' with the exact Appearance > Typography path and does not mutate settings", async () => {
+    const { container } = await mountModal();
+    await openAndSend(container, "how do I make the font bigger?");
+    const log = container.querySelector('[role="log"]')?.textContent ?? "";
+    expect(log).toContain("Settings > App > Appearance > Typography");
+    expect(log).toContain("16px");
+    expect(log).toContain("View > Zoom In");
+    expect(mockUpdateStoredClientSetting).not.toHaveBeenCalled();
+    expect(mockStartTurn).not.toHaveBeenCalled();
+  });
+
+  it("changes interface font size on 'make it bigger', enforces 12-20px bounds, resets to 16px, and reports failed writes honestly", async () => {
+    const { container } = await mountModal({ model: null });
+    await openAndSend(container, "make it bigger");
+    expect(mockFontSize).toBe(17);
+    expect(mockUpdateStoredClientSetting).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[role="log"]')?.textContent).toContain("16px to 17px");
+    expect(mockStartTurn).not.toHaveBeenCalled();
+
+    // At upper bound (20px), does not write again.
+    mockFontSize = 20;
+    mockUpdateStoredClientSetting.mockClear();
+    await openAndSend(container, "make it bigger");
+    expect(mockUpdateStoredClientSetting).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="log"]')?.textContent).toContain("maximum (20px");
+
+    // Reset returns to 16px.
+    await openAndSend(container, "reset font size");
+    expect(mockFontSize).toBe(16);
+    expect(container.querySelector('[role="log"]')?.textContent).toContain("Reset");
+
+    // Failed write surfaces an honest error and never claims success.
+    mockPersistFailure = new Error("disk full");
+    await openAndSend(container, "make it smaller");
+    expect(container.querySelector('[role="log"]')?.textContent).toContain(
+      "I couldn't save Persi's interface font size",
+    );
+    expect(mockFontSize).toBe(16);
+    expect(mockStartTurn).not.toHaveBeenCalled();
+  });
+
+  it("navigates to Appearance settings on 'open appearance settings' without starting a project thread", async () => {
+    const { container, onOpenSettings } = await mountModal();
+    await openAndSend(container, "open appearance settings");
+    expect(onOpenSettings).toHaveBeenCalledExactlyOnceWith("appearance");
+    expect(mockStartTurn).not.toHaveBeenCalled();
+  });
+
+  it("routes explicit project work through an approval-required project thread", async () => {
+    const { container } = await mountModal();
+    await openAndSend(container, "read the project status and summarize open tasks");
+    expect(mockStartTurn).toHaveBeenCalledTimes(1);
+    expect(mockStartTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        environmentId,
+        input: expect.objectContaining({
+          runtimeMode: "approval-required",
+          interactionMode: "default",
+          message: expect.objectContaining({
+            text: "read the project status and summarize open tasks",
+          }),
+        }),
+      }),
+    );
+  });
+
+  it("aborts a queued font change without mutating settings when a voice call ends before the lock runs", async () => {
+    const { container } = await mountModal({ model: null });
+    const trigger = container.querySelector('button[aria-label="Ask Persi"]') as HTMLButtonElement;
+    await act(async () => {
+      trigger.click();
+    });
+    expect(lastVoiceAsk).not.toBeNull();
+    let releaseGate!: () => void;
+    mockWriteGate = new Promise<void>((resolve) => {
+      releaseGate = resolve;
+    });
+    const controller = new AbortController();
+    // Skip the 3s voice review wait with fake timers or trigger immediately after review.
+    vi.useFakeTimers();
+    try {
+      let pending!: Promise<string | null>;
+      await act(async () => {
+        pending = lastVoiceAsk!("make it bigger", controller.signal);
+        await vi.advanceTimersByTimeAsync(3_100);
+      });
+      // Hang up while updateStoredClientSetting is queued behind mockWriteGate.
+      await act(async () => {
+        controller.abort();
+        releaseGate();
+        await expect(pending).rejects.toThrow(/abort/i);
+      });
+      expect(mockFontSize).toBe(16);
+      expect(mockSetFontSize).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reports an unverified failure when post-write persistence readback is missing", async () => {
+    mockPersistedFontSizeOverride = null;
+    const { container } = await mountModal();
+    await openAndSend(container, "make it bigger");
+    expect(mockReadPersistedClientSetting).toHaveBeenCalled();
+    expect(container.querySelector('[role="log"]')?.textContent).toContain("couldn't confirm");
+    expect(mockStartTurn).not.toHaveBeenCalled();
+  });
+
+  it("keeps voice calls available for local help when no project model is selected and maps openai-compatible", async () => {
+    expect(jarvisProviderLabel("openai-compatible")).toBe("compatible server");
+    localStorage.setItem(
+      projectAgentKey({ projectId, environmentId, coordinator: null }) + ".calls",
+      "true",
+    );
+    const { container } = await mountModal({ model: null });
+    const trigger = container.querySelector('button[aria-label="Ask Persi"]') as HTMLButtonElement;
+    await act(async () => {
+      trigger.click();
+    });
+    expect(lastVoiceUnavailableReason).toBeNull();
+    expect(lastVoiceAsk).not.toBeNull();
+    const controller = new AbortController();
+    const result = await lastVoiceAsk!("read the project status", controller.signal);
+    expect(result).toContain("Choose a model");
   });
 });

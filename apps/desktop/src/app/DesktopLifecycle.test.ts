@@ -126,7 +126,7 @@ function layerDesktopWindow(
     dispatchSnapShotEvent: () => Effect.void,
     snapShotOwner: () => Effect.succeedNone,
     forgetSnapShotOwner: () => Effect.void,
-    zoomMain: () => Effect.void,
+    zoomMain: () => Effect.succeed(null),
     syncAppearance: Effect.void,
   });
 }

@@ -110,7 +110,9 @@ const layerDesktopWindow = (selectedAction: Deferred.Deferred<string>) =>
     snapShotOwner: () => Effect.succeedNone,
     forgetSnapShotOwner: () => Effect.void,
     zoomMain: (direction) =>
-      Deferred.succeed(selectedAction, `zoom-${direction}`).pipe(Effect.asVoid),
+      Deferred.succeed(selectedAction, `zoom-${direction}`).pipe(
+        Effect.as({ zoomLevel: 0, zoomPercent: 100 }),
+      ),
     syncAppearance: Effect.void,
   } satisfies DesktopWindow.DesktopWindow["Service"]);
 

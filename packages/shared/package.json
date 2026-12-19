@@ -384,6 +384,10 @@
       "types": "./src/liveAgent/quickAnswers.ts",
       "import": "./src/liveAgent/quickAnswers.ts"
     },
+    "./liveAgent/jarvisAssistant": {
+      "types": "./src/liveAgent/jarvisAssistant.ts",
+      "import": "./src/liveAgent/jarvisAssistant.ts"
+    },
     "./liveAgent/protocol": {
       "types": "./src/liveAgent/protocol.ts",
       "import": "./src/liveAgent/protocol.ts"

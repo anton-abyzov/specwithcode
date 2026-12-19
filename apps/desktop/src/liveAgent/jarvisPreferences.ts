@@ -1,3 +1,13 @@
+import {
+  APPEARANCE_SETTINGS_PATH,
+  formatFontChangeConfirmation,
+  formatFontHowToReply,
+  formatWindowContextReply,
+  formatZoomHowToReply,
+  type JarvisAssistantIntent,
+  type JarvisFontDirection,
+  type JarvisFontTransition,
+} from "@specweave-studio/shared/liveAgent/jarvisAssistant";
 import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
 import {
   LIVE_AGENT_PLAN_TIER_TEXT,
@@ -132,5 +142,157 @@ export async function answerJarvis(
   return {
     text: `${actual.label} at ${speed}.${changedModel ? " Agree again in Settings > Persi Jarvis before restarting." : ""}`,
     changedModel,
+  };
+}
+
+export interface PersiAppWindowContext {
+  readonly windowTitle?: string | null;
+  readonly focused?: boolean;
+  readonly fontSizeInterface?: number | null;
+}
+
+export interface PersiAppControl {
+  readonly appVersion?: string;
+  readonly readWindowContext?: () => Promise<PersiAppWindowContext>;
+  readonly setFontSizeInterface?: (
+    intent:
+      | { readonly kind: "font_change"; readonly action: JarvisFontDirection }
+      | { readonly kind: "font_set"; readonly size: number },
+  ) => Promise<{
+    readonly transition: JarvisFontTransition;
+    readonly effectiveSize?: number | null;
+  }>;
+  readonly zoomWindow?: (
+    direction: "in" | "out" | "reset",
+  ) => Promise<{ readonly zoomLevel: number; readonly zoomPercent: number } | null>;
+  readonly openAppearanceSettings?: () => Promise<void>;
+}
+
+function providerDisplayLabel(provider: LiveAgentGrant["provider"]): string {
+  switch (provider) {
+    case "codex-plan":
+      return "ChatGPT plan";
+    case "openai":
+      return "OpenAI";
+    case "anthropic":
+      return "Anthropic";
+    case "openai-compatible":
+      return "compatible server";
+  }
+}
+
+export async function answerJarvisAssistant(input: {
+  readonly intent: JarvisAssistantIntent;
+  readonly grant: LiveAgentGrant;
+  readonly appControl?: PersiAppControl;
+  readonly openSettings?: () => Promise<void>;
+  readonly canNavigate: () => Promise<boolean>;
+  readonly canMutate: () => Promise<boolean>;
+  readonly barePersiContext: boolean;
+  readonly readFrontApp?: () => Promise<string | null>;
+}): Promise<{
+  readonly text: string;
+  readonly failed?: boolean;
+  readonly rememberedFontTopic?: boolean;
+}> {
+  const { intent, grant, appControl, openSettings, canNavigate, canMutate } = input;
+  const fail = (text: string) => ({ text, failed: true });
+
+  if (intent.kind === "window_info") {
+    const ctx = await appControl?.readWindowContext?.().catch(() => null);
+    const persiText = formatWindowContextReply({
+      appVersion: appControl?.appVersion ?? null,
+      viewLabel: ctx?.windowTitle ?? null,
+      fontSizeInterface: ctx?.fontSizeInterface ?? null,
+      jarvisModel: grant.model,
+      jarvisProviderLabel: providerDisplayLabel(grant.provider),
+      canRunProjectWork: false,
+    });
+    if (ctx?.focused === false && input.readFrontApp) {
+      const front = (await input.readFrontApp().catch(() => null))?.trim();
+      if (front && !/persi|specweave/i.test(front)) {
+        return { text: `The active window is ${front}. ${persiText}` };
+      }
+    }
+    return { text: persiText };
+  }
+
+  if (intent.kind === "font_how_to") {
+    const ctx = await appControl?.readWindowContext?.().catch(() => null);
+    return {
+      text: formatFontHowToReply({
+        fontSizeInterface: ctx?.fontSizeInterface ?? null,
+        isMac: true,
+        direction: intent.direction,
+      }),
+      rememberedFontTopic: true,
+    };
+  }
+
+  if (intent.kind === "open_appearance") {
+    if (!appControl?.openAppearanceSettings || !(await canNavigate())) {
+      return fail(`I couldn't open ${APPEARANCE_SETTINGS_PATH} in this mode.`);
+    }
+    await appControl.openAppearanceSettings();
+    return { text: `Opening ${APPEARANCE_SETTINGS_PATH}.`, rememberedFontTopic: true };
+  }
+
+  if (intent.kind === "open_jarvis_settings") {
+    if (!openSettings || !(await canNavigate())) {
+      return fail(`I couldn't open Settings > ${LIVE_AGENT_NAME}.`);
+    }
+    await openSettings();
+    return { text: `Opening Settings > ${LIVE_AGENT_NAME}.` };
+  }
+
+  if (intent.kind === "zoom_change") {
+    if (!(await canMutate())) {
+      return fail("I can't zoom Persi in this mode.");
+    }
+    if (!appControl?.zoomWindow) {
+      return { text: formatZoomHowToReply(true) };
+    }
+    const result = await appControl.zoomWindow(intent.direction);
+    if (!result) {
+      return fail(`I couldn't find a Persi window to zoom. ${formatZoomHowToReply(true)}`);
+    }
+    const verb =
+      intent.direction === "reset"
+        ? "Reset Persi's window zoom"
+        : intent.direction === "in"
+          ? "Zoomed Persi in"
+          : "Zoomed Persi out";
+    return { text: `${verb} to ${result.zoomPercent}%.` };
+  }
+
+  // font_change or font_set
+  if (intent.kind === "font_change" && intent.bare) {
+    const ctx = await appControl?.readWindowContext?.().catch(() => null);
+    const inPersiContext = input.barePersiContext || ctx?.focused === true;
+    if (!inPersiContext) {
+      return fail(
+        "Say \"make Persi's font bigger\" to change Persi's interface font size, or name the app you want resized.",
+      );
+    }
+  }
+
+  if (!(await canMutate())) {
+    return fail("I can't change Persi settings in this mode.");
+  }
+  if (!appControl?.setFontSizeInterface) {
+    return fail(
+      `I can't change Persi's font size directly here. Open ${APPEARANCE_SETTINGS_PATH}.`,
+    );
+  }
+  const applied = await appControl.setFontSizeInterface(intent);
+  const confirmation = formatFontChangeConfirmation({
+    transition: applied.transition,
+    ...(applied.effectiveSize === undefined ? {} : { effectiveSize: applied.effectiveSize }),
+    isMac: true,
+  });
+  return {
+    text: confirmation.text,
+    failed: confirmation.failed,
+    rememberedFontTopic: true,
   };
 }

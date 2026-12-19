@@ -375,6 +375,9 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
         const where = handsSettingsLocation(thisMac);
         void navigate({ ...where, search: where.search as never });
       }
+      if (action === "open-appearance-settings") {
+        void navigate({ to: "/settings/appearance" });
+      }
       if (action === "open-settings") {
         const isSettingsRoute = /^\/settings(\/|$)/.test(pathname);
         if (!isSettingsRoute) {

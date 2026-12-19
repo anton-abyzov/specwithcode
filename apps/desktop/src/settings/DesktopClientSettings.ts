@@ -10,6 +10,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Ref from "effect/Ref";
+import * as Semaphore from "effect/Semaphore";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 
@@ -69,6 +70,12 @@ export class DesktopClientSettings extends Context.Service<
     readonly set: (
       settings: ClientSettings,
     ) => Effect.Effect<void, DesktopClientSettingsWriteError>;
+    readonly update?: (
+      change: (current: Option.Option<ClientSettings>) => ClientSettings | null,
+    ) => Effect.Effect<
+      Option.Option<ClientSettings>,
+      DesktopClientSettingsReadError | DesktopClientSettingsWriteError
+    >;
   }
 >()("@specweave-studio/desktop/settings/DesktopClientSettings") {}
 
@@ -189,33 +196,50 @@ export const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const crypto = yield* Crypto.Crypto;
+  const writeLock = yield* Semaphore.make(1);
+
+  const persistUnlocked = (settings: ClientSettings) =>
+    crypto.randomUUIDv4.pipe(
+      Effect.map((uuid) => uuid.replace(/-/g, "")),
+      Effect.mapError(
+        (cause) =>
+          new DesktopClientSettingsWriteError({
+            operation: "create-temporary-file-name",
+            path: environment.clientSettingsPath,
+            cause,
+          }),
+      ),
+      Effect.flatMap((suffix) =>
+        writeClientSettings({
+          fileSystem,
+          path,
+          settingsPath: environment.clientSettingsPath,
+          settings,
+          suffix,
+        }),
+      ),
+    );
 
   return DesktopClientSettings.of({
     get: readClientSettings(fileSystem, environment.clientSettingsPath).pipe(
       Effect.withSpan("desktop.clientSettings.get"),
     ),
     set: (settings) =>
-      crypto.randomUUIDv4.pipe(
-        Effect.map((uuid) => uuid.replace(/-/g, "")),
-        Effect.mapError(
-          (cause) =>
-            new DesktopClientSettingsWriteError({
-              operation: "create-temporary-file-name",
-              path: environment.clientSettingsPath,
-              cause,
-            }),
-        ),
-        Effect.flatMap((suffix) =>
-          writeClientSettings({
-            fileSystem,
-            path,
-            settingsPath: environment.clientSettingsPath,
-            settings,
-            suffix,
+      writeLock
+        .withPermits(1)(persistUnlocked(settings))
+        .pipe(Effect.withSpan("desktop.clientSettings.set")),
+    update: (change) =>
+      writeLock
+        .withPermits(1)(
+          Effect.gen(function* () {
+            const current = yield* readClientSettings(fileSystem, environment.clientSettingsPath);
+            const next = change(current);
+            if (next === null) return current;
+            yield* persistUnlocked(next);
+            return yield* readClientSettings(fileSystem, environment.clientSettingsPath);
           }),
-        ),
-        Effect.withSpan("desktop.clientSettings.set"),
-      ),
+        )
+        .pipe(Effect.withSpan("desktop.clientSettings.update")),
   });
 });
 
@@ -226,9 +250,20 @@ export const layerTest = (initialSettings: Option.Option<ClientSettings> = Optio
     DesktopClientSettings,
     Effect.gen(function* () {
       const settingsRef = yield* Ref.make(initialSettings);
+      const writeLock = yield* Semaphore.make(1);
       return DesktopClientSettings.of({
         get: Ref.get(settingsRef),
-        set: (settings) => Ref.set(settingsRef, Option.some(settings)),
+        set: (settings) => writeLock.withPermits(1)(Ref.set(settingsRef, Option.some(settings))),
+        update: (change) =>
+          writeLock.withPermits(1)(
+            Effect.gen(function* () {
+              const current = yield* Ref.get(settingsRef);
+              const next = change(current);
+              if (next === null) return current;
+              yield* Ref.set(settingsRef, Option.some(next));
+              return yield* Ref.get(settingsRef);
+            }),
+          ),
       });
     }),
   );

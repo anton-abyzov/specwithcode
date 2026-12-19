@@ -275,4 +275,37 @@ describe("DesktopClientSettings", () => {
       }),
     ),
   );
+
+  it.effect("serializes concurrent set and atomic update without losing unrelated settings", () =>
+    withClientSettings(
+      Effect.gen(function* () {
+        const settings = yield* DesktopClientSettings.DesktopClientSettings;
+        const base = yield* Schema.decodeEffect(ClientSettingsSchema)({});
+        yield* settings.set({ ...base, timestampFormat: "12-hour", fontSizeInterface: 16 });
+
+        const [, afterUpdate] = yield* Effect.all(
+          [
+            settings.set({ ...base, timestampFormat: "24-hour", fontSizeInterface: 16 }),
+            settings.update!((current) => {
+              const value = Option.getOrElse(current, () => base);
+              return { ...value, fontSizeInterface: value.fontSizeInterface + 1 };
+            }),
+            settings.update!((current) => {
+              const value = Option.getOrElse(current, () => base);
+              return { ...value, fontSizeInterface: value.fontSizeInterface + 1 };
+            }),
+          ],
+          { concurrency: "unbounded" },
+        );
+
+        assert.isTrue(Option.isSome(afterUpdate));
+        const final = yield* settings.get;
+        assert.isTrue(Option.isSome(final));
+        if (Option.isSome(final)) {
+          assert.equal(final.value.fontSizeInterface, 18);
+          assert.equal(final.value.timestampFormat, "24-hour");
+        }
+      }),
+    ),
+  );
 });
