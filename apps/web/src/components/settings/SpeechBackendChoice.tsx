@@ -177,7 +177,7 @@ export function planVoiceCheckNote(view: PlanVoiceCheckView | undefined, tx: Tx)
       );
     case "not_chatgpt":
       return tx(
-        "Codex is signed in with an API key, not ChatGPT. Run codex login in Terminal, choose Sign in with ChatGPT, then check again.",
+        "Codex is not signed in with ChatGPT. Run codex login in Terminal, choose Sign in with ChatGPT, then check again.",
       );
     case "untested_version":
       return version
@@ -185,7 +185,7 @@ export function planVoiceCheckNote(view: PlanVoiceCheckView | undefined, tx: Tx)
         : tx("This Codex version was not checked with ChatGPT voice, so it is off.");
     case "not_isolated":
       return tx(
-        "Codex has a .env file in its home folder that could add an API key, so ChatGPT voice is off.",
+        "Codex could not run isolated, for example because a .env file in its home folder could add an API key. ChatGPT voice is off.",
       );
   }
 }
@@ -237,14 +237,13 @@ export function SpeechBackendChoice(props: {
   const saved: string = speechBackendOf(props.config, cloud, extra.length > 0, live, plan);
   const checkView = props.planCheck?.view;
   const planReady = plan && planVoiceSelectable(checkView);
-  // A saved option that cannot run now (the local model is missing, or ChatGPT voice has no
-  // passed check for this Mac as it is now) is not what runs: Apple's recognizer is, and the
-  // option's note says why.
-  const backend =
-    extra.some((option) => option.value === saved && option.disabled === true) ||
-    (saved === LIVE_AGENT_PLAN_VOICE_BACKEND && !planReady)
-      ? "apple"
-      : saved;
+  // A saved option that cannot run now (the local model is missing) is not what runs: Apple's
+  // recognizer is, and the option's `below` says why. A saved ChatGPT voice stays shown as
+  // chosen even when its check no longer covers this Mac: nothing falls back to this Mac for
+  // that, so the row never claims the audio stays here. Its note says how to stop it.
+  const backend = extra.some((option) => option.value === saved && option.disabled === true)
+    ? "apple"
+    : saved;
   const openai = backend === "openai-realtime";
   const talking = backend === LIVE_AGENT_LIVE_VOICE_BACKEND;
   const planTalking = backend === LIVE_AGENT_PLAN_VOICE_BACKEND;
@@ -305,6 +304,13 @@ export function SpeechBackendChoice(props: {
         >
           <p>{planVoiceTested(tx)}</p>
           <p role="status">{planVoiceCheckNote(checkView, tx)}</p>
+          {planTalking && !planReady ? (
+            <p className="text-warning-foreground">
+              {tx(
+                "ChatGPT voice is still chosen, but its check has not passed on this Mac as it is now. Check again, or choose On this Mac.",
+              )}
+            </p>
+          ) : null}
           {planTalking ? <p>{planVoiceFallback(tx)}</p> : null}
           {planTalking && !props.config.speak ? (
             <p>

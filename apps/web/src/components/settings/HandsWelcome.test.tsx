@@ -117,6 +117,7 @@ async function mount(
   extra: Pick<HandsBridge, "planStatus" | "planChoose" | "testShortcut" | "shareableApps"> = {},
   resume = false,
   live = false,
+  planVoice = false,
 ) {
   const events = new EventTarget();
   const suppress = vi.fn(async (_on: boolean) => {});
@@ -184,6 +185,9 @@ async function mount(
         recipients: [
           "OpenAI",
           ...(live && config.speechBackend === "openai-live" ? ["OpenAI GPT-Live"] : []),
+          ...(planVoice && config.speechBackend === "chatgpt-voice"
+            ? ["OpenAI ChatGPT voice"]
+            : []),
         ],
         ready: !!config.consent,
         ...(config.consent ? {} : { reason: config.model ? "consent_required" : "no_model" }),
@@ -213,6 +217,7 @@ async function mount(
         stepBack={stepBack}
         resume={resume}
         live={live}
+        planVoice={planVoice}
       />,
     );
   });
@@ -2551,6 +2556,64 @@ it("asks for a GPT-Live agreement that names its audio, its price and the replie
       version: LIVE_AGENT_CONSENT_VERSION,
       share: LIVE_AGENT_SHARE_SCREEN,
       audio: ["OpenAI GPT-Live"],
+    },
+  });
+});
+
+it("shows a saved ChatGPT voice as in use on the voice step, and never offers it there", async () => {
+  const step = async (patch: Partial<LiveAgentConfig>) => {
+    const mounted = await mount({ ...chosen, ...patch }, true, {}, {}, false, false, true);
+    await mounted.click("Continue");
+    await changeVoice();
+    return mounted;
+  };
+  await step({});
+  expect(tree.root.findAllByProps({ "data-speech-model": "chatgpt-voice" })).toHaveLength(0);
+  act(() => tree.unmount());
+  const { bridge } = await step({ speechBackend: "chatgpt-voice" });
+  const row = tree.root.find(
+    (el) => el.type === "li" && el.props["data-speech-model"] === "chatgpt-voice",
+  );
+  expect(row.props["data-state"]).toBe("in-use");
+  expect(textOf(row)).toContain("ChatGPT voice, on your ChatGPT plan");
+  expect(row.findAll((el) => el.type === "button" && textOf(el) === "Use")).toHaveLength(0);
+  expect(bridge.saveConfig).not.toHaveBeenCalled();
+});
+
+it("asks for a ChatGPT voice agreement that names its own recipient, and never offers it in setup", async () => {
+  const { bridge, click } = await mount(
+    {
+      ...chosen,
+      speechBackend: "chatgpt-voice",
+      // An agreement to GPT-Live voice names another recipient: it does not cover this.
+      consent: {
+        recipients: ["OpenAI", "OpenAI GPT-Live"],
+        audio: ["OpenAI GPT-Live"],
+        version: LIVE_AGENT_CONSENT_VERSION,
+        share: LIVE_AGENT_SHARE_SCREEN,
+      },
+    },
+    true,
+    {},
+    {},
+    true,
+    false,
+    true,
+  );
+  expect(text()).toContain(
+    "Microphone audio streams to OpenAI ChatGPT voice for the whole open session",
+  );
+  expect(text()).toContain("Persi uses whichever ChatGPT account Codex is signed in to.");
+  expect(text()).toContain("Uses your ChatGPT plan's voice allowance, not an API key.");
+  expect(text()).not.toMatch(/\$0\.0|does not cover transcription|GPT-Live/);
+  await click("Agree and listen once");
+  expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({
+    expectedVersion: expect.any(Number),
+    consent: {
+      recipients: ["OpenAI", "OpenAI ChatGPT voice"],
+      version: LIVE_AGENT_CONSENT_VERSION,
+      share: LIVE_AGENT_SHARE_SCREEN,
+      audio: ["OpenAI ChatGPT voice"],
     },
   });
 });

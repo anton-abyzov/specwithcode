@@ -312,7 +312,9 @@ describe("SpeechBackendChoice", () => {
       expect(text()).toContain("Check again");
     });
 
-    it("reads a saved choice as this Mac once the check no longer covers this Mac", async () => {
+    it("keeps a saved choice shown as chosen when the check no longer covers this Mac, and says how to stop it", async () => {
+      const STALE =
+        "ChatGPT voice is still chosen, but its check has not passed on this Mac as it is now. Check again, or choose On this Mac.";
       for (const answer of [
         status("needed"),
         status("failed"),
@@ -320,18 +322,23 @@ describe("SpeechBackendChoice", () => {
         { ok: true as const, value: { state: "passed" } },
         { ok: false as const, error: "unavailable" },
       ]) {
-        await render({ speechBackend: "chatgpt-voice" }, false, false, {
+        const save = await render({ speechBackend: "chatgpt-voice" }, false, false, {
           on: true,
           bridge: checkBridge(answer),
         });
-        expect(group().props["data-value"]).toBe("apple");
-        expect(text()).not.toContain("When ChatGPT voice cannot serve a request");
+        // Nothing moves a saved choice back to this Mac, so the row never claims it did.
+        expect(group().props["data-value"]).toBe("chatgpt-voice");
+        expect(text()).toContain(STALE);
+        await choose("apple");
+        expect(save).toHaveBeenCalledExactlyOnceWith({ speechBackend: "apple" });
+        expect(text()).not.toContain(STALE);
       }
       await render({ speechBackend: "chatgpt-voice" }, false, false, {
         on: true,
         bridge: checkBridge(status("passed")),
       });
       expect(group().props["data-value"]).toBe("chatgpt-voice");
+      expect(text()).not.toContain(STALE);
     });
 
     it("says plainly when Codex is missing, signed out, on an unchecked version or cannot check", async () => {
@@ -346,7 +353,7 @@ describe("SpeechBackendChoice", () => {
         ],
         [
           status("not_chatgpt"),
-          "Codex is signed in with an API key, not ChatGPT. Run codex login in Terminal, choose Sign in with ChatGPT, then check again.",
+          "Codex is not signed in with ChatGPT. Run codex login in Terminal, choose Sign in with ChatGPT, then check again.",
         ],
         [
           status("untested_version", "0.178.0"),
@@ -354,7 +361,7 @@ describe("SpeechBackendChoice", () => {
         ],
         [
           status("not_isolated"),
-          "Codex has a .env file in its home folder that could add an API key, so ChatGPT voice is off.",
+          "Codex could not run isolated, for example because a .env file in its home folder could add an API key. ChatGPT voice is off.",
         ],
         [
           status("failed"),

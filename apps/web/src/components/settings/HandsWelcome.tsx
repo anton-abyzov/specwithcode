@@ -2631,6 +2631,7 @@ export function HandsSteps({
               local={local}
               busy={busy}
               live={live}
+              planVoice={planVoice}
               save={(patch) => void run(() => read(patch))}
             />
           )}
