@@ -131,7 +131,6 @@ export function useMcpSignIn({
   const [error, setError] = useState<string | null>(null);
   const [flow, setFlow] = useState<McpSignInFlowState | null>(null);
   const [dismissed, setDismissed] = useState<string | null>(null);
-  const [pasted, setPasted] = useState("");
   const [pasteError, setPasteError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -249,7 +248,6 @@ export function useMcpSignIn({
   const begin = async (tool: McpSignInTool, name: string) => {
     setBusy(true);
     setError(null);
-    setPasted("");
     setPasteError(null);
     try {
       const done = await start({
@@ -263,8 +261,8 @@ export function useMcpSignIn({
       setBusy(false);
     }
   };
-  const send = async () => {
-    if (!flow?.flowId) return;
+  const send = async (pasted: string) => {
+    if (!enabled || !flow?.flowId) return;
     setBusy(true);
     setPasteError(null);
     try {
@@ -275,8 +273,6 @@ export function useMcpSignIn({
       if (done._tag === "Success") setFlow(done.value);
       else setPasteError(reason(done, "The address was not sent."));
     } finally {
-      // The address carries the sign-in code: it never stays here, sent or refused.
-      setPasted("");
       setBusy(false);
     }
   };
@@ -302,18 +298,17 @@ export function useMcpSignIn({
       .catch(() => setError(tx("Could not open the link. Copy it into your browser.")));
 
   const card =
-    flow && flow.tool && flow.name && dismissed !== flow.flowId ? (
+    enabled && flow && flow.tool && flow.name && dismissed !== flow.flowId ? (
       <SignInCard
+        key={flow.flowId}
         flow={flow}
         tool={flow.tool}
         name={flow.name}
         environmentLabel={environmentLabel}
         busy={busy}
-        pasted={pasted}
         pasteError={pasteError}
         copied={copied}
-        onPaste={setPasted}
-        onSend={() => void send()}
+        onSend={(address) => void send(address)}
         onCancel={() => void stop()}
         onClose={() => setDismissed(flow.flowId)}
         onOpen={openLink}
@@ -510,10 +505,8 @@ function SignInCard({
   name,
   environmentLabel,
   busy,
-  pasted,
   pasteError,
   copied,
-  onPaste,
   onSend,
   onCancel,
   onClose,
@@ -525,17 +518,17 @@ function SignInCard({
   readonly name: string;
   readonly environmentLabel: string;
   readonly busy: boolean;
-  readonly pasted: string;
   readonly pasteError: string | null;
   readonly copied: string | null;
-  readonly onPaste: (text: string) => void;
-  readonly onSend: () => void;
+  readonly onSend: (address: string) => void;
   readonly onCancel: () => void;
   readonly onClose: () => void;
   readonly onOpen: (link: string) => void;
   readonly onCopy: (text: string, what: string) => void;
 }) {
   const tx = useTx();
+  // The address carries a sign-in code. It belongs only to this approval card.
+  const [pasted, setPasted] = useState("");
   const values = { tool: TOOL_NAME[tool], name, machine: environmentLabel };
   const parts = flow.link ? linkParts(flow.link) : null;
   return (
@@ -608,7 +601,8 @@ function SignInCard({
             className="flex min-w-0 flex-wrap items-center gap-2"
             onSubmit={(event) => {
               event.preventDefault();
-              onSend();
+              onSend(pasted);
+              setPasted("");
             }}
           >
             <Input
@@ -620,7 +614,7 @@ function SignInCard({
               placeholder="http://localhost:…/callback?code=…"
               aria-label={tx("Address the browser showed after approving")}
               value={pasted}
-              onChange={(event) => onPaste(event.currentTarget.value)}
+              onChange={(event) => setPasted(event.currentTarget.value)}
             />
             <Button size="xs" type="submit" disabled={busy || pasted.trim() === ""}>
               {tx("Send")}

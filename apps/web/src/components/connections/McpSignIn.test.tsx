@@ -412,6 +412,27 @@ it("shows why the check is not offered on an older machine or without the grant"
   expect(state.calls).toEqual([]);
 });
 
+it("hides the approval card and drops an unsent address when the grant is lost", async () => {
+  state.server = flow({ phase: "waiting", link: LINK });
+  const renderList = () => act(async () => root.render(<Harness list />));
+  await renderList();
+  const input = container.querySelector<HTMLInputElement>("input")!;
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  await act(async () => {
+    setter.call(input, "http://localhost:1/callback?code=unsent");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(button("Send").disabled).toBe(false);
+  state.allowed = false;
+  await renderList();
+  expect(container.querySelector('[data-slot="mcp-sign-in-card"]')).toBeNull();
+  expect(container.textContent).not.toContain("auth.example");
+  state.allowed = true;
+  await renderList();
+  expect(container.querySelector<HTMLInputElement>("input")!.value).toBe("");
+  expect(state.calls.every(({ command }) => command === "status")).toBe(true);
+});
+
 it("highlights the link's host and warns about a lookalike", () => {
   expect(linkParts(LINK)).toEqual({
     before: "https://",

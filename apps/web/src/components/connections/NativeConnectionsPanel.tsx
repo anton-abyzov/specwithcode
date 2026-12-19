@@ -462,7 +462,7 @@ export function NativeConnectionsPanel({
               <div className="space-y-1 pt-2">
                 <p>
                   {tx(
-                    "Persi reads each tool's own configuration files on {machine}. It cannot tell whether a server is signed in or running.",
+                    "Persi reads each tool's configuration files on {machine}. These files show which servers are added. Checking sign-in is a separate step.",
                     { machine },
                   )}
                 </p>
