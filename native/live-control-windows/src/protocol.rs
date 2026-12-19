@@ -897,15 +897,13 @@ pub fn is_file_path(path: &str, platform: Platform) -> bool {
 /// The app id of a Windows executable: its file name in lower case, `-` for any character
 /// outside `[a-z0-9.-]`. `None` when that is not an id.
 pub fn windows_app_id(file_name: &str) -> Option<String> {
+    // Per UTF-16 unit, as the desktop's `replace` reads it: a character outside the BMP is `--`.
     let id: String = file_name
         .to_lowercase()
-        .chars()
-        .map(|c| {
-            if c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-' {
-                c
-            } else {
-                '-'
-            }
+        .encode_utf16()
+        .map(|u| match char::from_u32(u32::from(u)) {
+            Some(c) if c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-' => c,
+            _ => '-',
         })
         .collect();
     is_windows_app_id(&id).then_some(id)
@@ -2452,6 +2450,7 @@ mod tests {
             )
             .is_none()
         );
+        assert_eq!(windows_app_id("a\u{1F600}.exe").as_deref(), Some("a--.exe"));
         assert_eq!(
             windows_app_id("Persi (Nightly).exe").as_deref(),
             Some("persi--nightly-.exe")
