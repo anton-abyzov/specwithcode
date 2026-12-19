@@ -19,9 +19,12 @@ import {
   type WhiteboardFrameApi,
 } from "../office/whiteboard/bridge";
 import { whiteboardExports } from "./whiteboardExports";
+import { LinkReceipts } from "./LinkGrantDialog";
 import { PreviewDetails, ShareDialog, SharePageButton } from "./ShareDialog";
 
 const calls = vi.hoisted(() => ({
+  links: false,
+  grant: vi.fn(),
   preview: vi.fn(),
   freeze: vi.fn(),
   exportZip: vi.fn(),
@@ -34,19 +37,35 @@ const calls = vi.hoisted(() => ({
   personal: false,
 }));
 vi.mock("../../studio/shareBundles", () => ({ shareBundles: calls }));
-vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: (command: unknown) => command }));
+vi.mock("../../state/use-atom-command", () => ({
+  useAtomCommand: (command: { label?: string }) =>
+    command.label === "share:grant" ? calls.grant : command,
+}));
 vi.mock("../../state/entities", () => ({
   useThreadShell: () => ({ projectId: "project" }),
   useProject: () => ({ workspaceSettings: { kind: calls.personal ? "personal" : "code" } }),
 }));
 vi.mock("../../state/session", () => ({
+  useEnvironmentSessionState: () => ({ data: { authenticated: true } }),
   useEnvironmentScope: (_: unknown, scope: string) =>
     scope !== AuthFilesystemWriteScope || calls.write,
-  usePreparedConnection: () => ({ _tag: calls.connected ? "Some" : "None" }),
+  usePreparedConnection: () => ({
+    _tag: calls.connected ? "Some" : "None",
+    value: calls.connected ? {} : undefined,
+  }),
   readPreparedConnection: () =>
     calls.connected ? { httpBaseUrl: "https://files.example.test/base" } : null,
 }));
-vi.mock("../../state/environments", () => ({ usePrimaryEnvironmentId: () => "primary" }));
+vi.mock("../../state/presentation", () => ({
+  useEnvironmentPresentation: () => ({ isReady: true }),
+}));
+vi.mock("../../state/environments", () => ({
+  usePrimaryEnvironmentId: () => "primary",
+  useEnvironment: () => ({
+    connection: { phase: "connected" },
+    serverConfig: { settings: { shareWebLinks: calls.links } },
+  }),
+}));
 vi.mock("../../localApi", () => ({
   ensureLocalApi: () => ({
     dialogs: { pickSaveFile: calls.pick, downloadShareZip: calls.download },
@@ -55,7 +74,20 @@ vi.mock("../../localApi", () => ({
 vi.mock("../ui/dialog", () => {
   const part = ({ children }: { children: ReactNode }) => <div>{children}</div>;
   return {
-    Dialog: part,
+    Dialog: ({
+      children,
+      onOpenChange,
+    }: {
+      children: ReactNode;
+      onOpenChange?: (open: boolean, details: { cancel: () => void }) => void;
+    }) => (
+      <div>
+        <button data-close-parent onClick={() => onOpenChange?.(false, { cancel: () => {} })}>
+          Dismiss parent
+        </button>
+        {children}
+      </div>
+    ),
     DialogPopup: part,
     DialogHeader: part,
     DialogTitle: part,
@@ -122,6 +154,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("desktopBridge", { pickSaveFile: calls.pick });
   vi.clearAllMocks();
+  calls.links = false;
   calls.write = true;
   calls.connected = true;
   calls.personal = false;
@@ -149,7 +182,7 @@ const next = () =>
     await vi.advanceTimersByTimeAsync(260);
   });
 async function render(node: ReactNode = <ShareDialog {...target} />) {
-  await act(async () => root.render(node));
+  await act(async () => root.render(<LinkReceipts>{node}</LinkReceipts>));
   await next();
 }
 const buttons = () => Array.from(host.querySelectorAll("button"));
@@ -748,4 +781,117 @@ it("removes the frame immediately if the ready callback cannot load the scene", 
   expect(load).toHaveBeenCalledOnce();
   expect(frame.isConnected).toBe(false);
   expect(vi.getTimerCount()).toBe(0);
+});
+
+vi.mock("../../cloud/primaryCloudLinkState", () => ({
+  usePrimaryCloudLinkState: () => ({
+    target: { environmentId: "primary" },
+    data: { linked: true },
+  }),
+}));
+it("freezes one reviewed bundle and grants its exact root hash", async () => {
+  calls.links = true;
+  calls.freeze.mockResolvedValueOnce(success({ manifest: { id: "frozen", rootHash: "reviewed" } }));
+  calls.grant.mockResolvedValueOnce(success({ url: "example", passcode: "words" }));
+  await render();
+  await click("Private link");
+  await click("Create link");
+  expect(calls.freeze).toHaveBeenCalledOnce();
+  expect(calls.grant).toHaveBeenCalledOnce();
+  await act(async () => host.querySelector<HTMLButtonElement>("[data-close-parent]")!.click());
+  expect(target.onClose).toHaveBeenCalledOnce();
+  await render(null);
+  expect(host.textContent).not.toContain("Share files");
+  expect(
+    Array.from(
+      host.querySelectorAll("textarea[readonly]"),
+      (f) => (f as HTMLTextAreaElement).value,
+    ),
+  ).toEqual(["example", "words"]);
+  expect(calls.grant.mock.calls[0]![0].input).toMatchObject({
+    bundleId: "frozen",
+    rootHash: "reviewed",
+  });
+});
+it("blocks link creation on a preview conflict", async () => {
+  calls.links = true;
+  calls.preview.mockResolvedValue(
+    success({ ...data, conflict: { kind: "same-name", first: "x", second: "X" } }),
+  );
+  await render();
+  expect(button("Private link").disabled).toBe(true);
+  await click("Private link");
+  expect(button("Create link")).toBeUndefined();
+  expect(calls.freeze).not.toHaveBeenCalled();
+  expect(calls.grant).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["not_found", "A selected item is missing."],
+  ["quota", "Bundle storage is full."],
+  ["too_large", "The bundle exceeds 4 GB."],
+  ["too_many_entries", "Choose fewer files."],
+  ["changed", "A file changed while being read. Try again."],
+  ["path_conflict", "Resolve conflicting file names."],
+  ["person_only", "Open Persi on this computer to save the zip."],
+])("explains a %s freeze failure before making a link", async (code, message) => {
+  calls.links = true;
+  calls.freeze.mockRejectedValueOnce({ code });
+  await render();
+  await click("Private link");
+  await click("Create link");
+  expect(host.textContent).toContain(message);
+  expect(calls.grant).not.toHaveBeenCalled();
+});
+
+it("closes the stale link form and shows the changed-files alert on the new preview", async () => {
+  calls.links = true;
+  calls.freeze.mockRejectedValueOnce({ code: "preview_mismatch" });
+  await render();
+  await click("Private link");
+  await click("Create link");
+  await next();
+  expect(button("Create link")).toBeUndefined();
+  expect(host.textContent).toContain("The files changed. Check the new list and save again.");
+  expect(calls.preview).toHaveBeenCalledTimes(2);
+  expect(calls.grant).not.toHaveBeenCalled();
+});
+
+it("freezes again if the bundle was removed before the grant", async () => {
+  calls.links = true;
+  calls.grant.mockRejectedValueOnce({ code: "not_found" });
+  calls.grant.mockResolvedValueOnce(success({ url: "example", passcode: "words" }));
+  await render();
+  await click("Private link");
+  await click("Create link");
+  expect(host.textContent).toContain("This bundle no longer exists.");
+  await click("Create link");
+  expect(calls.freeze).toHaveBeenCalledTimes(2);
+  expect(calls.grant).toHaveBeenCalledTimes(2);
+});
+
+it("requires a new freeze after a grant mismatch and clears the notice on success", async () => {
+  calls.links = true;
+  calls.grant.mockRejectedValueOnce({ code: "preview_mismatch" });
+  calls.grant.mockResolvedValueOnce(success({ url: "example", passcode: "words" }));
+  await render();
+  await click("Private link");
+  await click("Create link");
+  await next();
+  expect(button("Create link")).toBeUndefined();
+  expect(calls.preview).toHaveBeenCalledTimes(2);
+  expect(host.textContent).toContain("The files changed.");
+  await click("Private link");
+  await click("Create link");
+  expect(calls.freeze).toHaveBeenCalledTimes(2);
+  expect(host.textContent).not.toContain("The files changed.");
+});
+
+it("freezes again when a saved bundle has been deleted", async () => {
+  calls.exportZip.mockRejectedValueOnce({ code: "not_found" });
+  await render();
+  await click("Save as zip");
+  await click("Retry");
+  expect(calls.freeze).toHaveBeenCalledTimes(2);
+  expect(calls.exportZip).toHaveBeenCalledTimes(2);
 });

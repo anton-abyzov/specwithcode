@@ -14,6 +14,7 @@ import {
 } from "@tanstack/react-router";
 import { Check, Copy } from "lucide";
 import {
+  type ReactNode,
   lazy,
   Suspense,
   useCallback,
@@ -58,6 +59,7 @@ import { RelayClientInstallDialog } from "../components/cloud/RelayClientInstall
 import { SshPasswordPromptDialog } from "../components/desktop/SshPasswordPromptDialog";
 import { SnapShotCoordinator } from "../components/desktop/SnapShotCoordinator";
 import { DesktopAppActivationCoordinator } from "../components/desktop/DesktopAppActivationCoordinator";
+import { LinkReceipts } from "../components/shareBundles/LinkGrantDialog";
 import { DesktopOpenFileCoordinator } from "../components/desktop/DesktopOpenFileCoordinator";
 import { RunningThreadKeepAlive } from "../components/desktop/RunningThreadKeepAlive";
 import { KeepAwakeWhileWorking } from "../components/desktop/KeepAwakeWhileWorking";
@@ -263,7 +265,11 @@ function RootRouteView() {
   // The quick pop-up: one conversation under a slim bar. It reads the same machines and
   // threads as the main window and has none of that window's duties.
   if (isQuickAskWindow()) {
-    return <QuickAskWindowLayout authenticated={primaryEnvironmentAuthenticated} />;
+    return (
+      <QuickAskWindowLayout authenticated={primaryEnvironmentAuthenticated}>
+        <QuickAskWindowShell />
+      </QuickAskWindowLayout>
+    );
   }
 
   if (pathname.startsWith(SCREEN_VIEWER_PATH_PREFIX)) {
@@ -357,7 +363,7 @@ function RootRouteView() {
   // whose welcome payload navigates into a thread — until the first-run
   // decision is known, so a fresh install renders nothing (not the shell,
   // not a flash of threads) before landing on the welcome wizard.
-  return (
+  const authenticatedShell = (
     <ToastProvider>
       <AnchoredToastProvider>
         <DocumentTitleSync />
@@ -429,6 +435,22 @@ function RootRouteView() {
       </AnchoredToastProvider>
     </ToastProvider>
   );
+  // Page switches can unmount the dialog before a one-time passcode is copied.
+  return (
+    <AuthenticatedLinkReceipts status={authGateState.status}>
+      {authenticatedShell}
+    </AuthenticatedLinkReceipts>
+  );
+}
+
+export function AuthenticatedLinkReceipts({
+  status,
+  children,
+}: {
+  status: "authenticated" | "hosted-static";
+  children: ReactNode;
+}) {
+  return <LinkReceipts hostedStatic={status === "hosted-static"}>{children}</LinkReceipts>;
 }
 
 /**
@@ -469,7 +491,13 @@ function ArtifactAppLayout({ authenticated }: { readonly authenticated: boolean 
  * the server's welcome. No sidebar, palette, onboarding, captures, notifications or
  * keep-awake: those belong to the main window, which is running beside it.
  */
-function QuickAskWindowLayout({ authenticated }: { readonly authenticated: boolean }) {
+export function QuickAskWindowLayout({
+  authenticated,
+  children,
+}: {
+  readonly authenticated: boolean;
+  readonly children: ReactNode;
+}) {
   if (!authenticated) {
     return (
       <StandalonePage tone="brand">
@@ -481,6 +509,10 @@ function QuickAskWindowLayout({ authenticated }: { readonly authenticated: boole
       </StandalonePage>
     );
   }
+  return <LinkReceipts>{children}</LinkReceipts>;
+}
+
+function QuickAskWindowShell() {
   return (
     <ToastProvider>
       <AnchoredToastProvider>
