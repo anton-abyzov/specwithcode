@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Tests for release_train.py: python3 -B scripts/release/test-release-train.py"""
 import datetime
+import io
 import json
 import pathlib
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import release_train  # noqa: E402
@@ -233,14 +235,60 @@ class Commands(unittest.TestCase):
         self.assertEqual(release_train.npm_next(releases, {'1.1.1'}, '1.1.1', {'1.1.2': 3}), ('1.1.3', ['1.1.2']))
         self.assertEqual(release_train.npm_next(releases, {'1.1.1'}, '1.1.1', {'1.1.2': 2}), ('1.1.2', []))
 
-    def npm_next_line(self, releases, runs):
+    def npm_document(self, name, version, age=1):
+        return {'name': name, 'versions': {version: {}}, 'dist-tags': {'latest': version},
+                'time': {version: at(age).replace('Z', '.000Z')}}
+
+    @patch('time.sleep')
+    @patch('urllib.request.urlopen')
+    def test_npm_reads_retry_with_fresh_urls_and_never_assume_a_missing_package(self, get, sleep):
+        doc = self.npm_document('persi', '1.3.13')
+        get.side_effect = [TimeoutError(), io.BytesIO(b'{'), io.BytesIO(json.dumps(doc).encode())]
+        self.assertEqual(release_train.read_npm('persi'), doc)
+        urls = [call.args[0].full_url for call in get.call_args_list]
+        self.assertEqual(len(set(urls)), 3)
+        self.assertTrue(all(url.startswith('https://registry.npmjs.org/persi?_release_npm=') for url in urls))
+        self.assertEqual(sleep.call_count, 2)
+        get.reset_mock()
+        get.side_effect = OSError('registry unavailable')
+        with self.assertRaisesRegex(OSError, 'registry unavailable'):
+            release_train.read_npm('specwithcode')
+        self.assertEqual(get.call_count, 3)
+
+    def test_npm_targets_ignore_the_placeholder_and_expire_after_45_days(self):
+        doc = self.npm_document('persi', '0.0.1', 2000)
+        self.assertEqual(release_train.npm_targets(doc, NOW), ['persi', 'specwithcode'])
+        doc['versions'].update({'1.3.13': {}, '1.3.14': {}})
+        doc['time'].update({'1.3.13': at(45 * 24 - 1), '1.3.14': at(1)})
+        self.assertEqual(release_train.npm_targets(doc, NOW), ['persi', 'specwithcode'])
+        doc['time']['1.3.13'] = at(45 * 24).replace('Z', '.000Z')
+        self.assertEqual(release_train.npm_targets(doc, NOW), ['persi'])
+        del doc['time']['1.3.13']
+        with self.assertRaises(ValueError):
+            release_train.npm_targets(doc, NOW)
+
+    def test_npm_bootstrap_and_partial_publications_do_not_backfill_old_releases(self):
+        releases = [release('1.3.15', 1), stable('1.3.14'), stable('1.3.13'), stable('1.1.0')]
+        for primary, legacy, expected in [('0.0.1', '1.3.13', '1.3.14'),
+                                          ('0.0.1', '1.3.14', '1.3.14'),
+                                          ('1.3.13', '1.3.14', '1.3.14'),
+                                          ('1.3.14', '1.3.13', '1.3.14'),
+                                          ('1.3.13', '1.1.0', '1.3.13')]:
+            def registry(name):
+                return self.npm_document(name, primary if name == 'persi' else legacy)
+            self.assertIn(f'npm: v{expected} is promoted', self.npm_next_line(releases, [], registry))
+        def expired(name):
+            self.assertEqual(name, 'persi')
+            return self.npm_document(name, '1.3.14', 46 * 24)
+        self.assertIn('nothing to ask for', self.npm_next_line(releases, [], expired))
+
+    def npm_next_line(self, releases, runs, registry=None):
         import contextlib
-        import io
         run, _ = self.fake(releases, runs=runs)
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             self.assertEqual(release_train.main(['npm-next', '--repo', 'o/r'], run=run, now=NOW,
-                                                npm=lambda: ({'1.1.1'}, '1.1.1')), 0)
+                                                npm=registry or (lambda name: self.npm_document(name, '1.1.1'))), 0)
         return out.getvalue()
 
     def test_npm_next_counts_failures_by_run_name_and_waits_for_a_run_under_way(self):

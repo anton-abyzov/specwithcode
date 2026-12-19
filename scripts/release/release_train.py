@@ -29,6 +29,7 @@ cannot be recalled, so ship a fix instead.
     python3 -B scripts/release/release_train.py unhold --repo OWNER/NAME --version X.Y.Z
     python3 -B scripts/release/release_train.py status --repo OWNER/NAME
     python3 -B scripts/release/release_train.py npm-next --repo OWNER/NAME
+    python3 -B scripts/release/release_train.py npm-targets
 
 promote writes action, version and reason to $GITHUB_OUTPUT and a line to $GITHUB_STEP_SUMMARY.
 Exit 0 promoted or nothing to do, 1 refused (a --version that cannot be promoted), 2 bad arguments.
@@ -36,12 +37,15 @@ Tests: test-release-train.py.
 """
 import argparse
 import datetime
+import http.client
 import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
+import time
+import urllib.request
 
 VERSION_RE = re.compile(r'^v?((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))$')
 TRAIN_SINCE = (1, 1, 0)
@@ -259,23 +263,70 @@ def attach_problems(repo, version):
     raise RuntimeError(f"could not check v{version}'s Windows and Linux files: {'; '.join(lines[-3:])}")
 
 
-NPM_PACKAGE_URL = 'https://registry.npmjs.org/specwithcode'
+NPM_PACKAGE_URL = 'https://registry.npmjs.org/persi'
+NPM_LEGACY_URL = 'https://registry.npmjs.org/specwithcode'
+NPM_OVERLAP = datetime.timedelta(days=45)
 
 
-def read_npm(url=NPM_PACKAGE_URL):
-    """npm's published versions and `latest` dist-tag for the package."""
-    import urllib.request
-    request = urllib.request.Request(url, headers={'Accept': 'application/vnd.npm.install-v1+json'})
-    with urllib.request.urlopen(request, timeout=30) as response:
-        document = json.load(response)
-    return set(document.get('versions') or {}), (document.get('dist-tags') or {}).get('latest')
+def read_npm(name='persi'):
+    """Only the full primary document carries publication times. Both packages already exist."""
+    url = {'persi': NPM_PACKAGE_URL, 'specwithcode': NPM_LEGACY_URL}[name]
+    accept = 'application/json' if name == 'persi' else 'application/vnd.npm.install-v1+json'
+    # A cached document can miss a just-published version even with Cache-Control: no-cache.
+    for attempt in range(3):
+        request = urllib.request.Request(f'{url}?_release_npm={time.time_ns()}',
+                                         headers={'Accept': accept, 'Cache-Control': 'no-cache'})
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                document = json.load(response)
+            break
+        except (OSError, http.client.HTTPException, json.JSONDecodeError):
+            if attempt == 2:
+                raise
+            time.sleep(5)
+    latest = (document.get('dist-tags') or {}).get('latest')
+    if (document.get('name') != name or not plain(latest) or latest != plain(latest)
+            or latest not in (document.get('versions') or {})):
+        raise ValueError(f'Unexpected registry document for {name}')
+    return document
+
+
+def npm_targets(primary, now):
+    """One policy for release-npm.yml and npm-next. Placeholder dates never start the clock."""
+    published = []
+    for version in primary['versions']:
+        if plain(version) != version or key(version) < TRAIN_SINCE:
+            continue
+        stamp = (primary.get('time') or {}).get(version)
+        if not stamp:
+            raise ValueError(f'Missing npm publication time for persi@{version}')
+        published.append(datetime.datetime.fromisoformat(stamp.replace('Z', '+00:00')))
+    if published and now >= min(published) + NPM_OVERLAP:
+        return ['persi']
+    return ['persi', 'specwithcode']
+
+
+def npm_state(releases, now, npm):
+    """Complete means every active name has the version. Retry at the highest tag, never below."""
+    primary = npm('persi')
+    documents = [primary]
+    if 'specwithcode' in npm_targets(primary, now):
+        documents.append(npm('specwithcode'))
+    complete = set.intersection(*(set(doc['versions']) for doc in documents))
+    floor = max((doc['dist-tags']['latest'] for doc in documents), key=key)
+    # At cutover the placeholder would otherwise make the oldest historical release eligible.
+    if key(primary['dist-tags']['latest']) < TRAIN_SINCE:
+        stable, _ = current_stable(releases)
+        if stable:
+            floor = max(floor, stable, key=key)
+    return complete, floor
 
 
 NPM_ATTEMPTS = 3
 
 
 def npm_next(releases, versions, latest, failed=None):
-    """The oldest promoted 1.1+ release above npm's latest that npm lacks, or None, and the versions
+    """The oldest promoted release at or above the npm floor that a target lacks, or None, and the versions
     passed by. Oldest first: release-npm.yml refuses a version older than npm's latest, so a version
     promoted while another was publishing is published before the newer one. A version whose
     Release npm run failed NPM_ATTEMPTS times is passed by, so it never blocks a newer one; it is
@@ -285,7 +336,7 @@ def npm_next(releases, versions, latest, failed=None):
     for version, release in reversed(builds(releases)):
         if release.get('prerelease') or key(version) < TRAIN_SINCE or version in versions:
             continue
-        if latest and plain(latest) and key(version) <= key(plain(latest)):
+        if latest and plain(latest) and key(version) < key(plain(latest)):
             continue
         if failed.get(version, 0) >= NPM_ATTEMPTS:
             passed.append(version)
@@ -379,6 +430,7 @@ def refresh_pending(repo, releases, now, dry_run, run=gh, verify_attach=attach_p
 def main(argv=None, run=gh, now=None, verify_attach=attach_problems, npm=read_npm):
     parser = argparse.ArgumentParser(description=__doc__.split('\n', 1)[0])
     commands = parser.add_subparsers(dest='command', required=True)
+    commands.add_parser('npm-targets')
     for name in ('promote', 'hold', 'unhold', 'status', 'npm-next'):
         command = commands.add_parser(name)
         command.add_argument('--repo', required=True)
@@ -388,6 +440,10 @@ def main(argv=None, run=gh, now=None, verify_attach=attach_problems, npm=read_np
         if name == 'hold':
             command.add_argument('--reason', required=True)
     args = parser.parse_args(argv)
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    if args.command == 'npm-targets':
+        print(json.dumps(npm_targets(npm('persi'), now)))
+        return 0
     requested = (args.version or '').strip()
     if requested and not plain(requested):
         print(f'release_train.py: version must look like 1.2.3, got {requested[:40]!r}', file=sys.stderr)
@@ -396,11 +452,10 @@ def main(argv=None, run=gh, now=None, verify_attach=attach_problems, npm=read_np
     if args.command in ('hold', 'unhold') and not requested:
         print(f'release_train.py: {args.command} needs --version', file=sys.stderr)
         return 2
-    now = now or datetime.datetime.now(datetime.timezone.utc)
     releases = read_releases(args.repo, run)
 
     if args.command == 'npm-next':
-        versions, latest = npm()
+        versions, latest = npm_state(releases, now, npm)
         failed, active = npm_runs(args.repo, run=run)
         version, passed = npm_next(releases, versions, latest, failed)
         for skipped in passed:
@@ -411,7 +466,7 @@ def main(argv=None, run=gh, now=None, verify_attach=attach_problems, npm=read_np
             version = None
         write_output([('version', version or '')])
         print(f'npm: v{version} is promoted and not on npm yet' if version
-              else f'npm: nothing to ask for (npm latest {latest or "none"})')
+              else f'npm: nothing to ask for (npm floor {latest or "none"})')
         return 0
 
     if args.command == 'status':
