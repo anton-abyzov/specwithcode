@@ -3,8 +3,15 @@
 //
 // Under control every key and click reaches this Mac: a browser in front, a
 // password field, macOS secure input and a system prompt stop nothing (the
-// owner removed 1490 D-04 on November 30, 2026). Only a locked Mac stops
-// input (D-02: the lock screen is never sent, and it is not unlocked remotely).
+// owner removed 1490 D-04 on November 30, 2026). Only a lock stops input.
+//
+// D-19 (1958, December 18, 2026, superseding D-02 for a gate-3 host): a lock is either hard
+// ("locked": the session unreadable, another user on the console, a login not done) or the
+// session's own lock screen ("lock_screen"). A hard lock stops every press. At the lock screen a
+// host that allows it (`config` `lockScreen`) gets keys, text, plain moves and gesture steps
+// through, and button presses and drags only with `lockClicks` too (the viewer sees a picture of
+// the lock screen). Named actions, numbered "Type text…" commands and the app list stay refused
+// there. A gate-2 host keeps D-02: every lock blocks.
 
 import Foundation
 
@@ -79,6 +86,79 @@ func screenBlock(_ facts: ScreenFacts) -> String? {
   return nil
 }
 
+/// D-19: what stops input for a gate-3 host. "locked" is a hard block: the session unreadable, not
+/// on the console, not logged in, a lock key that is not a number, or no front app read while the
+/// lock key reads false. "lock_screen" is the session's own lock: the lock key set, the login
+/// window or a screen saver in front, or a saver running. nil only where `screenBlock` gives nil,
+/// so a gate-3 host never gets more through on an unlocked desktop than a gate-2 host.
+func lockState(_ facts: ScreenFacts) -> String? {
+  guard facts.sessionReadable, facts.onConsole, facts.loginDone, let lockKey = facts.screenLocked
+  else { return "locked" }
+  if lockKey { return "lock_screen" }
+  guard let front = facts.front else { return "locked" }
+  if facts.saverRunning || lockScreenApp(front) { return "lock_screen" }
+  return nil
+}
+
+/// What the gate reads for the host's generation: everything is locked until the host says it
+/// runs D-17 (gate 2); a gate-2 host keeps D-02 (`screenBlock`, every lock is "locked"), and only
+/// a gate-3 host can see "lock_screen" (AC-63).
+func gateReading(hostGate: Int, facts: () -> ScreenFacts) -> String? {
+  if hostGate < 2 { return "locked" }
+  return hostGate >= 3 ? lockState(facts()) : screenBlock(facts())
+}
+
+/// Whether a reading refuses button presses and drags: a hard lock always, the lock screen unless
+/// the host allows clicks there (AC-72). Held buttons are let go in place on turning refused.
+func refusesButtons(_ reading: String?, lockScreen: Bool, lockClicks: Bool) -> Bool {
+  reading == "locked" || (reading == "lock_screen" && !(lockScreen && lockClicks))
+}
+
+/// Whether a reading takes back numbered "Type text…" commands: any lock, also the lock screen,
+/// so queued text never lands in the password field.
+func refusesTypedCommands(_ reading: String?) -> Bool {
+  reading == "locked" || reading == "lock_screen"
+}
+
+/// Whether the open apps may be told: only on an unlocked desktop, never at the lock screen.
+func appsMayBeTold(_ reading: String?) -> Bool { reading == nil }
+
+/// Each config replaces the previous one. Only a literal true enables a gate-3 permission.
+struct LockConfig {
+  let gate: Int
+  let lockScreen: Bool
+  let lockClicks: Bool
+  let relockOnExit: Bool
+
+  init(_ command: [String: Any] = [:]) {
+    func enabled(_ name: String) -> Bool {
+      guard let value = command[name] as? NSNumber else { return false }
+      return CFGetTypeID(value) == CFBooleanGetTypeID() && value.boolValue
+    }
+    gate = command["gate"] as? Int ?? 1
+    lockScreen = gate == 3 && enabled("lockScreen")
+    lockClicks = lockScreen && enabled("lockClicks")
+    relockOnExit = gate == 3 && enabled("relockOnExit")
+  }
+}
+
+/// A revoke applies as soon as the pipe reader sees it. A later grant only applies when its
+/// config reaches the front of the queue. In particular, off followed by on cannot reauthorize
+/// the commands that were in flight at off. Accessed under queueLock.
+struct LockCutoff {
+  private var screen = 0
+  private var clicks = 0
+
+  mutating func received(_ config: LockConfig, line: Int) {
+    if !config.lockScreen { screen = line }
+    if !config.lockClicks { clicks = line }
+  }
+
+  func permits(_ config: LockConfig, line: Int) -> (screen: Bool, clicks: Bool) {
+    (config.lockScreen && line > screen, config.lockClicks && line > clicks)
+  }
+}
+
 /// One input event, as the gate sees it.
 enum GateEvent: Equatable {
   case keyDown
@@ -111,7 +191,13 @@ struct GateDecision: Equatable {
 /// - A key press, a button press, a move (plain or a drag) and a gesture step need the Mac
 ///   unlocked, read fresh (v1.1.12 security review: a plain move no longer reuses an earlier
 ///   unlocked reading).
-func gateDecision(_ event: GateEvent, stale: Bool, block: (_ fresh: Bool) -> String?) -> GateDecision {
+/// - D-19: at "lock_screen" a key press, text, a plain move and a gesture step pass only with
+///   `lockScreen`; a button press and a drag need `lockClicks` too. Both default to false, so a
+///   caller that does not pass them refuses the lock screen like any lock.
+func gateDecision(
+  _ event: GateEvent, stale: Bool, lockScreen: Bool = false, lockClicks: Bool = false,
+  block: (_ fresh: Bool) -> String?
+) -> GateDecision {
   switch event {
   case .keyUp(let held), .buttonUp(let held):
     return GateDecision(allowed: held, readFresh: nil)
@@ -121,14 +207,21 @@ func gateDecision(_ event: GateEvent, stale: Bool, block: (_ fresh: Bool) -> Str
     break
   }
   if stale { return GateDecision(allowed: false, readFresh: nil) }
+  let clicks: Bool
   switch event {
-  case .keyDown, .text, .buttonDown, .gestureStep:
-    return GateDecision(allowed: block(true) != "locked", readFresh: true)
-  case .move:
-    return GateDecision(allowed: block(true) != "locked", readFresh: true)
+  case .keyDown, .text, .gestureStep, .move(dragging: false):
+    clicks = false
+  case .buttonDown, .move(dragging: true):
+    clicks = true
   default:
     return GateDecision(allowed: false, readFresh: nil)
   }
+  let reading = block(true)
+  if reading == "locked" { return GateDecision(allowed: false, readFresh: true) }
+  if reading == "lock_screen" {
+    return GateDecision(allowed: lockScreen && (!clicks || lockClicks), readFresh: true)
+  }
+  return GateDecision(allowed: true, readFresh: true)
 }
 
 /// The held buttons to let go of when the gate turns to locked (v1.1.12 security review): all of
