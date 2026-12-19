@@ -521,7 +521,8 @@ final class OpenAISpeechBackend: SpeechBackend {
     self.link = link
   }
 
-  /// Speech still needs the recognizer here, for every turn OpenAI cannot serve.
+  /// Whether the recognizer here can back OpenAI up. Voice availability on this route is decided
+  /// by `LiveAgentSpeech.available` (`AppleSpeechRole.backup`), which also counts OpenAI's key.
   var ready: Bool { apple.ready }
 
   func segment(on queue: DispatchQueue, preroll: [AVAudioPCMBuffer],

@@ -11173,6 +11173,10 @@ describe("OpenAI speech in the turn loop", () => {
       "OpenAI speech has no key, and Speech Recognition is off. Nothing was run. Allow it or type.",
     );
     expect(speechFallbackText("timeout", false)).not.toMatch(/on this Mac/);
+    expect(speechFallbackText("lost", false)).toBe(
+      "OpenAI speech did not answer, and Speech Recognition is off. Nothing was run. Say it again.",
+    );
+    expect(speechFallbackText("lost")).toBe("OpenAI speech did not answer. Nothing was run. Say it again.");
     expect(speechUnavailableText("no_speech_key", false)).toBe(
       "To use OpenAI speech, add an OpenAI API key in Settings. Speech Recognition is off, so voice is off. Allow it or type.",
     );

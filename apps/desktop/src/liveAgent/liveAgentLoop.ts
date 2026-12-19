@@ -1638,12 +1638,12 @@ export function speechFallbackText(
   const why = LOCAL_SPEECH_WHY[reason];
   if (why)
     return `${why} ${appleSpeech ? "Using speech recognition on this Mac." : "Allow Speech Recognition or type."}`;
-  if (reason === "lost") return "OpenAI speech did not answer. Nothing was run. Say it again.";
   // Without Speech Recognition, the recognizer on this Mac did not hear this request either.
   if (!appleSpeech)
     return reason === "no_key"
       ? "OpenAI speech has no key, and Speech Recognition is off. Nothing was run. Allow it or type."
       : "OpenAI speech did not answer, and Speech Recognition is off. Nothing was run. Say it again.";
+  if (reason === "lost") return "OpenAI speech did not answer. Nothing was run. Say it again.";
   return reason === "no_key"
     ? "OpenAI speech has no key. This request used speech recognition on this Mac."
     : "OpenAI speech did not answer. This request used speech recognition on this Mac.";

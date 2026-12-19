@@ -2516,9 +2516,9 @@ function readReply(v: Rec): HelperReply | null {
           keys(v, ["id", "op", "version", "capabilities", "permissions"]) &&
           int(v.version, 1, MAX_ID) &&
           Array.isArray(v.capabilities) &&
-          (v.capabilities as unknown[]).every(
-            (c) => oneOf(LIVE_AGENT_CAPABILITIES, c) || oneOf(LIVE_AGENT_GESTURE_CAPABILITIES, c),
-          ) &&
+          // A newer helper may offer a capability this desktop does not know: it is dropped below,
+          // never a reason to refuse the helper.
+          (v.capabilities as unknown[]).every((c) => typeof c === "string" && /^[A-Za-z]{1,64}$/.test(c)) &&
           new Set(v.capabilities as unknown[]).size === (v.capabilities as unknown[]).length &&
           readPermissions(v.permissions) !== null
         );
@@ -2658,7 +2658,15 @@ function readReply(v: Rec): HelperReply | null {
         return false;
     }
   })();
-  return ok ? (v as unknown as HelperReply) : null;
+  if (!ok) return null;
+  if (v.op === "hello")
+    return {
+      ...v,
+      capabilities: (v.capabilities as string[]).filter(
+        (c) => oneOf(LIVE_AGENT_CAPABILITIES, c) || oneOf(LIVE_AGENT_GESTURE_CAPABILITIES, c),
+      ),
+    } as unknown as HelperReply;
+  return v as unknown as HelperReply;
 }
 
 function readEvent(v: Rec): HelperEvent | null {

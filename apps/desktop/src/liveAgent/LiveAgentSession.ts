@@ -177,6 +177,11 @@ export const SPEECH_KEY_REFRESH_MS = 45 * 60_000;
 
 /** How long a start waits for the first speech secret before the helper starts without it. */
 export const SPEECH_KEY_WAIT_MS = 2_000;
+/**
+ * Without Speech Recognition nothing on this Mac can hear the first turn, so the start waits for
+ * the first secret to come or be refused, at most this long, before it listens.
+ */
+export const SPEECH_KEY_WAIT_NO_BACKUP_MS = 10_000;
 
 /** After a failed speech secret: the next tries, then the usual refresh. */
 export const SPEECH_KEY_RETRY_MS = [15_000, 60_000, 5 * 60_000] as const;
@@ -1282,7 +1287,8 @@ export class LiveAgentSessions {
     if (!grant) return this.#stop(live);
     const config = live.config!;
     // The server gives a speech secret only for a session it granted. The start waits a moment
-    // for it, never longer: the helper uses this Mac's recognizer until one comes.
+    // for it, never longer: the helper uses this Mac's recognizer until one comes. Without Speech
+    // Recognition it waits for the first answer, up to 10 s, while the session shows as starting.
     if (live.speech === "openai-realtime") {
       const ready = this.#speechKeys(live);
       await new Promise<void>((resolve) => {
@@ -1294,7 +1300,12 @@ export class LiveAgentSessions {
           resolve();
         };
         live.speechWait = done;
-        cancel = this.#after(SPEECH_KEY_WAIT_MS, done);
+        cancel = this.#after(
+          appleSpeechAllowed(live.permissions?.speech)
+            ? SPEECH_KEY_WAIT_MS
+            : SPEECH_KEY_WAIT_NO_BACKUP_MS,
+          done,
+        );
         void ready.then(done);
       });
       if (live.halted) return;

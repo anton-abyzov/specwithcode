@@ -1302,11 +1302,6 @@
       "type": null
     },
     {
-      "name": "unknown capability",
-      "line": "{\"id\":1,\"op\":\"hello\",\"version\":7,\"capabilities\":[\"drive\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"relaunch\",\"accessibility\":\"missing\",\"inputMonitoring\":\"notRequired\"}}",
-      "type": null
-    },
-    {
       "name": "handoff send with blank text",
       "line": "{\"id\":10,\"op\":\"handoff\",\"answer\":\"send\",\"text\":\" \"}",
       "type": null

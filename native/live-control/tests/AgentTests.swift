@@ -233,6 +233,11 @@ struct AgentTests {
     expect(!AgentWire.recordFits(String(repeating: "a", count: AgentWire.maxRecordBytes)), "cap refuses")
     expect(AgentWire.encode(["id": 1, "op": "act", "outcome": "maybe", "t": 1]) == nil, "unknown outcome")
     expect(AgentWire.encode(["event": "stop", "reason": "pipe_closed"]) != nil, "pipe_closed stop")
+    // The helper never sends a capability outside the contract; the desktop drops one it does not know.
+    expect(AgentWire.encode(["id": 1, "op": "hello", "version": AgentWire.version, "capabilities": ["drive"],
+                             "permissions": ["microphone": "granted", "speech": "granted", "screen": "relaunch",
+                                             "accessibility": "missing", "inputMonitoring": "notRequired"]]) == nil,
+           "unknown capability is never sent")
     expect(AgentWire.encode(["id": 1, "op": "ink", "drawn": true, "url": "a/b"]) == nil, "extra key refused")
     expect(AgentWire.encode(["event": "final", "utterance": 1, "revision": 2, "text": ""]) != nil,
            "an empty final is a cancel")
