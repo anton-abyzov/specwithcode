@@ -204,7 +204,7 @@ The removed `release.yml` published `specweave-studio@<version>` (and its
 `@specweave-studio/studio-<platform>-<arch>` packages) to npm before exposing a client, because
 connected servers updated to the client's exact npm version. No workflow publishes those packages
 any more. Runtimes are installed from the release's CLI archives, verified against `SHA256SUMS`,
-and the `specwithcode` npm package is published by hand from the release's runtime archive
+and the Release npm workflow builds `persi` from the same release's runtime archive
 ([npm](../studio/releasing.md#npm)). Before relying on the **Update server** action for a new
 version, confirm which source it installs from on that version.
 

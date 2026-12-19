@@ -211,44 +211,38 @@ with `brew install node@22`.
 1. Install it:
 
    ```bash
-   npm i -g specwithcode
+   npm i -g persi
    ```
 
-   This puts `specwithcode` (and its older name, `specweave-studio`) on your
-   `PATH`. If npm reports a permissions error (`EACCES`), your Node.js install
-   keeps global packages in a system folder; installing Node.js with Homebrew
-   or a version manager such as `fnm` avoids that.
+   This puts `persi` on your `PATH`. If npm reports a permissions error (`EACCES`),
+   your Node.js install keeps global packages in a system folder. Install Node.js
+   with Homebrew or a version manager such as `fnm` to avoid that.
 
 2. Start the server and leave that Terminal window open:
 
    ```bash
-   specwithcode serve
+   persi serve
    ```
 
 3. In a second Terminal window, make the line:
 
    ```bash
-   specwithcode fleet invite --coordinator '<main-machine-environment-id>' --label "MacBook Air"
+   persi fleet invite --coordinator '<main-machine-environment-id>' --label "MacBook Air"
    ```
 
    It prints the same `swc-machine-…` line as above. Add `--via connect` or
    `--via tailscale` to pick one route; the default, `--via auto`, uses every
    route that works here.
 
-To keep it running after you close Terminal or restart, run
-`specwithcode service install` (1.0.46 and later). The service pins a copy of
-the installed package under `~/.specwithcode/runtime/versions/<version>` and runs
-it with the Node.js that ran the install. After `npm i -g specwithcode@<version>`,
-run `specwithcode service install` again to move the service to it. On 1.0.45 and
-earlier, start `specwithcode serve` again after a restart.
+To keep it running after you close Terminal or restart, run `persi service install`.
+The service pins a copy under `~/.specwithcode/runtime/versions/<version>` and runs it
+with the Node.js that ran the install. After `npm i -g persi@<version>`, run
+`persi service install` again to move the service to that version.
 
-**If the desktop app is already on this Mac**, you do not need a second server.
-Run only `specwithcode fleet invite --coordinator '<main-machine-environment-id>' --label "…"`, which talks to the server the
-app is running. (From 1.0.45, a bare `specwithcode` opens the running server in
-your browser instead of stopping with "A Persi server is already running
-for …".) Install the npm package at the same
-version as the app (`npm i -g specwithcode@1.0.43` for app 1.0.43), or use the
-app's [built-in command](#desktop-app-1043) instead.
+**If the desktop app is already on this Mac**, skip starting the server. Use the
+app's [built-in command](#desktop-app-1043) or install the matching npm version
+with `npm i -g persi@<version>` if it is available. The invite command talks to
+the server the app is running.
 
 ### With the one-line installer
 
@@ -261,7 +255,7 @@ curl -fsSL https://github.com/anton-abyzov/persi/releases/latest/download/instal
 ```
 
 Releases from 1.0.44 carry `install.sh`. On 1.0.43, use the
-[app's built-in command](#desktop-app-1043) or [npm](#with-npm) instead.
+[app's built-in command](#desktop-app-1043) instead.
 
 What it does:
 
@@ -321,14 +315,14 @@ alternative:
    this browser pairing waits; see [With Connect only](#with-connect-only).
 4. Choose **Allow workers** on its card to let coordinators start work there.
 
-From a terminal on the main machine you can run the `fleet add` command the
-worker printed instead:
+From a terminal on the main machine, use the join line with the command installed there.
+If you installed with npm, replace the example below with the full join line.
 
 ```bash
-specwithcode fleet add swc-machine-…
+persi fleet add swc-machine-…
 ```
 
-`specwithcode fleet list` shows every configured machine, the route the main
+`persi fleet list` shows every configured machine, the route the main
 machine reaches it on now and whether the fallback route answers. The main
 machine's own row says `this machine`. To take one off the list, see
 [Remove a machine](#remove-a-machine).

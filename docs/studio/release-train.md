@@ -83,7 +83,7 @@ never skips one.
    npm run failed three times is passed by so it never blocks a newer one, and every run names it
    as an error. It can be published by hand (Release npm, `version=X.Y.Z`, `dry_run=false`) only
    until a newer version is on npm: `npm-release.mjs` never publishes below npm's latest. After that
-   the version stays off npm; `npm i -g specwithcode@X.Y.Z` for it fails, and the newer version is
+   the version stays off npm; `npm i -g persi@X.Y.Z` for it fails, and the newer version is
    the one to install.
 
 There is no soak, no daily limit and no hotfix path. Release train also runs every hour, so a
@@ -267,8 +267,10 @@ higher version. Request one.
   announcing, by dispatching Release macOS with that version once (1.2.0).
 - **Website.** The download page shows GitHub's Latest release; each button goes through
   `persi.dev/download/<file>` to the newest release that has that file.
-- **npm.** `specwithcode` on npm follows Latest: Release train asks `release-npm.yml` for each
-  promoted version. `release-npm.yml` leaves a prerelease alone and skips a version already on npm.
+- **npm.** `persi` follows Latest. The first run starts at the current stable release. For 45 days
+  after the first stable Persi publication, the train also checks `specwithcode`. It retries a
+  missing package at the higher of the two latest tags before requesting a newer version.
+  `release-npm.yml` skips published versions independently for each package.
 - **Installers.** `install.sh` reads the Latest release and `install.ps1` skips prereleases, so a
   first install is always a promoted build. `specweave-studio update` takes a promoted build only,
   unless that machine includes pre-releases.

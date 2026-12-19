@@ -5,26 +5,26 @@ to keep a terminal open.
 
 ## Manage the service
 
-Install the `specwithcode` CLI first ([Install Persi](./install.md#command-line)), then
-run these commands on the machine that will host Persi. Older installs also answer to
-`specweave-studio`. On a Linux host such as a VPS you rent, follow the
+Install the `persi` CLI first ([Install Persi](./install.md#command-line)), then
+run these commands on the machine that will host Persi. On older installs, use
+`specwithcode` or `specweave-studio` in these commands. On a Linux host such as a VPS you rent, follow the
 [Linux worker](./linux-worker.md) guide instead; it installs the service for you.
 
 | Task                            | Command                             |
 | ------------------------------- | ----------------------------------- |
-| Install and start               | `specwithcode service install`      |
-| Inspect status and log location | `specwithcode service status`       |
+| Install and start               | `persi service install`             |
+| Inspect status and log location | `persi service status`              |
 | Move to a newer release         | See [Updating Persi](./updating.md) |
-| Restart                         | `specwithcode service restart`      |
-| Stop and remove from startup    | `specwithcode service uninstall`    |
+| Restart                         | `persi service restart`             |
+| Stop and remove from startup    | `persi service uninstall`           |
 
 Uninstalling the service leaves your projects, threads, and settings intact.
-Running `specwithcode service install` again repairs a service that `specwithcode service status`
+Running `persi service install` again repairs a service that `persi service status`
 reports as broken.
 
-If the server was installed from npm (`npm i -g specwithcode`), update it with
-`npm i -g specwithcode@<version>` and then `specwithcode service install`, which
-re-pins the service to the new package. The CLI's own `specwithcode update` is off
+If the server was installed from npm (`npm i -g persi`), update it with
+`npm i -g persi@<version>` and then `persi service install`, which
+re-pins the service to the new package. The CLI's own `persi update` is off
 unless `STUDIO_ENABLE_SELF_UPDATE=true` is set. For other installs, move the service to a newer
 release the way the server was installed:
 
@@ -41,7 +41,7 @@ Server updates restart the connection and can interrupt active agents and
 terminal commands. Saved threads, settings, and project files remain. To match a
 remote client's version, follow [Updating Persi](./updating.md).
 
-`specwithcode uninstall` removes the background service, the command launcher, and the
+`persi uninstall` removes the background service, the command launcher, and the
 downloaded versions after showing you the list and asking once. Your projects,
 threads, and settings under `~/.specweave-studio/userdata` are kept. Pass `--yes` from a
 script.
@@ -68,7 +68,7 @@ separately. Signing out of Persi does not stop or uninstall the service.
 
 ## Troubleshooting
 
-Start with `specwithcode service status` on the host. It prints the log path and, on Linux
+Start with `persi service status` on the host. It prints the log path and, on Linux
 and Windows, checks whether the installed service is running and enabled. On Linux it also
 checks that the service is allowed to survive logout.
 
@@ -87,7 +87,7 @@ ssh -t your-server 'sudo loginctl enable-linger "$(id -un)"'
 
 Then retry service setup as your normal user. Run only the `loginctl` command
 with sudo; running Persi as root creates a separate installation and Connect
-identity. Without administrator access, run `specwithcode serve` in a terminal and keep
+identity. Without administrator access, run `persi serve` in a terminal and keep
 that session open.
 
 | Status problem                          | Next step                                                                                                                      |
@@ -95,7 +95,7 @@ that session open.
 | `linger-unavailable`                    | Run `loginctl show-user "$(id -un)" --property=Linger` and check that systemd-logind is available.                             |
 | `user-manager-unavailable`              | Run `systemctl --user status` in a login session for the service user; check your distribution's systemd user-session support. |
 | `service-disabled` or `service-stopped` | Read the log (on Linux also `systemctl --user status studio.service`), then use the repair command printed by Persi.           |
-| `restart-pending`                       | A newer version is installed but the service still runs the previous one. Run `specwithcode service restart`.                  |
+| `restart-pending`                       | A newer version is installed but the service still runs the previous one. Run `persi service restart`.                         |
 
 On macOS, check **System Settings → General → Login Items** if the service no
 longer starts at login. If agent work cannot access Desktop, Documents, or
