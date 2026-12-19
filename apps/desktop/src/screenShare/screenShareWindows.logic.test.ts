@@ -5,6 +5,9 @@ import {
   displayName,
   parseWindowAction,
   promptHtml,
+  promptSize,
+  SCREEN_SHARE_CONTROL_PROMPT_SIZE,
+  SCREEN_SHARE_PROMPT_SIZE,
   viewerHtml,
 } from "./screenShareWindows.logic.ts";
 
@@ -230,5 +233,75 @@ describe("a device linked to one of the owner's machines", () => {
     // Long names stay one short line each.
     const long = viewerHtml({ ...linked, machine: { ...M5, name: "n".repeat(300) } });
     expect(long).toContain(`${"n".repeat(59)}…`);
+  });
+});
+
+describe("Can unlock in the control prompt (1958, AC-76)", () => {
+  const SENTENCE =
+    "It can also type this Mac's login password at the lock screen to unlock it. That password also opens the keychain and FileVault. Persi never keeps it.";
+  const control = { ...ask, kind: "control" as const };
+
+  it("shows a ticked Can unlock box with the exact sentence beside it", () => {
+    const html = promptHtml(control);
+    expect(html).toContain(
+      '<input type="checkbox" id="canUnlock" checked aria-describedby="canUnlockNote"',
+    );
+    expect(html).toMatch(
+      /<label class="check"><input [^>]*id="canUnlock"[^>]*> Can unlock this Mac<\/label>/,
+    );
+    // Word for word: the apostrophes are not escaped into entities.
+    expect(html).toContain(`<p class="soft small" id="canUnlockNote">${SENTENCE}</p>`);
+    // The box sits before the buttons, so it is read before Always allow is clicked.
+    expect(html.indexOf('id="canUnlock"')).toBeLessThan(html.indexOf('id="always"'));
+    expect(html).not.toContain("<script");
+  });
+
+  it("never shows the box or the sentence on the view prompt", () => {
+    for (const html of [promptHtml(ask), promptHtml({ ...ask, code: "482913" })]) {
+      expect(html).not.toContain('id="canUnlock"');
+      expect(html).not.toContain("Can unlock");
+      expect(html).not.toContain("login password");
+    }
+  });
+
+  it("gives the control prompt its own, taller size", () => {
+    expect(promptSize("control")).toBe(SCREEN_SHARE_CONTROL_PROMPT_SIZE);
+    expect(promptSize(undefined)).toBe(SCREEN_SHARE_PROMPT_SIZE);
+    expect(SCREEN_SHARE_CONTROL_PROMPT_SIZE.width).toBe(SCREEN_SHARE_PROMPT_SIZE.width);
+    expect(SCREEN_SHARE_CONTROL_PROMPT_SIZE.height).toBeGreaterThan(
+      SCREEN_SHARE_PROMPT_SIZE.height,
+    );
+    expect(promptHtml(control)).toContain(
+      `height: ${SCREEN_SHARE_CONTROL_PROMPT_SIZE.height - 4}px`,
+    );
+    expect(promptHtml(ask)).toContain(`height: ${SCREEN_SHARE_PROMPT_SIZE.height - 4}px`);
+  });
+
+  it("takes unlock only as true with Always allow, and drops it from any other answer", () => {
+    expect(
+      parseWindowAction({ window: "prompt", sid: SID, answer: "always", unlock: true }),
+    ).toEqual({
+      window: "prompt",
+      sid: SID,
+      answer: "always",
+      unlock: true,
+    });
+    // An unticked box sends no field: Always allow without unlock.
+    expect(parseWindowAction({ window: "prompt", sid: SID, answer: "always" })).toEqual({
+      window: "prompt",
+      sid: SID,
+      answer: "always",
+    });
+    for (const [answer, unlock] of [
+      ["always", "yes"],
+      ["always", 1],
+      ["always", false],
+      ["once", true],
+      ["deny", true],
+    ] as const) {
+      const action = parseWindowAction({ window: "prompt", sid: SID, answer, unlock });
+      expect(action).toEqual({ window: "prompt", sid: SID, answer });
+      expect(action).not.toHaveProperty("unlock");
+    }
   });
 });

@@ -227,6 +227,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       ipcRenderer.invoke(IpcChannels.SCREEN_SHARE_SET_ENABLED_CHANNEL, enabled),
     removeGrant: (thumbprint) =>
       ipcRenderer.invoke(IpcChannels.SCREEN_SHARE_REMOVE_GRANT_CHANNEL, thumbprint),
+    setUnlock: (thumbprint, on) =>
+      ipcRenderer.invoke(IpcChannels.SCREEN_SHARE_SET_UNLOCK_CHANNEL, { thumbprint, on }),
     beginView: (input) => ipcRenderer.invoke(IpcChannels.SCREEN_SHARE_BEGIN_VIEW_CHANNEL, input),
     endView: (token, receipt) =>
       ipcRenderer.invoke(
@@ -236,7 +238,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     noteView: (token, receipt) =>
       ipcRenderer.invoke(IpcChannels.SCREEN_SHARE_NOTE_VIEW_CHANNEL, { token, receipt }),
     openViewer: (input) => ipcRenderer.invoke(IpcChannels.SCREEN_SHARE_OPEN_VIEWER_CHANNEL, input),
-    ...(process.platform === "darwin"
+    ...(clientPlatform === "darwin"
       ? {
           captureKeys: (lease) =>
             ipcRenderer.invoke(IpcChannels.SCREEN_SHARE_CAPTURE_CHANNEL, lease),

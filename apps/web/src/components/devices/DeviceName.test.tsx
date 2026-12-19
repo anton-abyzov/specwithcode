@@ -179,3 +179,124 @@ describe("Settings, Screen sharing", () => {
     expect(html.match(/A Mac/g)!.length).toBeGreaterThanOrEqual(3);
   });
 });
+
+describe("Settings, Screen sharing, Can unlock (1958, AC-75, AC-76)", () => {
+  const SENTENCE =
+    "It can also type this Mac's login password at the lock screen to unlock it. That password also opens the keychain and FileVault. Persi never keeps it.";
+  const grant = (thumbprint: string, shortId: string) => ({
+    thumbprint,
+    label: `Mac ${shortId}`,
+    shortId,
+    grantedAt: "2026-11-20T10:00:00.000Z",
+    lastUsedAt: "2026-11-24T10:00:00.000Z",
+  });
+  const viewOnly = grant("t1", "Q4MX");
+  const controlled = grant("t2", "K2P9");
+  const unlockable = grant("t3", "Z7RT");
+  const rowOf = (html: string, shortId: string) =>
+    html.split("<li").find((item) => item.includes(`data-screen-share-grant="${shortId}"`)) ?? "";
+  const render = (onSetUnlock?: (thumbprint: string, on: boolean) => void) =>
+    renderToStaticMarkup(
+      <ScreenShareSettingsView
+        place="here"
+        state={sharing({
+          grants: [viewOnly, controlled],
+          controlGrants: [controlled, unlockable],
+          unlockGrants: [
+            {
+              thumbprint: "t3",
+              grantedAt: "2026-11-21T10:00:00.000Z",
+              lastUsedAt: "2026-11-23T10:00:00.000Z",
+            },
+          ],
+        })}
+        busy={false}
+        onSetEnabled={() => undefined}
+        onRemoveGrant={() => undefined}
+        onSetUnlock={onSetUnlock}
+      />,
+    );
+
+  it("shows the Can unlock switch, with the dialog's sentence, only on rows that have control", () => {
+    const html = render(() => undefined);
+    expect(rowOf(html, "Q4MX")).not.toContain("data-screen-share-unlock-grant");
+    expect(rowOf(html, "Q4MX")).not.toContain("Can unlock");
+    for (const id of ["K2P9", "Z7RT"]) {
+      const row = rowOf(html, id);
+      expect(row).toContain("data-screen-share-unlock-grant");
+      expect(row).toContain(">Can unlock this Mac<");
+      // React escapes the apostrophes; the words are the dialog's own.
+      expect(row.replaceAll("&#x27;", "'")).toContain(SENTENCE);
+    }
+  });
+
+  it("reads on from unlockGrants, with when it was last used, and off otherwise", () => {
+    const html = render(() => undefined);
+    const on = rowOf(html, "Z7RT");
+    const off = rowOf(html, "K2P9");
+    expect(on).toMatch(/data-screen-share-unlock-grant=""[^>]*/);
+    expect(on).toContain('aria-checked="true"');
+    expect(on).toContain("data-screen-share-unlock-used");
+    expect(on).toContain("Ends after 30 days unused.");
+    expect(off).not.toContain("data-screen-share-unlock-used");
+    expect(off).not.toContain('aria-checked="true"');
+  });
+
+  it("keeps the switch disabled on an app without the call", () => {
+    const disabled = /data-disabled=""|aria-disabled="true"/;
+    const row = rowOf(render(undefined), "Z7RT");
+    expect(row).toMatch(/data-screen-share-unlock-grant=""/);
+    expect(row).toMatch(disabled);
+    expect(
+      rowOf(
+        render(() => undefined),
+        "Z7RT",
+      ),
+    ).not.toMatch(disabled);
+  });
+
+  it("lists lock-screen events in the session list, kinds only", () => {
+    const base = {
+      at: "2026-11-24T10:00:00.000Z",
+      label: "A Mac",
+      shortId: "Q4MX",
+      mode: "view" as const,
+    };
+    const html = settings(
+      sharing({
+        audit: [
+          {
+            ...base,
+            id: "s1",
+            outcome: "allowed_by_grant",
+            lock: [
+              { event: "unlock_tried", at: base.at },
+              { event: "unlock_ok", at: base.at },
+              { event: "relock_failed", at: base.at },
+            ],
+          },
+          {
+            ...base,
+            id: "unlock-grant-2026-11-24T11:00:00.000Z",
+            outcome: "allowed_always",
+            lock: [{ event: "unlock_grant_added", at: base.at }],
+          },
+          {
+            ...base,
+            id: "unlock-grant-2026-11-24T12:00:00.000Z",
+            outcome: "refused",
+            lock: [{ event: "unlock_grant_removed", at: base.at }],
+          },
+          { ...base, id: "s2", outcome: "allowed_by_grant" },
+        ],
+      }),
+    );
+    expect(html).toContain("unlocked this Mac, could not lock this Mac again");
+    expect(html).toContain("Can unlock turned on here");
+    expect(html).toContain("Can unlock turned off here");
+    expect(html.match(/data-screen-share-lock=""/g)).toHaveLength(1);
+    // A grant change is not shown as a session someone was allowed into.
+    expect(html.match(/Allowed, now always/g)).toBeNull();
+    expect(html.match(/Not shown/g)).toBeNull();
+  });
+});

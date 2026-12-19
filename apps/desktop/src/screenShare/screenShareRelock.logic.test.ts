@@ -95,6 +95,23 @@ describe("Re-lock after remote control", () => {
     },
   );
 
+  it("a new helper takes over an outstanding host-only check before grace expires", async () => {
+    const { relock, link, advance, verifyOrphan } = testClock();
+    relock.end(owner, link, "stopped_at_machine");
+    relock.arm(owner, undefined);
+    expect(relock.end(owner, undefined, "viewer_ended", false, 5000)).toBe(false);
+    await advance(39_999);
+    const next = { ...owner, sid: "two" };
+    relock.reconnect(next);
+    const fresh = helper();
+    relock.replace(next, fresh);
+    await advance(45_000);
+    expect(verifyOrphan).not.toHaveBeenCalled();
+    expect(fresh.keepAlive).toHaveBeenCalledOnce();
+    relock.force();
+    expect(fresh.relock).toHaveBeenCalledOnce();
+  });
+
   it("keeps the old helper until the same device has an armed replacement", async () => {
     const { link, relock, advance } = testClock();
     relock.end(owner, link, "no_host");
@@ -126,6 +143,25 @@ describe("Re-lock after remote control", () => {
     expect(verifyOrphan).toHaveBeenCalledOnce();
     expect(result).toHaveBeenCalledWith(owner.sid, true);
     expect(link.relock).not.toHaveBeenCalled();
+  });
+
+  it("settled waits for independent verification after the helper exits", async () => {
+    const { link, relock, result, verifyOrphan } = testClock();
+    let finish!: (locked: boolean) => void;
+    verifyOrphan.mockReturnValueOnce(
+      new Promise<boolean>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    relock.gone(link);
+    const settled = vi.fn();
+    const waiting = relock.settled().then(settled);
+    await Promise.resolve();
+    expect(settled).not.toHaveBeenCalled();
+    finish(false);
+    await waiting;
+    expect(result).toHaveBeenCalledWith(owner.sid, false);
+    expect(settled).toHaveBeenCalledOnce();
   });
 
   it("a grant removal during grace ends it only for that device", async () => {

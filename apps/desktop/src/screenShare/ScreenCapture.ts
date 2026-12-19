@@ -29,6 +29,7 @@ import {
   pointerInFrame,
   SAME_PICTURE,
   withTimeout,
+  type DesktopBaseline,
   type Still,
 } from "./screenCapture.logic.ts";
 import { encodeWithinBudget, pictureFor, type PictureTarget } from "./screenSharePicture.logic.ts";
@@ -43,6 +44,9 @@ export const screenRecordingGranted = (): boolean =>
 const displayOf = (displayId: string) =>
   Electron.screen.getAllDisplays().find((display) => String(display.id) === displayId);
 
+const bitmapDigest = (width: number, height: number, bitmap: Uint8Array) =>
+  `${width}x${height}:${NodeCrypto.createHash("sha1").update(bitmap).digest("base64")}`;
+
 /**
  * One picture made ready to send: compared with the one sent last before it is
  * encoded, so a still screen costs no encode, then encoded within the budget.
@@ -52,15 +56,27 @@ const toStill = (
   target: PictureTarget,
   look: ScreenShareLook | undefined,
   grabMs: number,
+  via: DesktopBaseline["via"],
+  desktop: DesktopBaseline | undefined,
 ): Still | typeof SAME_PICTURE | null => {
   if (image.isEmpty()) return null;
   const prepStart = performance.now();
   const size = image.getSize();
+  // Different capture methods (or different source dimensions) cannot establish
+  // that stale pixels changed. The viewer can still show the no-picture panel.
+  if (
+    desktop &&
+    (via !== desktop.via || size.width !== desktop.width || size.height !== desktop.height)
+  )
+    return null;
+  const raw = image.toBitmap();
+  const sourceDigest = bitmapDigest(size.width, size.height, raw);
+  if (desktop && sourceDigest === desktop.digest) return null;
   const fitted = fitWithin(size.width, size.height, target.maxEdge);
   const sized = fitted.width === size.width ? image : image.resize({ ...fitted, quality: "good" });
   const { width, height } = sized.getSize();
-  const bitmap = sized.toBitmap();
-  const digest = `${width}x${height}:${NodeCrypto.createHash("sha1").update(bitmap).digest("base64")}`;
+  const bitmap = sized === image ? raw : sized.toBitmap();
+  const digest = sized === image ? sourceDigest : bitmapDigest(width, height, bitmap);
   if (look !== undefined && digest === look.previousDigest) return SAME_PICTURE;
   const nonBlack = look?.lockScreenView ? nonBlackShare(bitmap, width, height) : undefined;
   const encodeStart = performance.now();
@@ -77,6 +93,7 @@ const toStill = (
   if (encoded === null) return null;
   const out = fitWithin(width, height, encoded.maxEdge);
   return {
+    ...(look?.lockScreenView ? {} : { baseline: { via, ...size, digest: sourceDigest } }),
     jpeg: encoded.jpeg,
     width: out.width,
     height: out.height,
@@ -117,15 +134,20 @@ export const makeScreenCapture = (): ScreenCapture => {
   const fromCapturer = async (
     displayId: string,
     look: ScreenShareLook | undefined,
+    desktop: DesktopBaseline | undefined,
   ): Promise<Still | typeof SAME_PICTURE | null> => {
     const display = displayOf(displayId);
     if (display === undefined) return null;
     const target = targetFor(display, look);
-    const thumbnailSize = fitWithin(
-      display.size.width * display.scaleFactor,
-      display.size.height * display.scaleFactor,
-      target.maxEdge,
-    );
+    // Request the previous desktop dimensions while locked. The output can
+    // still shrink for the current viewport after the baseline check.
+    const thumbnailSize = desktop
+      ? { width: desktop.width, height: desktop.height }
+      : fitWithin(
+          display.size.width * display.scaleFactor,
+          display.size.height * display.scaleFactor,
+          target.maxEdge,
+        );
     const grabStart = performance.now();
     const generation = lock.generation();
     const sources = await withTimeout(
@@ -141,12 +163,20 @@ export const makeScreenCapture = (): ScreenCapture => {
     const source = sources.find((candidate) => candidate.display_id === displayId) ?? null;
     return source === null
       ? null
-      : toStill(source.thumbnail, target, look, performance.now() - grabStart);
+      : toStill(
+          source.thumbnail,
+          target,
+          look,
+          performance.now() - grabStart,
+          "thumbnail",
+          desktop,
+        );
   };
 
   const fromScreencapture = (
     displayId: string,
     look: ScreenShareLook | undefined,
+    desktop: DesktopBaseline | undefined,
   ): Promise<Still | typeof SAME_PICTURE | null> =>
     new Promise((resolve) => {
       const grabStart = performance.now();
@@ -175,6 +205,8 @@ export const makeScreenCapture = (): ScreenCapture => {
                 targetFor(display, look),
                 look,
                 performance.now() - grabStart,
+                "screencapture",
+                desktop,
               );
           } catch {
             still = null;
@@ -189,9 +221,16 @@ export const makeScreenCapture = (): ScreenCapture => {
   const grab = makeFrameGrabber({
     lockState: lock.state,
     generation: lock.generation,
-    still: async (displayId, look) =>
-      (capturerHung ? null : await fromCapturer(displayId, look)) ??
-      (capturerHung ? await fromScreencapture(displayId, look) : null),
+    still: async (displayId, look, desktop) => {
+      if (!capturerHung) {
+        if (desktop?.via === "screencapture") return null;
+        const still = await fromCapturer(displayId, look, desktop);
+        if (still || !capturerHung) return still;
+      }
+      // A JPEG read by the fallback cannot be compared with an Electron bitmap.
+      if (desktop?.via === "thumbnail") return null;
+      return fromScreencapture(displayId, look, desktop);
+    },
     pointer: (displayId, frame) => {
       const display = displayOf(displayId);
       return display === undefined

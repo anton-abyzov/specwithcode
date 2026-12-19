@@ -21,13 +21,14 @@ interface Deps extends Clock {
 interface Duty {
   sid: string;
   readonly thumbprint: string;
-  link: Helper;
+  // A result can arrive after the control helper has already stopped.
+  link: Helper | undefined;
   cancelKeep?: () => void;
   cancelGrace?: () => void;
   detached: boolean;
 }
 
-const graceEnds = new Set<ScreenShareEndReason>([
+export const graceEnds = new Set<ScreenShareEndReason>([
   "viewer_ended",
   "viewer_silent",
   "no_host",
@@ -63,10 +64,10 @@ export class ScreenShareRelock {
     );
   }
 
-  arm(session: Owner, link: Helper) {
+  arm(session: Owner, link: Helper | undefined) {
     if (this.blocks(session)) return;
     const old = this.duty;
-    if (old?.link === link) return;
+    if (old && (old.link === link || !link)) return;
     const duty: Duty = {
       sid: session.sid,
       thumbprint: session.device.thumbprint,
@@ -75,15 +76,15 @@ export class ScreenShareRelock {
     };
     this.duty = duty;
     const keep = () => {
-      if (this.duty !== duty) return;
+      if (this.duty !== duty || !link) return;
       link.keepAlive();
       duty.cancelKeep = this.deps.after(30_000, keep);
     };
-    duty.cancelKeep = this.deps.after(30_000, keep);
+    if (link) duty.cancelKeep = this.deps.after(30_000, keep);
     if (old) {
       old.cancelGrace?.();
       old.cancelKeep?.();
-      this.deps.track(this.disarm(old.link));
+      if (old.link) this.deps.track(this.disarm(old.link));
     }
   }
 
@@ -121,20 +122,29 @@ export class ScreenShareRelock {
   }
 
   /** Returns true if the ordinary teardown must leave this helper alone. */
-  end(session: Owner, link: Helper | undefined, reason: ScreenShareEndReason, leave = false) {
+  end(
+    session: Owner,
+    link: Helper | undefined,
+    reason: ScreenShareEndReason,
+    leave = false,
+    elapsedMs = 0,
+  ) {
     const duty = this.duty;
     if (!duty || !this.armed(session)) return false;
-    const owns = duty.link === link;
+    const owns = !!link && duty.link === link;
     if (reason === "stopped_at_machine" || (reason === "viewer_ended" && leave)) {
       this.take();
-      this.deps.track(this.disarm(duty.link));
+      if (duty.link) this.deps.track(this.disarm(duty.link));
     } else if (!graceEnds.has(reason)) this.force();
     else if (!duty.cancelGrace) {
       duty.detached = true;
-      duty.link.configure({ lockScreen: false, lockClicks: false, relockOnExit: true });
-      duty.cancelGrace = this.deps.after(SCREEN_SHARE_RELOCK_GRACE_MS, () => {
-        if (this.duty === duty && duty.cancelGrace) this.force();
-      });
+      duty.link?.configure({ lockScreen: false, lockClicks: false, relockOnExit: true });
+      duty.cancelGrace = this.deps.after(
+        Math.max(0, SCREEN_SHARE_RELOCK_GRACE_MS - elapsedMs),
+        () => {
+          if (this.duty === duty && duty.cancelGrace) this.force();
+        },
+      );
     }
     return owns;
   }
@@ -144,6 +154,7 @@ export class ScreenShareRelock {
     if (thumbprint !== undefined && this.duty?.thumbprint !== thumbprint) return;
     const duty = this.take();
     if (!duty) return;
+    if (!duty.link) return this.orphan(duty.sid);
     this.closing = true;
     duty.link.configure({ lockScreen: false, lockClicks: false, relockOnExit: true });
     // The return value says only that the shortcut was posted. Verify the OS
@@ -161,12 +172,12 @@ export class ScreenShareRelock {
   private async verify(duty: Duty) {
     let locked = false;
     try {
-      const state = await duty.link.lockState().catch(() => null);
+      const state = (await duty.link?.lockState().catch(() => null)) ?? null;
       locked = state?.screenLocked === true;
       if (state === null) locked = (await this.deps.verifyOrphan().catch(() => null)) === true;
     } finally {
       this.deps.result(duty.sid, locked);
-      await duty.link.stop().catch(() => {});
+      await duty.link?.stop().catch(() => {});
       this.closing = false;
     }
   }
@@ -182,14 +193,13 @@ export class ScreenShareRelock {
   orphan(sid: string) {
     if (this.closing) return;
     this.closing = true;
-    this.deps.track(
-      this.deps
-        .verifyOrphan()
-        .catch(() => null)
-        .then((locked) => {
-          this.closing = false;
-          this.deps.result(sid, locked === true);
-        }),
-    );
+    this.verification = this.deps
+      .verifyOrphan()
+      .catch(() => null)
+      .then((locked) => {
+        this.closing = false;
+        this.deps.result(sid, locked === true);
+      });
+    this.deps.track(this.verification);
   }
 }

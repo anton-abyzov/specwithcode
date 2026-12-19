@@ -116,6 +116,38 @@ describe("gate-3 screen control", () => {
     return writing;
   };
 
+  it.each(["throw", "destroyed"])(
+    "a failed initial configuration (%s) never reports the exit of a live link",
+    async (failure) => {
+      const { child } = fakeHelper({ answerRelease: true, gate: 3 });
+      if (failure === "throw")
+        child.stdin.write = () => {
+          throw new Error("closed");
+        };
+      else {
+        child.stdin.destroy();
+        child.kill = () => {
+          queueMicrotask(() => child.emit("exit", 0, null));
+          return true;
+        };
+      }
+      const onExit = vi.fn();
+      const onFinished = vi.fn();
+      const result = await startScreenControlHelper({
+        path: "/helper",
+        onBlocked: vi.fn(),
+        onExit,
+        onFinished,
+        spawn: () => child as never,
+      });
+      expect(result.kind).toBe("unavailable");
+      if (result.kind !== "unavailable" || !result.exited) throw new Error("missing exit wait");
+      await result.exited;
+      expect(onFinished).toHaveBeenCalledOnce();
+      expect(onExit).not.toHaveBeenCalled();
+    },
+  );
+
   it("reads the installed helper version without writing a single command", async () => {
     for (const gate of [2, 3]) {
       const helper = fakeHelper({ answerRelease: true, gate });

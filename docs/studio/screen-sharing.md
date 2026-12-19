@@ -93,10 +93,64 @@ A session ends after 2 hours, when you press Stop or End, when the viewing devic
 2 minutes, when the device is removed from the approved list, when its sign-in ends, when sharing
 is turned off, or when the app quits. One device views at a time.
 
-While the Mac is locked the viewer shows "This Mac is locked" and no picture. Unlocking it is done
-at the machine. A running screen saver counts as locked too, even one without a password, so it is
-woken at the machine as well. The Mac's input helper counts the saver as running while macOS's
-screen saver app is open, whatever app reads as front.
+## Unlock your Mac from another Mac
+
+Use the installed Persi desktop app on a device linked to one of your machines.
+Browser tabs and phones cannot unlock a Mac. Both Macs need a version that supports
+remote unlock. Other viewers continue to see “This Mac is locked” without a picture.
+
+### Before you leave the Mac
+
+1. In System Settings > Privacy & Security, allow Persi in **Screen & System Audio Recording**
+   for viewing and **Accessibility** for control. These permissions apply to this Mac.
+2. Allow the device to view and control the Mac. Choose **Always allow** for viewing if you
+   want to start a session while nobody is there to approve it.
+3. Check **Can unlock this Mac** in the control prompt. It starts checked. For an existing
+   control grant, open Settings > Machines > Screen sharing on the Mac being viewed and
+   turn on **Can unlock** for that device. Confirm with Touch ID or the Mac's password.
+   Existing grants keep their earlier limits until you turn this on.
+
+Grant access only to a device you trust. The login password can also open the keychain and
+FileVault. **Can unlock adds no protection beyond that password.** Someone already controlling
+your desktop who knows the password can type it in the system prompt that enables this option.
+Turning the option off needs no password. Removing control or the device also removes this
+permission. It expires after 30 days without use.
+
+### When the screen is locked
+
+Open the view and select **Request control**. Your saved control permission works while the
+screen is locked. In the **Locked** panel, enter the Mac's login password and select **Unlock**.
+Persi clears the field on submission. The installed app sends a padded, sealed record to the Mac,
+where macOS checks the password. The limit is 200 UTF-8 bytes. Persi never saves the password
+or puts it on the clipboard. If the active session or password screen changes during entry,
+the helper stops.
+
+You can also choose **Send keys directly**. Keys can wake the display or dismiss a screen saver
+even if the picture is unavailable. Clicks require a visible lock-screen picture. Actions and
+**Type text** stay off. Return counts as a failed attempt if the Mac is still locked after
+5 seconds. Unlock accepts one submission every 10 seconds. After 3 consecutive failures,
+Persi pauses both methods for this device for 15 minutes. macOS can impose its own limits.
+
+This works only for your current signed-in session. It cannot wake a sleeping Mac, unlock
+FileVault before startup, sign you in for the first time or access another user's session.
+
+### When control ends
+
+After an unlock, the banner on the Mac names the device that unlocked it. If the banner
+cannot appear within 2 seconds, Persi ends the session and tries to lock the Mac immediately.
+A successful Unlock or the Mac becoming unlocked while remote lock-screen input was enabled
+counts as an unlock for this session, even if someone at the Mac entered the password.
+
+**End**, **Stop control**, a disconnection, silence or the session time limit starts a 45-second
+reconnect window. The Mac locks again unless the same approved device reconnects. Choose
+**End and leave unlocked** to keep it open. **Stop** on the Mac also leaves it unlocked.
+Revoking access, turning sharing off, losing the banner or quitting the app triggers an
+immediate lock. The helper also locks on unexpected exit after an unlock. Persi checks
+the result after 2 seconds. Check the session list for a failed re-lock and lock the Mac
+yourself if needed.
+
+The session list records grant changes, attempts and outcomes. Viewer receipts omit key
+counts and input timings for lock-screen input.
 
 ## What the viewer gets
 
@@ -156,8 +210,8 @@ While a device controls the Mac:
 - Computer use on the Mac pauses, so an agent and a person never move the same pointer.
 - Every key and click reaches the Mac: browsers, password fields on web pages and in apps, macOS
   secure input and system prompts included (the owner's decision of November 30, 2026, which
-  replaced 1490 D-04). Nothing is sent while the Mac is locked, and the viewer then says so; the
-  lock screen is never shown (D-02). A Mac on an app from before that decision still stops typing
+  replaced 1490 D-04). The [lock-screen rules](#unlock-your-mac-from-another-mac) apply separately
+  under D-19. A Mac on an app from before D-17 still stops typing
   in browsers, password fields and system prompts, and the viewer says to update it.
 - Every key and button held is let go when control ends, the view ends, the viewer leaves or goes
   quiet for 5 seconds, the picture moves to another display, or the window loses focus.
@@ -253,8 +307,8 @@ is never answered as typed. A refusal says how many of the record's events were 
 (`posted`), so the viewer reports the characters the Mac confirmed; when it does not say, the
 viewer says that part of the last few may have been typed. At most 10,000 code units are typed at once.
 
-Text is gated like a key press. The Mac refuses it while locked, reading the lock for each posted
-event (D-02), and drops it when it waited over a second. A `text` event holds 1 to 20 UTF-16 code
+The Mac checks every event and drops text that waited over a second. **Type text** always
+stops on lock. Individual characters sent as direct keys follow the lock-screen rules. A `text` event holds 1 to 20 UTF-16 code
 units (`SCREEN_SHARE_TEXT_MAX`; macOS takes at most 20 in one key event), well formed, with no
 control character. Anything else ends the session, as any malformed record does. A viewer sends
 text only to a Mac that announced `text` and whose controlling state says `text`, which the Mac
@@ -377,18 +431,16 @@ display is added or removed on the Mac, the viewer's display list follows within
   general limit of 100 MB; a message over screen sharing's own limits then ends the session.
 - **Control is a second permission.** It is asked for inside a live, sealed view, only from a
   machine that offers it, with its own prompt and its own grant. The banner says "is controlling"
-  and the session list records it before the first event is posted. The input helper
-  (`native/screen-control/main.swift`) runs only during control, takes commands only over the pipe
-  the app started it with, checks whether the Mac is locked before each key, click, scroll and
-  drag, and blocks unless it reads an unlocked desktop: the session readable, not locked, on the
-  console and logged in, and a front app that is read and is not the login window or a screen
-  saver (`native/screen-control/Gate.swift`). It reads that for each command, the session last,
-  and refuses input from a host older than the one it ships with. Every pointer move reads the lock
-  fresh, and when it first reads the Mac locked it lets go of any held button where the pointer
-  already is, so a drag never ends at a position sent after the lock. A system prompt never stands in for that. Input that waited more than a second
-  is dropped, except what lets go of a key or button, and at most 256 lines wait at once. It exits
-  when the pipe closes or after 2 minutes without a command, and the app kills it 2 seconds after
-  the session ends at the latest.
+  and the session list records it before the first desktop event. A locked start defers the
+  banner until unlock. The helper in `native/screen-control/main.swift` accepts commands only
+  over the pipe from the app. It checks the console session before each press, move and gesture.
+  An unreadable session, a different console user or an incomplete login blocks all presses.
+  Gate 2 blocks at every lock. Gate 3 requires explicit permission from the host to accept
+  lock-screen input, and a separate signal that the viewer has drawn the picture before clicks.
+  The helper releases held buttons when that signal goes away. Stale presses are dropped after
+  a second. Releases still go through. The queue holds up to 256 lines.
+  During reconnect grace the helper stays alive with input disabled. After an unlock it tries to
+  lock on a closed pipe, termination signal or 2 minutes without a command, unless disarmed.
 - **Computer use on the viewing machine pauses** while the app shows another machine's screen, so
   that screen does not end up in a thread's screenshots. Every view is counted on its own, and a
   screen's own window counts from the moment it opens until it closes, so closing one of two views

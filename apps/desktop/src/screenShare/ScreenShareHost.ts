@@ -104,6 +104,8 @@ const deviceOf = (value: unknown): ScreenShareViewerDevice | null => {
     shortId: device.shortId,
     kind: device.kind,
     ...(machine === undefined ? {} : { machine }),
+    // 1958: only `true` counts as the server's proven machine link; anything else is no link.
+    ...(device.linked === true ? { linked: true as const } : {}),
   };
 };
 

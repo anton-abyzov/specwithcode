@@ -37,6 +37,7 @@ export interface Viewport {
   readonly width: number;
   readonly height: number;
   readonly picture: ScreenSharePicture;
+  readonly lockScreen?: true;
 }
 
 const isPicture = Schema.is(ScreenSharePicture);
@@ -49,7 +50,13 @@ export const parseViewport = (body: Record<string, unknown>): Viewport | null =>
   const w = width as number;
   const h = height as number;
   if (w < 1 || h < 1 || w > LARGEST_VIEWPORT || h > LARGEST_VIEWPORT) return null;
-  return { width: w, height: h, picture };
+  if ("lockScreen" in body && body.lockScreen !== true) return null;
+  return {
+    width: w,
+    height: h,
+    picture,
+    ...(body.lockScreen === true ? { lockScreen: true as const } : {}),
+  };
 };
 
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
