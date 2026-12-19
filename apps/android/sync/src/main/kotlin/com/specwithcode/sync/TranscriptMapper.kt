@@ -41,21 +41,55 @@ object TranscriptMapper {
     private fun internal(id: String, actor: ActorKind) = actor == ActorKind.Agent || actor == ActorKind.System ||
         listOf("remote-worker-wake:", "remote-worker-waiting:", "remote-worker-lost:", "launched-worker-wake:", "coordinator-message:", "coordinator-message-digest:").any { id.startsWith(it) }
 
+    private val legacyRoute = Regex("""^Regarding thread \S+ on machine \S+ \([^\n]*\):\n\n""")
+    private val assistantRoute = Regex("""^Routed from personal assistant "[^"\n]*" \(thread (\S+), message \S+\)\.(?: Assistant note: [^\n]*)? The text after this line is the user's own request\.\n\n""")
+
+    /** Never classify the person's quoted words as a receipt. Match the server's routing header and origin. */
+    private fun routedWords(id: String, sender: String?, text: String): String? {
+        if (text.startsWith("Regarding thread ")) legacyRoute.find(text)?.let { return text.drop(it.value.length) }
+        if (sender == null || !id.startsWith("coordinator-send:")) return null
+        val header = assistantRoute.find(text)
+        if (header != null && header.groupValues[1] == sender) return text.drop(header.value.length)
+        val tail = ". Review that thread and decide whether to reuse it or route elsewhere.\n\n"
+        val start = "User follow-up from selected worker $sender"
+        for (prefix in listOf("$start, message $id$tail", "$start$tail")) {
+            if (text.startsWith(prefix)) return text.drop(prefix.length)
+        }
+        return null
+    }
+
+    private fun peer(id: String) = id.startsWith("coordinator-message:") || id.startsWith("coordinator-message-digest:")
+
     /** Rows in timeline order, then messages waiting in the queue. Item types this build does not know are skipped. */
     fun rows(projection: ThreadProjection, environmentId: String): List<TranscriptRow> {
         val requests = projection.runtimeRequests.associateBy { it.id }
         val messages = projection.messages.associateBy { it.id }
+        val byRun = projection.runs.associate { it.id to it.userMessageId }
         val timeline = projection.visibleTurnItems.sortedBy { it.position }.mapNotNull { row ->
             val kind = kind(row.item, requests, environmentId) ?: return@mapNotNull null
-            val user = (row.item.content as? TurnItem.Content.UserMessageContent)?.value?.takeIf { it.attachments.isEmpty() }
-            val record = user?.let { messages[it.messageId] }
-            val note = (row.item.content as? TurnItem.Content.NotificationContent)?.value ?: record?.notification
+            val user = (row.item.content as? TurnItem.Content.UserMessageContent)?.value
+            val notification = (row.item.content as? TurnItem.Content.NotificationContent)?.value
+            // A coordinator run can emit unrelated notifications too. Only join the
+            // receiver’s own summary to the frame that started that run.
+            val id = user?.messageId ?: notification?.takeIf {
+                it.summary.startsWith("From ") && it.summary.contains("'s coordinator: ")
+            }?.let { byRun[row.item.runId] }
+            val record = messages[id]
+            val note = notification ?: record?.notification
+            val agent = user?.createdBy == ActorKind.Agent || record?.createdBy == ActorKind.Agent
+            val frame = if (id != null && peer(id)) {
+                user?.text?.takeIf { it.isNotBlank() } ?: record?.text?.takeIf { it.isNotBlank() }
+            } else null
             val status = (row.item.content as? TurnItem.Content.AssistantMessageContent)?.value
                 ?.takeIf { !it.streaming && it.attachments.isNullOrEmpty() && TranscriptFolding.routineStatus(it.text.trim()) }
-            val receipt = status?.text ?: note?.summary ?: user?.takeIf {
+            val receipt = frame ?: status?.text ?: note?.summary ?: user?.takeIf {
                 internal(it.messageId, it.createdBy) || (record != null && internal(record.id, record.createdBy))
             }?.text
             TranscriptRow(row.id, withheld(placed(kind, row.visibility), row), receipt,
+                workerMessage = (id != null && peer(id)) || agent,
+                routedWords = user?.takeIf { !agent }?.let {
+                    routedWords(it.messageId, it.senderThreadId ?: record?.senderThreadId, it.text)
+                },
                 receiptFailure = when (note?.outcome) {
                     NotificationOutcome.Failed -> "failed"
                     NotificationOutcome.Cancelled -> "stopped"
@@ -88,7 +122,11 @@ object TranscriptMapper {
                 TranscriptRow(
                     "queued:${run.id}",
                     TranscriptRow.Kind.User(message?.text ?: "Queued message", state, (message?.attachments ?: emptyList()).map(::attachment)),
-                    receipt = message?.takeIf { it.attachments.isNullOrEmpty() && internal(it.id, it.createdBy) }?.text,
+                    receipt = message?.takeIf { internal(it.id, it.createdBy) }?.text,
+                    workerMessage = message?.createdBy == ActorKind.Agent || peer(run.userMessageId),
+                    routedWords = message?.takeIf { it.createdBy == ActorKind.User }?.let {
+                        routedWords(it.id, it.senderThreadId, it.text)
+                    },
                 )
             }
     }

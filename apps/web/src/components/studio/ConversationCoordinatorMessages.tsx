@@ -9,6 +9,8 @@ import type { CoordinatorMessageView, EnvironmentId, ThreadId } from "@specweave
 import type { TimestampFormat } from "@specweave-studio/contracts/settings";
 import { useCallback, useMemo } from "react";
 
+import { useMachineNicknames } from "../../studio/machineNickname";
+import { coordinatorActionText } from "../../studio/projectCoordinatorMessageDisplay";
 import { useTx } from "../../i18n";
 import {
   coordinatorMessageRoots,
@@ -183,7 +185,7 @@ export function usePeerMessagePlacement(
     const earlier =
       (firstShown > 0 || moreHistory) && Number.isFinite(firstAt)
         ? (message: CoordinatorMessageView) => message.receivedAt < firstAt
-        : () => false;
+        : () => Boolean(moreHistory && shown.length === 0);
     const shownIds = new Set(shown.map((message) => message.id));
     const outgoing = {
       byRow: new Map([...placed.byRow].filter(([rowId]) => shownIds.has(rowId))),
@@ -231,7 +233,7 @@ export function CoordinatorMessagesFilterSwitch(props: {
   const tx = useTx();
   if (props.card.all.length === 0 && !props.on) return null;
   return (
-    <div className="sws-coordinator-messages-filter">
+    <div data-coordinator-messages-filter="">
       <Button
         variant={props.on ? "secondary" : "outline"}
         size="sm"
@@ -266,4 +268,20 @@ export function CoordinatorMessagesOnly(props: { readonly card: CoordinatorMessa
       )}
     </>
   );
+}
+
+/** The sender's actionable step, without delivery state, refs or replies. */
+export function CoordinatorActions({ messages }: { messages: readonly CoordinatorMessageView[] }) {
+  const machine = useMachineNicknames();
+  const tx = useTx();
+  return messages.map(({ id, userStep, subject }) => (
+    <div className="project-inline-notice" role="status" key={id} data-follow-anchor={id}>
+      {userStep
+        ? tx("On {machine}: {step}", {
+            machine: machine(userStep.environmentId),
+            step: coordinatorActionText(userStep.text),
+          })
+        : coordinatorActionText(subject)}
+    </div>
+  ));
 }

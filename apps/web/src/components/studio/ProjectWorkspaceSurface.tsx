@@ -1751,7 +1751,7 @@ export function ProjectWorkspaceSurface({
     if (phone) setOverviewOpen(false);
   }, [coordinatorId, phone, setOverviewOpen]);
   const openCoordinatorActivity = useCallback(
-    (runId: string) => {
+    (runId: string | null) => {
       if (!coordinatorId) return;
       setCoordinatorActivityRunId(runId);
       setCoordinatorReviewView("activity");
@@ -2049,8 +2049,6 @@ export function ProjectWorkspaceSurface({
             aria-label={machinePrivate ? "Persi" : "Project coordinator"}
             data-project-pane="coordinator"
           >
-            {/* The top bar spans this column only: the panel beside it runs the full
-                height and keeps its own header in the same title row. */}
             <WorkspacePageHeader
               electron={isElectron}
               reserveNativeControls={isElectron && !paneOpen}
@@ -2141,6 +2139,7 @@ export function ProjectWorkspaceSurface({
                   project={project}
                   projectKey={projectKey}
                   projectTitle={projectTitle}
+                  onOpenActivity={coordinatorId ? () => openCoordinatorActivity(null) : undefined}
                   onOpenPlan={() => setPlanOpen(true)}
                   onOpenBoard={
                     hasBoard

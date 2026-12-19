@@ -596,6 +596,22 @@ describe("relayedReplyNotes", () => {
 
 describe("Results only coordinator messages", () => {
   const system = { id: "system", role: "system", createdBy: "system" };
+  it("uses the report outcome before words in task labels", () => {
+    for (const summary of [
+      'Subagent "Fix login error?" finished',
+      'Command "lint" (exit 0) and command "test" (exit 0) finished',
+      'Subagent "Review", command "check" (exit 0) and monitor "CI" finished',
+    ]) {
+      for (const outcome of ["completed", "failed"]) {
+        const notification = { outcome, summary };
+        expect(routineCoordinatorMessage({ ...system, text: "internal", notification })).toBe(
+          outcome === "completed",
+        );
+      }
+      expect(routineCoordinatorMessage({ ...message, text: summary })).toBe(false);
+    }
+  });
+
   it("keeps human messages even if they match a receipt exactly", () => {
     for (const text of [
       "The request was cancelled by the client.",

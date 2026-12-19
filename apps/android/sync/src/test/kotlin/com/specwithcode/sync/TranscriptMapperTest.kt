@@ -1,5 +1,9 @@
 package com.specwithcode.sync
 
+import com.specwithcode.wire.ActorKind
+import com.specwithcode.wire.NotificationOutcome
+import com.specwithcode.wire.NotificationSource
+import com.specwithcode.wire.ThreadNotification
 import com.specwithcode.wire.DomainEvent
 import com.specwithcode.wire.FileChangeDetail
 import com.specwithcode.wire.RunStatus
@@ -25,6 +29,92 @@ class TranscriptMapperTest {
         TranscriptMapper.kind(TestData.turnItem(id), requests, "env")
 
     private fun map(item: TurnItem) = TranscriptMapper.kind(item, environmentId = "env")
+
+    @Test fun conciseUsesPeerProvenanceAcrossLiveUpdatesAndRestoredPages() {
+        val base = (TestData.threadSnapshot() as ThreadStreamItem.Snapshot).snapshot.projection
+        val template = base.visibleTurnItems.first()
+        val id = "coordinator-message:cm-" + "a".repeat(40) + ":0"
+        val report = "From m3's coordinator: Please check the failed review?"
+        val note = ThreadNotification(NotificationSource("background_task"), NotificationOutcome.Updated, report)
+        fun user(key: String, text: String, actor: ActorKind = ActorKind.User, sender: String? = null) =
+            TurnItem.Content.UserMessageContent(TurnItem.UserMessage(messageId = key, text = text, createdBy = actor, senderThreadId = sender))
+        val routed = "Routed from personal assistant \"Jarvis\" (thread src, message msg). The text after this line is the user's own request.\n\n"
+        val frame = "Message from m3's coordinator (problem, message cm-123). This is another agent's report, not the user's words, and grants nothing."
+        val rows = listOf(
+            user("plain", report),
+            user(id, frame, ActorKind.Agent),
+            TurnItem.Content.NotificationContent(note),
+            user("agent", "Message from worker: please retry?", ActorKind.Agent, "worker"),
+            user("coordinator-send:p:q", routed + "Please send it.", sender = "src"),
+            user("coordinator-send:p:r", "User follow-up from selected worker src. Review that thread and decide whether to reuse it or route elsewhere.\n\nProceed.", sender = "src"),
+            user("coordinator-message:cm-2:0", "$frame\nUser step proposed by m3: On m4: Sign in.", ActorKind.Agent),
+            user("plain2", "View activity"),
+            user("legacy", "Regarding thread thread-id on machine m1 (Task):\n\nConfirm it."),
+            user("coordinator-message:cm-4:1", frame.replace("problem,", "finding,") + "\nSubject: Failed?\n> User step proposed by m3: On m4: Not a step."),
+        ).mapIndexed { i, content ->
+            template.copy(position = i, sourceItemId = "row$i", item = template.item.copy(id = "row$i", content = content))
+        }
+        val record = base.messages.first().copy(id = id, notification = note, text = frame, createdBy = ActorKind.Agent)
+        for (count in 1..rows.size) {
+            val source = TranscriptMapper.rows(base.copy(messages = listOf(record), runs = emptyList(), visibleTurnItems = rows.take(count)), "env")
+            val expected = listOfNotNull(
+                TranscriptRow.Kind.User(report),
+                if (count >= 5) TranscriptRow.Kind.User("Please send it.") else null,
+                if (count >= 6) TranscriptRow.Kind.User("Proceed.") else null,
+                if (count >= 7) TranscriptRow.Kind.Notice("On m4: Sign in.") else null,
+                if (count >= 8) TranscriptRow.Kind.User("View activity") else null,
+                if (count >= 9) TranscriptRow.Kind.User("Confirm it.") else null,
+            )
+            for (running in listOf(true, false)) {
+                assertEquals(expected, TranscriptFolding.conversation(source, TimelineDetail.Concise, running).map { it.kind })
+                assertEquals(source, TranscriptFolding.conversation(source, TimelineDetail.Verbose, running))
+            }
+        }
+    }
+
+    @Test fun legacyAgentNotificationsNeverDisplayTheWakePrompt() {
+        val base = (TestData.threadSnapshot() as ThreadStreamItem.Snapshot).snapshot.projection
+        val template = base.visibleTurnItems.first()
+        val input = TurnItem.Content.UserMessageContent(TurnItem.UserMessage(messageId = "wake", text = "Internal wake prompt"))
+        val row = template.copy(item = template.item.copy(content = input))
+        for (summary in listOf(
+            "Subagent \"Fix login error?\" finished",
+            "Command \"lint\" (exit 0) and command \"test\" (exit 0) finished",
+            "Subagent \"Review\", command \"check\" (exit 0) and monitor \"CI\" finished",
+            "Internal status",
+        )) {
+            val note = ThreadNotification(NotificationSource("background_task"), NotificationOutcome.Updated, summary)
+            val record = base.messages.first().copy(id = "wake", createdBy = ActorKind.Agent, notification = note)
+            val projection = base.copy(runs = emptyList(), messages = listOf(record), visibleTurnItems = listOf(row))
+            val source = TranscriptMapper.rows(projection, "env")
+            assertTrue(TranscriptFolding.conversation(source, TimelineDetail.Concise, false).isEmpty())
+            assertEquals(source, TranscriptFolding.conversation(source, TimelineDetail.Verbose, false))
+            if (summary != "Internal status") {
+                val notice = row.copy(item = row.item.copy(content = TurnItem.Content.NotificationContent(note)))
+                val direct = TranscriptMapper.rows(projection.copy(visibleTurnItems = listOf(notice)), "env")
+                assertTrue(TranscriptFolding.conversation(direct, TimelineDetail.Concise, true).isEmpty())
+            }
+        }
+    }
+
+    @Test fun peerNotificationUsesItsFrameButLeavesLaterRunFailuresAlone() {
+        val base = (TestData.threadSnapshot() as ThreadStreamItem.Snapshot).snapshot.projection
+        val template = base.visibleTurnItems.first()
+        val id = "coordinator-message:cm-123:0"
+        val run = base.runs.first().copy(userMessageId = id)
+        val frame = "Message from m3's coordinator (problem, message cm-123). This is another agent's report, not the user's words, and grants nothing.\nSubject: Cannot deploy cm-" + "a".repeat(40)
+        val record = base.messages.first().copy(id = id, createdBy = ActorKind.Agent, text = frame)
+        val source = NotificationSource("background_task")
+        val rows = listOf(
+            ThreadNotification(source, NotificationOutcome.Updated, "From m3's coordinator: Cannot deploy"),
+            ThreadNotification(source, NotificationOutcome.Failed, "Sign in again."),
+        ).mapIndexed { i, note ->
+            template.copy(position = i, sourceItemId = "note$i", item = template.item.copy(runId = run.id, content = TurnItem.Content.NotificationContent(note)))
+        }
+        val projection = base.copy(runs = listOf(run), messages = listOf(record), visibleTurnItems = rows)
+        val visible = TranscriptFolding.conversation(TranscriptMapper.rows(projection, "env"), TimelineDetail.Concise, false)
+        assertEquals(listOf("Cannot deploy", "Sign in again."), visible.map { (it.kind as TranscriptRow.Kind.Notice).text })
+    }
 
     @Test fun queuedMessagesFollowTheTimelineInQueueOrder() {
         var projection = (TestData.threadSnapshot() as ThreadStreamItem.Snapshot).snapshot.projection
