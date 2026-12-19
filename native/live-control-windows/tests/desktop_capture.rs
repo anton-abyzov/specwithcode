@@ -458,25 +458,29 @@ fn the_mask_blacks_out_protected_windows_and_keeps_the_rest() {
     drop((a, p));
 }
 
-/// Moves `window` between two places until `stop`, every 8 ms.
-fn shuttle(window: isize, a: Rect, b: Rect, stop: Arc<AtomicBool>) -> std::thread::JoinHandle<()> {
+/// Sweeps `window` back and forth along a 600 px track in 12 px steps, one every 8 ms, until
+/// `stop`, so no place repeats within any 100 ms span.
+fn sweep(window: isize, start: Rect, stop: Arc<AtomicBool>) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
-        let mut flip = false;
+        let (mut step, mut dir) = (0i32, 1i32);
         while !stop.load(Ordering::SeqCst) {
-            let r = if flip { a } else { b };
-            flip = !flip;
+            let x = start.left + step * 12;
             // SAFETY: a window this test owns.
             let _ = unsafe {
                 SetWindowPos(
                     HWND(window as *mut _),
                     Some(HWND_TOPMOST),
-                    r.left,
-                    r.top,
-                    r.width(),
-                    r.height(),
+                    x,
+                    start.top,
+                    start.width(),
+                    start.height(),
                     SWP_NOACTIVATE,
                 )
             };
+            step += dir;
+            if step == 50 || step == 0 {
+                dir = -dir;
+            }
             std::thread::sleep(Duration::from_millis(8));
         }
     })
@@ -495,28 +499,38 @@ fn a_moving_protected_window_never_leaks_into_a_frame() {
     desktop();
     let display = primary();
     let b = display.bounds;
-    let here = Rect::new(b.left + 100, b.top + 300, 140, 100);
-    let there = Rect::new(b.left + 500, b.top + 360, 140, 100);
+    let here = Rect::new(b.left + 40, b.top + 300, 140, 100);
     let p = Scratch::new(here, RED);
-
-    // Control: with no mask the moving window shows, so a leak would be seen.
     let stop = Arc::new(AtomicBool::new(false));
-    let mover = shuttle(p.hwnd, here, there, stop.clone());
+    let mover = sweep(p.hwnd, here, stop.clone());
+    let policy = Policy {
+        windows: vec![p.hwnd],
+        ..Policy::default()
+    };
+
+    // Control: with no mask the moving window shows, so a leak would be seen. A naive mask, the
+    // window's place read once after the copy, shows how often a frame lags its window.
     let mut c = Capturer::new(display.clone(), Policy::default()).expect("start capture");
-    let mut seen = 0;
-    for _ in 0..20 {
+    let (mut seen, mut naive) = (0, 0);
+    for _ in 0..30 {
         let seq = c.seq();
-        if let Ok(f) = c.grab_after(seq, Duration::from_millis(200)) {
+        if let Ok(mut f) = c.grab_after(seq, Duration::from_millis(200)) {
             seen += usize::from(red_pixels(&f) > 0);
+            let now = mask::protected_rects(&policy);
+            mask::apply(
+                &mut f.bgra,
+                f.width,
+                f.height,
+                f.stride,
+                (f.bounds.left, f.bounds.top),
+                &now,
+            );
+            naive += usize::from(red_pixels(&f) > 0);
         }
     }
     assert!(seen > 0, "the control never saw the moving window");
     drop(c);
 
-    let policy = Policy {
-        windows: vec![p.hwnd],
-        ..Policy::default()
-    };
     let mut c = Capturer::new(display, policy).expect("start capture");
     let (mut used, mut dropped) = (0, 0);
     for _ in 0..60 {
@@ -533,7 +547,9 @@ fn a_moving_protected_window_never_leaks_into_a_frame() {
     stop.store(true, Ordering::SeqCst);
     let _ = mover.join();
     println!(
-        "capture: moving window, control saw it in {seen} of 20; masked {used} used, {dropped} dropped, 0 leaked"
+        "capture: window sweeping 12 px every 8 ms: unmasked frames showed it in {seen} of 30, \
+         a naive mask leaked in {naive} of 30; the helper mask used {used}, dropped {dropped}, \
+         leaked 0"
     );
     assert!(used > 0, "every frame was dropped");
     p.move_to(here);

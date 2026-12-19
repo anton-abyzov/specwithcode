@@ -4,7 +4,8 @@
 //! Persi, of a protected app and of the helper itself, by its visible frame plus a margin. It
 //! reads the window list when each frame arrives and before and after each copy, retries while
 //! the list is changing, and masks every place a window held while the frame was composed
-//! ([`covering`]), so a window that moved during the capture cannot leak.
+//! ([`covering`]), so a window that moved during the capture cannot leak. Windows that Windows
+//! itself keeps out of capture (the helper's overlays) need no mask and get none.
 //!
 //! It serves no capability by itself: capture.rs uses it for `observe`.
 
@@ -135,7 +136,8 @@ mod win {
         QueryFullProcessImageNameW,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+        EnumWindows, GetWindowDisplayAffinity, GetWindowRect, GetWindowThreadProcessId, IsIconic,
+        IsWindowVisible, WDA_EXCLUDEFROMCAPTURE,
     };
     use windows::core::{BOOL, PWSTR};
 
@@ -241,11 +243,23 @@ mod win {
             .collect()
     }
 
-    /// The visible frames of every window the policy masks, now.
+    /// True when Windows keeps the window out of every capture (`WDA_EXCLUDEFROMCAPTURE`), as
+    /// it does the helper's own overlays: it never reaches a frame, so it needs no mask.
+    pub fn excluded_from_capture(hwnd: isize) -> bool {
+        let mut affinity = 0u32;
+        // SAFETY: out pointer to a local; a stale handle fails and reads as not excluded.
+        unsafe { GetWindowDisplayAffinity(HWND(hwnd as *mut _), &mut affinity) }.is_ok()
+            && affinity == WDA_EXCLUDEFROMCAPTURE.0
+    }
+
+    /// The visible frames of every window the policy masks, now. A window Windows already
+    /// excludes from capture is left out, so the helper's own overlays never black out what
+    /// they point at.
     pub fn protected_rects(policy: &Policy) -> Vec<Rect> {
         let mut apps: HashMap<u32, Option<String>> = HashMap::new();
         windows()
             .into_iter()
+            .filter(|w| !excluded_from_capture(w.hwnd))
             .filter(|w| {
                 let app = if policy.protected_apps {
                     apps.entry(w.pid).or_insert_with(|| app_id(w.pid)).clone()
