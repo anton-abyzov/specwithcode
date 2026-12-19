@@ -127,6 +127,8 @@ export const ComputerUseAction = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("screenshot"),
     application: Schema.optional(ApplicationName),
+    /** With `application`, captures only a window whose process reports this bundle id. */
+    expectedBundleId: ExpectedBundleId,
     sessionKey: Schema.optional(SessionKey),
   }),
   Schema.Struct({
@@ -216,6 +218,9 @@ export const ComputerUseAction = Schema.Union([
   /**
    * The window an explicit app name would act on, as the input actions choose
    * it, with the bundle id read from that window's process. Changes nothing.
+   * It is the topmost layer-0 window of that name. Display-space actions pick
+   * the window under their point instead, so when two processes share a name
+   * they may refuse on the other one's bundle id (fail-closed).
    */
   Schema.Struct({ kind: Schema.Literal("appWindow"), application: ApplicationName }),
 ]);

@@ -6,6 +6,8 @@ import {
   type ComputerUseMouseButton,
 } from "@specweave-studio/contracts";
 
+import { JXA_SYSTEM_OVERLAY_HELPERS } from "./computerUseJxaScripts.ts";
+
 /**
  * Turns computer-use actions into low-level macOS input steps. Pure, so the
  * coordinate scaling and key mapping are tested without posting events; the
@@ -158,6 +160,12 @@ export interface ReplayOptions {
   };
   /** Abort before posting any HID event if this PID (e.g. Persi) is frontmost or owns the target point. */
   readonly forbidPid?: number;
+  /**
+   * The real WindowServer's pid. Only its "Window Server" windows count as the
+   * menu bar or are passed over; without it, none are. The Dock and
+   * MenuBarAgent are told apart in the script, by each pid's executable path.
+   */
+  readonly windowServerPid?: number;
   /**
    * When set, type this text directly to the verified frontmost PID via public
    * CGEventKeyboardSetUnicodeString + CGEventPostToPid without touching NSPasteboard.
@@ -584,8 +592,17 @@ export interface ScreenWindow {
   readonly pid?: number | undefined;
   /** The bundle id read from the owner's process; null when it has none. */
   readonly bundleId?: string | null | undefined;
+  /**
+   * Set only when the owner's executable path, read from the kernel by pid
+   * (`proc_pidpath`, which `exec -a` cannot change), is the Dock's or
+   * MenuBarAgent's binary on the sealed system volume.
+   */
+  readonly systemOverlay?: SystemOverlay | null | undefined;
   readonly title?: string | undefined;
 }
+
+/** The system processes whose display-wide see-through windows are passed over. */
+export type SystemOverlay = "dock" | "menubaragent";
 
 /** A display as `JXA_WINDOWS_SCRIPT` reports it, in global display points. */
 export interface ScreenArea {
@@ -601,8 +618,18 @@ export interface ScreenDisplay {
   readonly visible: ScreenArea;
 }
 
+/**
+ * The pid of the real WindowServer, read from its system user; undefined when
+ * unknown, and then no "Window Server" window is passed over. The Dock and
+ * MenuBarAgent are pinned per window instead (`ScreenWindow.systemOverlay`).
+ */
+export interface SystemPids {
+  /** The real WindowServer's pid. */
+  readonly windowServerPid?: number | undefined;
+}
+
 /** What `JXA_WINDOWS_SCRIPT` reports: the windows front to back, the displays and the frontmost app. */
-export interface ScreenScene {
+export interface ScreenScene extends SystemPids {
   readonly frontmost?: string | null | undefined;
   /** The frontmost app's bundle id; null when it has none. */
   readonly frontmostBundleId?: string | null | undefined;
@@ -615,9 +642,31 @@ const WINDOW_SERVER = "Window Server";
 /** kCGMainMenuWindowLevel and kCGStatusWindowLevel: the menu bar. */
 const MENU_BAR_LAYERS: ReadonlySet<number> = new Set([24, 25]);
 const DOCK = "Dock";
+const DOCK_BUNDLE_ID = "com.apple.dock";
 /** macOS 27 draws menu bar extras from one see-through window over its whole display. */
 const MENU_BAR_AGENT = "MenuBarAgent";
 const MENU_BAR_AGENT_BUNDLE_ID = "com.apple.menubaragent";
+
+/**
+ * A menu bar point while macOS 27's MenuBarAgent overlay is on any display.
+ * The strip then holds the frontmost app's menus, other apps' status items and
+ * Persi's own tray icon, none of them windows of their own, so the window list
+ * cannot tell whose item a point is. No grant or name matches it.
+ */
+export const MENU_BAR_STRIP = "menu-bar-strip";
+/** The name a `MENU_BAR_STRIP` point goes by; it is refused by identity, whatever an app is named. */
+export const MENU_BAR_STRIP_NAME = "the menu bar";
+
+/**
+ * A point on a display-wide window above the normal layer that claims to be
+ * the Dock or MenuBarAgent, by name or by bundle id, but whose process is not
+ * running that app's system binary (or whose binary could not be read). It
+ * may be see-through, so a click there could reach any window below it. No
+ * grant or name matches it.
+ */
+export const UNVERIFIED_SYSTEM_OVERLAY = "unverified-system-overlay";
+/** The name an `UNVERIFIED_SYSTEM_OVERLAY` point goes by; it is refused by identity. */
+export const UNVERIFIED_SYSTEM_OVERLAY_NAME = "an unverified system overlay";
 
 const contains = (area: ScreenArea, point: { readonly x: number; readonly y: number }) =>
   point.x >= area.x &&
@@ -625,8 +674,12 @@ const contains = (area: ScreenArea, point: { readonly x: number; readonly y: num
   point.y >= area.y &&
   point.y < area.y + area.height;
 
-const sameArea = (a: ScreenArea, b: ScreenArea) =>
-  a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+/** Whether a window spans a display's frame, within 2 points as the input script reads it. */
+const spansFrame = (frame: ScreenArea, window: ScreenArea) =>
+  Math.abs(frame.x - window.x) <= 2 &&
+  Math.abs(frame.y - window.y) <= 2 &&
+  Math.abs(frame.width - window.width) <= 2 &&
+  Math.abs(frame.height - window.height) <= 2;
 
 const named = (name: string | null | undefined) => {
   const trimmed = name?.trim();
@@ -636,58 +689,109 @@ const named = (name: string | null | undefined) => {
 /**
  * The app a click at a display point reaches: the owner of the topmost visible
  * window there, at any layer, so the Dock, Notification Center and banners
- * count as themselves. Two system cases are read differently:
+ * count as themselves. Three system cases are read differently:
  * - the menu bar belongs to Window Server and shows the frontmost app's menus,
  *   so it counts as the frontmost app; other Window Server windows (the
- *   cursor, screen shields) take no clicks and are passed over;
+ *   cursor, screen shields) take no clicks and are passed over; only windows
+ *   of the real WindowServer process (`scene.windowServerPid`) count so;
  * - the Dock spans its whole display in one see-through window, so it counts
- *   only outside that display's visible frame, where the Dock is drawn;
- * - MenuBarAgent's display-wide see-through window is passed over, so the menu
- *   bar and the windows below it count; only one whose process reports
- *   MenuBarAgent's bundle id, so an app that takes the name counts as itself.
+ *   only outside that display's visible frame, where the Dock is drawn; only
+ *   a window named Dock whose process runs the Dock's system binary counts so;
+ * - MenuBarAgent's display-wide see-through window is passed over, so the
+ *   windows below it count; only one named MenuBarAgent whose process runs
+ *   MenuBarAgent's system binary. While that overlay is on any display, a menu
+ *   bar point on every display gives `MENU_BAR_STRIP_NAME`, which no grant matches;
+ * - a display-wide window above the normal layer that claims the Dock or
+ *   MenuBarAgent by name or bundle id but does not run that binary gives
+ *   `UNVERIFIED_SYSTEM_OVERLAY_NAME` at every point it covers.
  * Undefined when it cannot tell.
  */
 export function applicationAtPoint(
   scene: ScreenScene,
   point: { readonly x: number; readonly y: number },
 ): string | undefined {
-  const hit = windowAtPoint(scene.windows, scene.screens, point);
+  const hit = windowAtPoint(scene.windows, scene.screens, point, scene);
   if (hit === "menu-bar") return named(scene.frontmost);
+  if (hit === MENU_BAR_STRIP) return MENU_BAR_STRIP_NAME;
+  if (hit === UNVERIFIED_SYSTEM_OVERLAY) return UNVERIFIED_SYSTEM_OVERLAY_NAME;
   if (hit === undefined) return undefined;
   return hit.owner === DOCK && hit.layer !== 0 ? DOCK : named(hit.owner);
+}
+
+/** Whether a window belongs to the system process whose pid is `pid`. */
+const ofPid = (window: ScreenWindow, pid: number | undefined) =>
+  pid !== undefined && pid > 0 && window.pid === pid;
+
+/** What a window claims to be, at any layer, by its name or its process's bundle id. */
+function overlayClaim(window: ScreenWindow): SystemOverlay | "both" | undefined {
+  const owner = named(window.owner);
+  const id = window.bundleId?.toLowerCase();
+  const dock = owner === DOCK || id === DOCK_BUNDLE_ID;
+  const agent = owner === MENU_BAR_AGENT || id === MENU_BAR_AGENT_BUNDLE_ID;
+  return dock && agent ? "both" : dock ? "dock" : agent ? "menubaragent" : undefined;
+}
+
+/**
+ * How a window reads: "dock" for the real Dock's, "menubaragent" for the real
+ * MenuBarAgent's display-wide overlay, "unverified" for any window, at any
+ * layer or size, that claims either but does not run its system binary, else
+ * undefined.
+ */
+function overlayKind(
+  window: ScreenWindow,
+  screens: ReadonlyArray<ScreenDisplay> | undefined,
+): SystemOverlay | "unverified" | undefined {
+  const claim = overlayClaim(window);
+  if (claim === undefined) return undefined;
+  const spans = screens?.some((screen) => spansFrame(screen.frame, window)) === true;
+  const pinned =
+    claim !== "both" &&
+    window.systemOverlay === claim &&
+    named(window.owner) === (claim === "dock" ? DOCK : MENU_BAR_AGENT);
+  if (pinned) return claim === "dock" || spans ? claim : undefined;
+  return "unverified";
 }
 
 /**
  * The topmost window a click at a display point reaches, as `applicationAtPoint`
  * reads it: "menu-bar" for the menu bar, other Window Server windows and the
- * see-through part of the Dock's display-wide window passed over.
+ * see-through part of the Dock's display-wide window passed over. Each skip
+ * is by identity: a window of the real WindowServer's pid (`pids`, read from
+ * its system user), or of a process running the Dock's or MenuBarAgent's
+ * system binary (`ScreenWindow.systemOverlay`). A display-wide window that
+ * claims the Dock or MenuBarAgent without running its binary gives
+ * `UNVERIFIED_SYSTEM_OVERLAY`. While MenuBarAgent's overlay, real or not, is
+ * on any display (macOS 27), a menu bar point on any display gives
+ * `MENU_BAR_STRIP`; without it (before macOS 27) it gives "menu-bar".
  */
 export function windowAtPoint<W extends ScreenWindow>(
   windows: ReadonlyArray<W>,
   screens: ReadonlyArray<ScreenDisplay> | undefined,
   point: { readonly x: number; readonly y: number },
-): W | "menu-bar" | undefined {
+  pids: SystemPids,
+): W | "menu-bar" | typeof MENU_BAR_STRIP | typeof UNVERIFIED_SYSTEM_OVERLAY | undefined {
+  const stripRefused = windows.some((window) => {
+    const kind = overlayKind(window, screens);
+    return kind === "menubaragent" || (kind === "unverified" && overlayClaim(window) !== "dock");
+  });
   for (const window of windows) {
     if (!(window.alpha > 0) || !contains(window, point)) continue;
     const owner = named(window.owner);
-    if (owner === WINDOW_SERVER) {
-      if (MENU_BAR_LAYERS.has(window.layer)) return "menu-bar";
+    if (owner === WINDOW_SERVER && ofPid(window, pids.windowServerPid)) {
+      if (MENU_BAR_LAYERS.has(window.layer)) return stripRefused ? MENU_BAR_STRIP : "menu-bar";
       continue;
     }
-    if (
-      owner === MENU_BAR_AGENT &&
-      window.layer !== 0 &&
-      window.bundleId?.toLowerCase() === MENU_BAR_AGENT_BUNDLE_ID &&
-      screens?.some((screen) => sameArea(screen.frame, window))
-    ) {
-      continue;
-    }
-    if (owner === DOCK && window.layer !== 0) {
-      const display = screens?.find((screen) => sameArea(screen.frame, window));
-      if (display !== undefined) {
-        // Above the visible frame is the menu bar's strip; inside it, the windows below.
-        if (contains(display.visible, point) || point.y < display.visible.y) continue;
-        return window;
+    const kind = overlayKind(window, screens);
+    if (kind === "unverified") return UNVERIFIED_SYSTEM_OVERLAY;
+    if (kind === "menubaragent") continue;
+    if (kind === "dock") {
+      const display = screens?.find((screen) => spansFrame(screen.frame, window));
+      // Above the visible frame is the menu bar's strip; inside it, the windows below.
+      if (
+        display !== undefined &&
+        (contains(display.visible, point) || point.y < display.visible.y)
+      ) {
+        continue;
       }
     }
     return window;
@@ -773,8 +877,21 @@ export function canSafelyFallbackHidClick(
   expectedApplication: string,
   ownPid: number,
   expectedWindowId?: number,
-): { readonly ok: true } | { readonly ok: false; readonly actualOwner: string } {
-  const hit = windowAtPoint(scene.windows, scene.screens, point);
+):
+  | { readonly ok: true }
+  | {
+      readonly ok: false;
+      readonly actualOwner: string;
+      readonly menuBarStrip?: true;
+      readonly unverifiedOverlay?: true;
+    } {
+  const hit = windowAtPoint(scene.windows, scene.screens, point, scene);
+  if (hit === MENU_BAR_STRIP) {
+    return { ok: false, actualOwner: MENU_BAR_STRIP_NAME, menuBarStrip: true };
+  }
+  if (hit === UNVERIFIED_SYSTEM_OVERLAY) {
+    return { ok: false, actualOwner: UNVERIFIED_SYSTEM_OVERLAY_NAME, unverifiedOverlay: true };
+  }
   if (hit === "menu-bar") {
     if (expectedWindowId !== undefined) {
       return { ok: false, actualOwner: "the menu bar" };
@@ -917,8 +1034,8 @@ export interface MirroringSceneWindow extends ScreenWindow {
   readonly mirroring: boolean;
 }
 
-/** What `JXA_MIRRORING_SCRIPT` reports. */
-export interface MirroringScene {
+/** What `JXA_MIRRORING_SCRIPT` reports, with the WindowServer pid as `ScreenScene` carries it. */
+export interface MirroringScene extends SystemPids {
   readonly frontmostBundleId: string | null;
   /** Empty when iPhone Mirroring is not running. */
   readonly windows: ReadonlyArray<MirroringSceneWindow>;
@@ -934,11 +1051,14 @@ export interface DisplayPoint {
 /**
  * Reports the frontmost app's bundle id and, while iPhone Mirroring runs, the
  * on-screen windows front to back with the ones it owns marked (by process
- * id). Reads only; owner names and bounds need no Screen Recording permission.
+ * id), each with its pid and its process's bundle id. Reads only; owner names
+ * and bounds need no Screen Recording permission.
  */
 export const JXA_MIRRORING_SCRIPT = `
+ObjC.import("Foundation");
 ObjC.import("CoreGraphics");
 ObjC.import("AppKit");
+${JXA_SYSTEM_OVERLAY_HELPERS}
 function area(rect, primaryHeight) {
   return {
     x: Number(rect.origin.x),
@@ -946,6 +1066,20 @@ function area(rect, primaryHeight) {
     width: Number(rect.size.width),
     height: Number(rect.size.height)
   };
+}
+var bundleIds = {};
+// The bundle id a window owner's process reports, read once per pid; null when it has none.
+function pidBundleId(pid) {
+  if (!(pid > 0)) return null;
+  if (bundleIds[pid] === undefined) {
+    bundleIds[pid] = null;
+    try {
+      var app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(pid);
+      var id = app && !app.isNil() ? app.bundleIdentifier : null;
+      if (id && typeof id.isNil === "function" && !id.isNil()) bundleIds[pid] = String(id.js);
+    } catch (e) {}
+  }
+  return bundleIds[pid];
 }
 function run(argv) {
   var bundleId = argv[0];
@@ -964,11 +1098,15 @@ function run(argv) {
   for (var i = 0; i < list.length; i++) {
     var w = list[i];
     var b = w.kCGWindowBounds || {};
+    var ownerPid = w.kCGWindowOwnerPID === undefined ? undefined : Number(w.kCGWindowOwnerPID);
     windows.push({
       owner: w.kCGWindowOwnerName || null,
       layer: Number(w.kCGWindowLayer),
       alpha: w.kCGWindowAlpha === undefined ? 1 : Number(w.kCGWindowAlpha),
       x: Number(b.X), y: Number(b.Y), width: Number(b.Width), height: Number(b.Height),
+      pid: ownerPid,
+      bundleId: ownerPid === undefined ? null : pidBundleId(ownerPid),
+      systemOverlay: ownerPid === undefined ? undefined : systemOverlayOf(ownerPid) || undefined,
       mirroring: pids[String(w.kCGWindowOwnerPID)] === true
     });
   }
@@ -1003,10 +1141,8 @@ export function mirroringWindowAt(
   scene: MirroringScene,
   point: DisplayPoint,
 ): ScreenArea | undefined {
-  const hit = windowAtPoint(scene.windows, scene.screens, point);
-  return hit !== undefined && hit !== "menu-bar" && isMirroringWindow(hit)
-    ? boundsOf(hit)
-    : undefined;
+  const hit = windowAtPoint(scene.windows, scene.screens, point, scene);
+  return typeof hit === "object" && isMirroringWindow(hit) ? boundsOf(hit) : undefined;
 }
 
 /** iPhone Mirroring's front window, when the app is frontmost. */
@@ -1146,6 +1282,8 @@ export interface MirroringPlan {
   readonly steps: Array<InputStep>;
   /** The display point the action used inside the window, to remember for the next keys. */
   readonly point?: DisplayPoint;
+  /** A drag's drop point inside the window. */
+  readonly dropPoint?: DisplayPoint;
   /** Whether iPhone Mirroring has to be brought forward before the steps run. */
   readonly activate: boolean;
 }
@@ -1211,7 +1349,8 @@ export function mirroringActionSteps(
       const to = context.displayToPoint ?? toDisplayPoint(display, action.toX, action.toY);
       if (mirroringWindowAt(context.scene, from) === undefined) return undefined;
       if (mirroringWindowAt(context.scene, to) === undefined) return undefined;
-      return { steps: [awaitMirroring(), ...dragStepsAtPoints(from, to)], point: from, activate };
+      const steps = [awaitMirroring(), ...dragStepsAtPoints(from, to)];
+      return { steps, point: from, dropPoint: to, activate };
     }
     case "key": {
       const window = frontMirroringWindow(context.scene);

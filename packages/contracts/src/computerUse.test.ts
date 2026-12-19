@@ -44,7 +44,7 @@ describe("computer-use bundle ids", () => {
     });
   });
 
-  it("decodes the expected bundle id on every input action and toBundleId on drag", () => {
+  it("decodes the expected bundle id on every input action, screenshot, and toBundleId on drag", () => {
     const expected = { expectedBundleId: "com.apple.Notes" };
     for (const action of [
       { kind: "click", x: 1, y: 2 },
@@ -52,6 +52,7 @@ describe("computer-use bundle ids", () => {
       { kind: "scroll", x: 1, y: 2, direction: "down" },
       { kind: "type", text: "hi" },
       { kind: "key", keys: "return" },
+      { kind: "screenshot", application: "Notes" },
       { kind: "drag", fromX: 1, fromY: 2, toX: 3, toY: 4, toBundleId: "com.apple.finder" },
     ]) {
       expect(decodeAction({ ...action, ...expected })).toEqual({ ...action, ...expected });

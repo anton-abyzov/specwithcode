@@ -1,5 +1,6 @@
 import * as NodeVM from "node:vm";
 
+import type { ComputerUseAction } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -12,6 +13,7 @@ import {
   dropGuard,
   frontGuard,
   mirroringAllowed,
+  mirroringReplayOptions,
   openArguments,
   ownerGuard,
   parseFrontmost,
@@ -20,39 +22,44 @@ import {
   rethrowBundleIdRefusal,
   sceneBundleIdForPid,
   throwIfBundleIdRefusal,
+  throwIfPointerRefusal,
+  windowForCapture,
 } from "./computerUseBundleIds.ts";
-import { JXA_INPUT_SCRIPT, JXA_WINDOWS_SCRIPT } from "./computerUseJxaScripts.ts";
 import {
+  bridge,
+  cgWindow,
+  fullDisplay,
+  laptopScreens,
+  nsLaptop,
+  replay,
+  sceneWindow as window,
+  WINDOW_SERVER_PID,
+} from "./computerUseJxaBridge.testing.ts";
+import { JXA_WINDOWS_SCRIPT } from "./computerUseJxaScripts.ts";
+import {
+  applicationAtPoint,
+  canSafelyFallbackHidClick,
   clickStepsAtPoint,
   ComputerUseInputError,
   findWindowForApplication,
   type InputStep,
+  IPHONE_MIRRORING_BUNDLE_ID,
+  JXA_MIRRORING_SCRIPT,
+  type MirroringScene,
+  mirroringActionSteps,
+  mirroringWindowAt,
   type ReplayOptions,
   type ScreenScene,
+  type SystemOverlay,
 } from "./computerUseSteps.ts";
-
-const window = (
-  owner: string,
-  pid: number,
-  bundleId: string | null,
-  bounds: { x: number; y: number; width: number; height: number },
-  extra: { layer?: number; windowId?: number } = {},
-) => ({
-  owner,
-  pid,
-  bundleId,
-  layer: extra.layer ?? 0,
-  alpha: 1,
-  windowId: extra.windowId ?? pid * 10,
-  ...bounds,
-});
 
 // A renamed app: its windows say "Notes", its process is another bundle.
 const renamedNotesScene: ScreenScene = {
   frontmost: "Finder",
   frontmostBundleId: "com.apple.finder",
+  windowServerPid: 412,
   windows: [
-    window("Window Server", 0, null, { x: 0, y: 0, width: 1000, height: 24 }, { layer: 24 }),
+    window("Window Server", 412, null, { x: 0, y: 0, width: 1000, height: 24 }, { layer: 24 }),
     window("Notes", 200, "com.example.fake", { x: 0, y: 30, width: 400, height: 400 }),
     window("Notes", 100, "com.apple.Notes", { x: 500, y: 30, width: 400, height: 400 }),
   ],
@@ -90,28 +97,29 @@ describe("bundle ids the host reports", () => {
       frontmost: "Finder",
       frontmostBundleId: "com.apple.finder",
       screens: [{ frame: display, visible: { x: 0, y: 45, width: 1512, height: 889 } }],
+      windowServerPid: 412,
       windows: [
         overlay,
-        window("Window Server", 0, null, { x: 0, y: 0, width: 1512, height: 45 }, { layer: 24 }),
-        window("Dock", 666, "com.apple.dock", display, { layer: 20 }),
+        window("Window Server", 412, null, { x: 0, y: 0, width: 1512, height: 45 }, { layer: 24 }),
+        window("Dock", 666, "com.apple.dock", display, { layer: 20, systemOverlay: "dock" }),
         notes,
       ],
     });
-    const agent = window("MenuBarAgent", 675, "com.apple.MenuBarAgent", display, { layer: 26 });
+    const agent = window("MenuBarAgent", 675, "com.apple.MenuBarAgent", display, {
+      layer: 26,
+      systemOverlay: "menubaragent",
+    });
     const scene = menuBarScene(agent);
     expect(applicationIdentityAtPoint(scene, { x: 700, y: 400 })).toEqual({
       name: "Notes",
       bundleId: "com.apple.Notes",
     });
-    expect(applicationIdentityAtPoint(scene, { x: 5, y: 5 })).toEqual({
-      name: "Finder",
-      bundleId: "com.apple.finder",
-    });
-    // An app that only takes the name, or a MenuBarAgent window smaller than the display, counts as itself.
+    // The menu bar strip under the overlay matches no grant: no bundle id, not the frontmost app.
+    expect(applicationIdentityAtPoint(scene, { x: 5, y: 5 })).toEqual({ name: "the menu bar" });
+    // A display-wide window that only takes the name matches no grant; a smaller MenuBarAgent window counts as itself.
     const impostor = window("MenuBarAgent", 7, "com.example.fake", display, { layer: 26 });
     expect(applicationIdentityAtPoint(menuBarScene(impostor), { x: 700, y: 400 })).toEqual({
-      name: "MenuBarAgent",
-      bundleId: "com.example.fake",
+      name: "an unverified system overlay",
     });
     const popover = window(
       "MenuBarAgent",
@@ -123,7 +131,7 @@ describe("bundle ids the host reports", () => {
         width: 300,
         height: 400,
       },
-      { layer: 26 },
+      { layer: 26, systemOverlay: "menubaragent" },
     );
     expect(applicationIdentityAtPoint(menuBarScene(popover), { x: 700, y: 400 })?.name).toBe(
       "MenuBarAgent",
@@ -332,102 +340,6 @@ describe("the expected bundle id at the moment of input", () => {
   });
 });
 
-// A JXA bridge for the input and windows scripts: windows, the frontmost app
-// and each process's bundle id, with every posted event recorded.
-function bridge(options: {
-  readonly windows: ReadonlyArray<Record<string, unknown>>;
-  readonly front: { name: string; pid: number };
-  readonly bundles: Record<number, string | null>;
-  readonly screens?: ReadonlyArray<{
-    frame: { origin: { x: number; y: number }; size: { width: number; height: number } };
-    visibleFrame: { origin: { x: number; y: number }; size: { width: number; height: number } };
-  }>;
-}) {
-  const posted: Array<Record<string, unknown>> = [];
-  const bundleOf = (pid: number) => {
-    const id = options.bundles[pid];
-    if (id === undefined) return { isNil: () => true };
-    return {
-      isNil: () => false,
-      bundleIdentifier: id === null ? { isNil: () => true } : { isNil: () => false, js: id },
-    };
-  };
-  const ctx = NodeVM.createContext({
-    ObjC: {
-      import: () => undefined,
-      bindFunction: () => undefined,
-      deepUnwrap: (v: unknown) => v,
-      castRefToObject: (v: unknown) => v,
-    },
-    $: {
-      NSScreen: {
-        screens: {
-          isNil: () => false,
-          count: options.screens?.length ?? 0,
-          objectAtIndex: (i: number) => options.screens?.[i],
-        },
-      },
-      NSRunningApplication: {
-        runningApplicationWithProcessIdentifier: (pid: number) => bundleOf(pid),
-      },
-      NSWorkspace: {
-        sharedWorkspace: {
-          get frontmostApplication() {
-            return {
-              isNil: () => false,
-              localizedName: { js: options.front.name },
-              processIdentifier: options.front.pid,
-              bundleIdentifier: bundleOf(options.front.pid).bundleIdentifier ?? {
-                isNil: () => true,
-              },
-            };
-          },
-        },
-      },
-      CGWindowListCopyWindowInfo: () => options.windows,
-      CGEventSourceSecondsSinceLastEventType: () => 1,
-      CGEventCreate: () => null,
-      CGEventCreateKeyboardEvent: (_: unknown, keyCode: number, down: boolean) => ({
-        keyCode,
-        down,
-      }),
-      CGEventCreateMouseEvent: (_: unknown, type: number, point: { x: number; y: number }) => ({
-        type,
-        x: point.x,
-        y: point.y,
-      }),
-      CGEventSetIntegerValueField: () => undefined,
-      CGEventSetFlags: () => undefined,
-      CGEventPost: (_: number, event: Record<string, unknown>) => posted.push({ ...event }),
-      CGEventPostToPid: (pid: number, event: Record<string, unknown>) =>
-        posted.push({ pid, ...event }),
-    },
-    delay: () => undefined,
-  });
-  return { ctx, posted };
-}
-
-const cgWindow = (owner: string, pid: number, layer = 0) => ({
-  kCGWindowOwnerName: owner,
-  kCGWindowOwnerPID: pid,
-  kCGWindowNumber: pid * 10,
-  kCGWindowLayer: layer,
-  kCGWindowAlpha: 1,
-  kCGWindowBounds: { X: 0, Y: 0, Width: 500, Height: 500 },
-});
-
-function replay(
-  b: ReturnType<typeof bridge>,
-  steps: ReadonlyArray<InputStep>,
-  options: ReplayOptions,
-) {
-  NodeVM.runInContext(JXA_INPUT_SCRIPT, b.ctx);
-  return (b.ctx.run as (argv: Array<string>) => string)([
-    JSON.stringify(steps),
-    JSON.stringify(options),
-  ]);
-}
-
 describe("JXA_INPUT_SCRIPT bundle id guards", () => {
   const click = clickStepsAtPoint({ x: 100, y: 100 });
   const renamed = () =>
@@ -488,12 +400,15 @@ describe("JXA_INPUT_SCRIPT bundle id guards", () => {
 
   it("checks a menu-bar hit against the frontmost app's bundle id", () => {
     const b = bridge({
-      windows: [cgWindow("Window Server", 0, 24)],
+      windows: [cgWindow("Window Server", 412, 24)],
       front: { name: "Notes", pid: 200 },
       bundles: { 200: "com.example.fake" },
     });
     expect(() =>
-      replay(b, click, { expectedPointOwner: { x: 10, y: 5, bundleId: "com.apple.Notes" } }),
+      replay(b, click, {
+        windowServerPid: 412,
+        expectedPointOwner: { x: 10, y: 5, bundleId: "com.apple.Notes" },
+      }),
     ).toThrow(/bundle-mismatch:com\.example\.fake/);
     expect(b.posted).toEqual([]);
   });
@@ -507,7 +422,7 @@ describe("JXA_INPUT_SCRIPT bundle id guards", () => {
     const b = bridge({
       windows: [
         cg("MenuBarAgent", 675, 26, display),
-        cg("Window Server", 0, 24, { X: 0, Y: 0, Width: 1512, Height: 45 }),
+        cg("Window Server", 412, 24, { X: 0, Y: 0, Width: 1512, Height: 45 }),
         cg("Dock", 666, 20, display),
         cg("Notes", 100, 0, { X: 100, Y: 100, Width: 800, Height: 600 }),
       ],
@@ -531,11 +446,15 @@ describe("JXA_INPUT_SCRIPT bundle id guards", () => {
     });
     expect(b.posted.length).toBeGreaterThan(0);
     b.posted.length = 0;
-    replay(b, clickStepsAtPoint({ x: 5, y: 5 }), {
-      forbidPid: 999,
-      expectedPointOwner: { x: 5, y: 5, bundleId: "com.apple.finder" },
-    });
-    expect(b.posted.length).toBeGreaterThan(0);
+    // The menu bar strip under the overlay matches no grant, the frontmost app's included.
+    expect(() =>
+      replay(b, clickStepsAtPoint({ x: 5, y: 5 }), {
+        forbidPid: 999,
+        windowServerPid: 412,
+        expectedPointOwner: { x: 5, y: 5, bundleId: "com.apple.finder" },
+      }),
+    ).toThrow(/point-owner-changed: bundle-missing:strip-refused/);
+    expect(b.posted).toEqual([]);
   });
 
   it("does not pass over a display-wide window that only takes the MenuBarAgent name", () => {
@@ -559,7 +478,7 @@ describe("JXA_INPUT_SCRIPT bundle id guards", () => {
         forbidPid: 999,
         expectedPointOwner: { x: 700, y: 400, application: "Notes", bundleId: "com.apple.Notes" },
       }),
-    ).toThrow(/point-owner-changed/);
+    ).toThrow(/point-owner-changed: bundle-missing:overlay-refused/);
     expect(b.posted).toEqual([]);
   });
 
@@ -617,3 +536,300 @@ describe("JXA_WINDOWS_SCRIPT bundle ids", () => {
     expect(scene.frontmostBundleId).toBe("com.apple.Notes");
   });
 });
+
+// Moved from computerUseSteps.test.ts (file size): system windows are now read by identity.
+describe("applicationAtPoint", () => {
+  const window = (
+    owner: string | null,
+    x: number,
+    y: number,
+    layer = 0,
+    alpha = 1,
+    width = 400,
+    height = 300,
+  ) => ({ owner, layer, alpha, x, y, width, height });
+  const at = (windows: ReadonlyArray<ReturnType<typeof window>>, x: number, y: number) =>
+    applicationAtPoint({ frontmost: "Notes", windows, screens, windowServerPid: 88 }, { x, y });
+  // A 1512x982 display: menu bar 0..33, Dock drawn below 930.
+  const laptopScreen = {
+    frame: { x: 0, y: 0, width: 1512, height: 982 },
+    visible: { x: 0, y: 34, width: 1512, height: 896 },
+  };
+  const screens = [laptopScreen];
+  const menuBar = { ...window("Window Server", 0, 0, 24, 1, 1512, 33), pid: 88 };
+  const dock = {
+    ...window("Dock", 0, 0, 20, 1, 1512, 982),
+    bundleId: "com.apple.dock",
+    pid: 66,
+    systemOverlay: "dock" as const,
+  };
+
+  it("picks the topmost visible window that contains the point", () => {
+    const windows = [
+      window("Invisible", 0, 0, 0, 0),
+      window("Notes", 500, 500),
+      window("Terminal", 0, 40),
+      window("Finder", 0, 40),
+    ];
+    expect(at(windows, 10, 50)).toBe("Terminal");
+    expect(at(windows, 600, 600)).toBe("Notes");
+    expect(at(windows, 450, 450)).toBeUndefined();
+  });
+
+  it("counts windows above the normal layer as their own app", () => {
+    const banner = window("Notification Center", 1100, 40, 23, 1, 360, 80);
+    const overlay = window("Persi", 0, 40, 1000, 1, 200, 200);
+    const windows = [overlay, banner, window("Terminal", 0, 0, 0, 1, 1512, 982)];
+    expect(at(windows, 1200, 60)).toBe("Notification Center");
+    expect(at(windows, 50, 60)).toBe("Persi");
+    expect(at(windows, 600, 600)).toBe("Terminal");
+  });
+
+  it("reads the menu bar as the frontmost app's menus", () => {
+    const windows = [menuBar, dock, window("Terminal", 0, 0, 0, 1, 1512, 982)];
+    expect(at(windows, 100, 10)).toBe("Notes");
+    expect(
+      applicationAtPoint({ windows, screens, windowServerPid: 88 }, { x: 100, y: 10 }),
+    ).toBeUndefined();
+  });
+
+  it("passes over other Window Server windows such as the cursor", () => {
+    const cursor = { ...window("Window Server", 90, 90, 2147483630, 1, 32, 32), pid: 88 };
+    expect(at([cursor, window("Terminal", 0, 40)], 100, 100)).toBe("Terminal");
+  });
+
+  it("counts the Dock only where it is drawn", () => {
+    const windows = [menuBar, dock, window("Terminal", 0, 0, 0, 1, 1512, 982)];
+    expect(at(windows, 700, 950)).toBe("Dock");
+    expect(at(windows, 700, 500)).toBe("Terminal");
+    // The row between the menu bar and the visible frame is not the Dock.
+    expect(at(windows, 700, 33)).toBe("Terminal");
+  });
+
+  it("treats the far edges as outside the window", () => {
+    expect(at([window("Notes", 0, 40)], 400, 50)).toBeUndefined();
+    expect(at([window("Notes", 0, 40)], 399, 339)).toBe("Notes");
+  });
+
+  it("does not report a window without an owner name", () => {
+    expect(at([window(null, 0, 40)], 1, 41)).toBeUndefined();
+  });
+});
+
+describe("iPhone Mirroring at the moment of input", () => {
+  const MIRRORING_PID = 300;
+  const mirroringArea = { x: 600, y: 100, width: 360, height: 760 };
+  const sceneWindow = (
+    owner: string,
+    pid: number,
+    bundleId: string | undefined,
+    area: { x: number; y: number; width: number; height: number },
+    layer = 0,
+  ) => ({ owner, pid, bundleId, layer, alpha: 1, mirroring: pid === MIRRORING_PID, ...area });
+  const mirroringScene = (overlay: SystemOverlay | undefined): MirroringScene => ({
+    frontmostBundleId: IPHONE_MIRRORING_BUNDLE_ID,
+    windowServerPid: WINDOW_SERVER_PID,
+    screens: laptopScreens,
+    windows: [
+      {
+        ...sceneWindow("MenuBarAgent", 675, "com.apple.MenuBarAgent", fullDisplay, 26),
+        systemOverlay: overlay,
+      },
+      sceneWindow(
+        "Window Server",
+        WINDOW_SERVER_PID,
+        undefined,
+        { ...fullDisplay, height: 45 },
+        24,
+      ),
+      { ...sceneWindow("Dock", 666, "com.apple.dock", fullDisplay, 20), systemOverlay: "dock" },
+      sceneWindow("iPhone Mirroring", MIRRORING_PID, IPHONE_MIRRORING_BUNDLE_ID, mirroringArea),
+    ],
+  });
+
+  it("finds the Mirroring window under macOS 27's MenuBarAgent overlay only when it runs the system binary", () => {
+    expect(mirroringWindowAt(mirroringScene("menubaragent"), { x: 700, y: 400 })).toEqual(
+      mirroringArea,
+    );
+    expect(mirroringWindowAt(mirroringScene(undefined), { x: 700, y: 400 })).toBeUndefined();
+  });
+
+  it("reports each window's pid and bundle id from JXA_MIRRORING_SCRIPT", () => {
+    const b = bridge({
+      windows: [cgWindow("MenuBarAgent", 675, 26), cgWindow("iPhone Mirroring", MIRRORING_PID)],
+      front: { name: "iPhone Mirroring", pid: MIRRORING_PID },
+      bundles: { 675: "com.apple.MenuBarAgent", [MIRRORING_PID]: IPHONE_MIRRORING_BUNDLE_ID },
+    });
+    NodeVM.runInContext(JXA_MIRRORING_SCRIPT, b.ctx);
+    const scene = JSON.parse(
+      (b.ctx.run as (argv: Array<string>) => string)([IPHONE_MIRRORING_BUNDLE_ID]),
+    ) as MirroringScene;
+    expect(scene.windows.map((w) => [w.pid, w.bundleId, w.mirroring, w.systemOverlay])).toEqual([
+      [675, "com.apple.MenuBarAgent", false, "menubaragent"],
+      [MIRRORING_PID, IPHONE_MIRRORING_BUNDLE_ID, true, undefined],
+    ]);
+  });
+
+  const display = { X: 0, Y: 0, Width: 1512, Height: 993 };
+  const mirroringCg = {
+    ...cgWindow("iPhone Mirroring", MIRRORING_PID),
+    kCGWindowBounds: { X: 600, Y: 100, Width: 360, Height: 760 },
+  };
+  const mirroringBridge = (top: Array<Record<string, unknown>>, frontPid = MIRRORING_PID) =>
+    bridge({
+      windows: [...top, mirroringCg, { ...cgWindow("Finder", 50), kCGWindowBounds: display }],
+      front: { name: frontPid === 999 ? "Persi" : "iPhone Mirroring", pid: frontPid },
+      bundles: {
+        [MIRRORING_PID]: IPHONE_MIRRORING_BUNDLE_ID,
+        999: "com.example.persi",
+        100: "com.apple.Notes",
+        50: "com.apple.finder",
+      },
+      screens: nsLaptop,
+    });
+  const tap = { kind: "click" as const, x: 700, y: 400 };
+  const planFor = (action: ComputerUseAction) =>
+    mirroringActionSteps(
+      action,
+      { width: 1512, height: 993 },
+      { scene: mirroringScene("menubaragent") },
+    )!;
+  const cover = (owner: string, pid: number) => ({
+    ...cgWindow(owner, pid),
+    kCGWindowBounds: { X: 650, Y: 350, Width: 100, Height: 100 },
+  });
+
+  it("checks the point and drop as iPhone Mirroring's, by pid, and never Persi", () => {
+    const click = mirroringReplayOptions(planFor(tap), 999);
+    expect(click).toEqual({
+      forbidPid: 999,
+      expectedPointOwner: { x: 700, y: 400, bundleId: IPHONE_MIRRORING_BUNDLE_ID },
+    });
+    const drag = { kind: "drag" as const, fromX: 700, fromY: 400, toX: 700, toY: 700 };
+    expect(mirroringReplayOptions(planFor(drag), 999)).toEqual({
+      forbidPid: 999,
+      expectedPointOwner: { x: 700, y: 400, bundleId: IPHONE_MIRRORING_BUNDLE_ID },
+      expectedDropOwner: { x: 700, y: 700, bundleId: IPHONE_MIRRORING_BUNDLE_ID },
+    });
+    expect(mirroringReplayOptions({}, 999)).toEqual({ forbidPid: 999 });
+  });
+
+  it("refuses a tap that Persi or another app covers at the moment of input", () => {
+    const plan = planFor(tap);
+    const options = { ...mirroringReplayOptions(plan, 999), windowServerPid: WINDOW_SERVER_PID };
+    const overPersi = mirroringBridge([cover("Persi", 999)]);
+    expect(() => replay(overPersi, plan.steps, options)).toThrow(/forbidden-pid:999/);
+    expect(overPersi.posted).toEqual([]);
+    const overNotes = mirroringBridge([cover("Notes", 100)]);
+    expect(() => replay(overNotes, plan.steps, options)).toThrow(
+      /bundle-mismatch:com\.apple\.Notes/,
+    );
+    expect(overNotes.posted).toEqual([]);
+    const clear = mirroringBridge([]);
+    replay(clear, plan.steps, options);
+    expect(clear.posted.some((event) => event.type === 1)).toBe(true);
+  });
+
+  it("refuses a drag whose drop point Persi covers before pressing", () => {
+    const plan = planFor({ kind: "drag", fromX: 700, fromY: 200, toX: 700, toY: 400 });
+    const b = mirroringBridge([cover("Persi", 999)]);
+    expect(() => replay(b, plan.steps, mirroringReplayOptions(plan, 999))).toThrow(
+      /drop-owner-changed/,
+    );
+    expect(b.posted.filter((event) => event.type !== 5)).toEqual([]);
+  });
+
+  it("waits for iPhone Mirroring to come forward before checking Persi in front", () => {
+    let front = 999;
+    const b = bridge({
+      windows: [mirroringCg],
+      front: {
+        get name() {
+          return front === 999 ? "Persi" : "iPhone Mirroring";
+        },
+        get pid() {
+          return front;
+        },
+      },
+      bundles: { [MIRRORING_PID]: IPHONE_MIRRORING_BUNDLE_ID, 999: "com.example.persi" },
+      screens: nsLaptop,
+    });
+    b.ctx.delay = () => {
+      front = MIRRORING_PID;
+    };
+    const plan = planFor(tap);
+    replay(b, plan.steps, mirroringReplayOptions(plan, 999));
+    expect(b.posted.some((event) => event.type === 1)).toBe(true);
+  });
+});
+
+describe("refusals when expectedBundleId comes without an app name", () => {
+  const refusal = (message: string, verb: "click" | "scroll" | "drag" | "move") => {
+    try {
+      throwIfPointerRefusal(new Error(message), verb, undefined);
+      return undefined;
+    } catch (error) {
+      return error;
+    }
+  };
+
+  it("names the cause instead of saying Persi is in front", () => {
+    for (const verb of ["click", "scroll", "drag", "move"] as const) {
+      const unknown = refusal("not-frontmost: point-owner-changed: unknown", verb);
+      expect(unknown).toBeInstanceOf(ComputerUseInputError);
+      expect(String(unknown)).not.toMatch(/Persi is in front/);
+      expect(String(unknown)).toMatch(/computer_screenshot/);
+      expect(String(refusal("point-owner-changed: forbidden-pid:999", verb))).toMatch(
+        /on Persi itself/,
+      );
+      expect(String(refusal("forbidden-frontmost-pid: 999", verb))).toMatch(/Persi is in front/);
+    }
+    expect(String(refusal("left-front: drop-owner-changed:window-moved", "drag"))).toMatch(
+      /may have arrived/,
+    );
+    expect(refusal("human-moved", "click")).toBeUndefined();
+  });
+
+  it("reports a bundle id outside the plain pattern as it is, whole", () => {
+    const b = bridge({
+      windows: [cgWindow("Notes", 200)],
+      front: { name: "Finder", pid: 50 },
+      bundles: { 200: " /evil id(x)" },
+    });
+    let error: unknown;
+    try {
+      replay(b, clickStepsAtPoint({ x: 100, y: 100 }), {
+        expectedPointOwner: { x: 100, y: 100, bundleId: "com.apple.Notes" },
+      });
+    } catch (caught) {
+      error = caught;
+    }
+    expect(b.posted).toEqual([]);
+    const wrapped = new Error(`execution error: Error: ${(error as Error).message} (-2700)`);
+    expect(() => throwIfBundleIdRefusal(wrapped, undefined)).toThrow(
+      'has bundle id " /evil id(x)", not the one that was allowed',
+    );
+  });
+});
+
+describe("a window capture pinned to a bundle id", () => {
+  it("captures the same-named window of the expected bundle, and refuses when there is none", () => {
+    expect(windowForCapture(renamedNotesScene, "Notes", undefined)?.bundleId).toBe(
+      "com.example.fake",
+    );
+    expect(windowForCapture(renamedNotesScene, "Notes", "com.apple.notes")?.pid).toBe(100);
+    expect(() => windowForCapture(renamedNotesScene, "Notes", "com.apple.Mail")).toThrow(
+      ComputerUseInputError,
+    );
+    expect(() => windowForCapture(renamedNotesScene, "Notes", "com.apple.Mail")).toThrow(
+      /com\.apple\.Mail/,
+    );
+    expect(windowForCapture(renamedNotesScene, "Mail", "com.apple.Mail")).toBeUndefined();
+  });
+});
+
+// macOS 27 draws the menu titles and the status items (clock, Wi-Fi, other
+// apps' icons, Persi's own tray icon) in the Window Server menu bar strip under
+// MenuBarAgent's display-wide overlay. They are not windows of their own, so
+// no grant can tell whose item a strip point is: every strip point is refused
+// while such an overlay is on any display.

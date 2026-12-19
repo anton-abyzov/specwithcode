@@ -32,7 +32,6 @@ import {
   type DisplayPoint,
   dragStepsAtPoints,
   findWindowAtPointForApplication,
-  findWindowForApplication,
   type InputStep,
   IPHONE_MIRRORING_BUNDLE_ID,
   isWindowCaptureFresh,
@@ -230,6 +229,9 @@ async function captureScreen(display: DisplayGeometry) {
   }
 }
 
+/** The real WindowServer's pid; the scripts pin the Dock and MenuBarAgent by executable path. */
+const readSystemPids = BundleIds.systemPidReader(execFile);
+
 async function readWindowsScene(): Promise<ScreenScene | undefined> {
   try {
     const output = await execFile(
@@ -238,7 +240,8 @@ async function readWindowsScene(): Promise<ScreenScene | undefined> {
       5_000,
     );
     const scene = JSON.parse(output.trim()) as ScreenScene;
-    return Array.isArray(scene.windows) ? scene : undefined;
+    if (!Array.isArray(scene.windows)) return undefined;
+    return { ...scene, ...(await readSystemPids()) };
   } catch {
     return undefined;
   }
@@ -320,9 +323,8 @@ const setBounded = <T>(map: Map<string, T>, key: string, value: T) => {
 
 const sameAppName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-async function captureWindow(application: string, sessionKey: string) {
-  const scene = await readWindowsScene();
-  const win = scene === undefined ? undefined : findWindowForApplication(scene, application);
+async function captureWindow(application: string, sessionKey: string, bundleId?: string) {
+  const win = BundleIds.windowForCapture(await readWindowsScene(), application, bundleId);
   if (win === undefined || win.windowId === undefined || win.pid === undefined) {
     throw new ComputerUseInputError(
       `Could not find an on-screen window for "${application}". Open it with computer_open first.`,
@@ -419,10 +421,7 @@ async function replayFront(
   steps: ReadonlyArray<InputStep>,
   options?: ReplayOptions,
 ): Promise<BundleIds.FrontmostIdentity> {
-  const payload = JSON.stringify({
-    steps,
-    ...(options === undefined ? {} : { options }),
-  });
+  const payload = JSON.stringify({ steps, options: { ...options, ...(await readSystemPids()) } });
   const output = await execFile(
     "/usr/bin/osascript",
     ["-l", "JavaScript", "-e", JXA_INPUT_SCRIPT],
@@ -475,7 +474,8 @@ async function readMirroringScene(): Promise<MirroringScene | undefined> {
       MIRRORING_SCENE_TIMEOUT_MS,
     );
     const scene = JSON.parse(output.trim()) as MirroringScene;
-    return Array.isArray(scene.windows) ? scene : undefined;
+    if (!Array.isArray(scene.windows)) return undefined;
+    return { ...scene, ...(await readSystemPids()) };
   } catch {
     return undefined;
   }
@@ -529,18 +529,11 @@ async function runOnMirroring(
   }
   if (plan.point !== undefined) lastMirroringPoint = plan.point;
   try {
-    return { frontmost: await replay(plan.steps) };
+    return {
+      frontmost: await replay(plan.steps, BundleIds.mirroringReplayOptions(plan, process.pid)),
+    };
   } catch (error) {
-    if (error instanceof Error && error.message.includes("not-frontmost")) {
-      throw new ComputerUseInputError(
-        "iPhone Mirroring did not come to the front, so nothing was sent to the phone. Open it with computer_open, check that the phone is connected, then try again.",
-      );
-    }
-    if (error instanceof Error && error.message.includes("left-front")) {
-      throw new ComputerUseInputError(
-        "iPhone Mirroring stopped being the app in front partway through, so the rest was not sent and nothing reached another app. Part of it may be on the phone: take a screenshot to see what arrived, then continue from there.",
-      );
-    }
+    BundleIds.throwIfMirroringRefusal(error);
     throw error;
   }
 }
@@ -838,7 +831,7 @@ export async function runComputerUseAction(
     case "screenshot":
       if (action.application !== undefined) {
         const [captured, front] = await Promise.all([
-          captureWindow(action.application, sessionKey),
+          captureWindow(action.application, sessionKey, action.expectedBundleId),
           frontmostApplication(),
         ]);
         ({ screenshot, windowId, bounds, application } = captured);
@@ -984,7 +977,9 @@ export async function runComputerUseAction(
                 targetWindowId,
               );
         if (!safety.ok) {
-          throw new ComputerUseInputError(
+          throw BundleIds.hidSafetyRefusal(
+            safety,
+            action.application,
             `Cannot click "${action.application}" in the background: Accessibility action was unavailable and the target point is currently covered by ${safety.actualOwner}. Bring "${action.application}" forward with computer_open and try again.`,
           );
         }
@@ -1021,7 +1016,7 @@ export async function runComputerUseAction(
             throw new ComputerUseInputError(
               action.application !== undefined
                 ? `Cannot click "${action.application}" in the background: the window at the target point changed before input could be sent. Bring "${action.application}" forward with computer_open and try again.`
-                : "Cannot click while Persi is in front. Bring the target app forward with computer_open and try again.",
+                : BundleIds.pointerRefusalMessage("click", error.message),
             );
           }
         }
@@ -1169,7 +1164,9 @@ export async function runComputerUseAction(
                   hasWindowContext ? activeCapture.windowId : undefined,
                 );
           if (!safety.ok) {
-            throw new ComputerUseInputError(
+            throw BundleIds.hidSafetyRefusal(
+              safety,
+              action.application,
               `Cannot scroll "${action.application}" in the background: the target point is currently covered by ${safety.actualOwner}. Bring "${action.application}" forward with computer_open and try again.`,
             );
           }
@@ -1196,7 +1193,7 @@ export async function runComputerUseAction(
               throw new ComputerUseInputError(
                 action.application !== undefined
                   ? `Cannot scroll "${action.application}" in the background: the window at the target point changed before input could be sent. Bring "${action.application}" forward with computer_open and try again.`
-                  : "Cannot scroll while Persi is in front. Bring the target app forward with computer_open and try again.",
+                  : BundleIds.pointerRefusalMessage("scroll", error.message),
               );
             }
           }
@@ -1241,9 +1238,10 @@ export async function runComputerUseAction(
           ? toWindowDisplayPoint(activeCapture.bounds, action.x, action.y)
           : toDisplayPoint(display, action.x, action.y);
       const moveGuard = BundleIds.pointGuard(point, { expectedBundleId: action.expectedBundleId });
-      frontmost = await replay(moveStepsAtPoint(point), moveGuard).catch(
-        BundleIds.rethrowBundleIdRefusal(action.application),
-      );
+      frontmost = await replay(moveStepsAtPoint(point), moveGuard).catch((error: unknown) => {
+        BundleIds.throwIfPointerRefusal(error, "move", action.application);
+        throw error;
+      });
       break;
     }
     case "drag": {
@@ -1301,7 +1299,9 @@ export async function runComputerUseAction(
                 hasWindowContext ? activeCapture.windowId : undefined,
               );
         if (!startSafety.ok) {
-          throw new ComputerUseInputError(
+          throw BundleIds.hidSafetyRefusal(
+            startSafety,
+            fromApplication,
             `Cannot drag in "${fromApplication}" in the background: the start point is currently covered by ${startSafety.actualOwner}. Bring "${fromApplication}" forward with computer_open and try again.`,
           );
         }
@@ -1318,7 +1318,9 @@ export async function runComputerUseAction(
                 hasWindowContext ? activeCapture.windowId : undefined,
               );
         if (!dropSafety.ok) {
-          throw new ComputerUseInputError(
+          throw BundleIds.hidSafetyRefusal(
+            dropSafety,
+            toApplication,
             `Cannot drag to "${toApplication}" in the background: the drop point is currently covered by ${dropSafety.actualOwner}. Bring "${toApplication}" forward with computer_open and try again.`,
           );
         }
@@ -1348,7 +1350,7 @@ export async function runComputerUseAction(
             throw new ComputerUseInputError(
               fromApplication !== undefined
                 ? `Cannot drag in "${fromApplication}" in the background: the window at the start or drop point changed before input could complete. Bring "${fromApplication}" forward with computer_open and try again.`
-                : "Cannot drag while Persi is in front. Bring the target app forward with computer_open and try again.",
+                : BundleIds.pointerRefusalMessage("drag", error.message),
             );
           }
         }
