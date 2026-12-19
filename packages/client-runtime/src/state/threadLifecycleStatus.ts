@@ -33,6 +33,7 @@ export type LifecycleSummaryEvaluation =
   | {
       readonly kind: "needs_you" | "stopped" | "unknown";
       readonly obligation: ThreadLifecycleObligationSummary;
+      readonly obligations: readonly ThreadLifecycleObligationSummary[];
       readonly isGoal: boolean;
       readonly count: number;
     }
@@ -80,40 +81,67 @@ export function evaluateLifecycleSummary(
     validUntilMs > recordedMs;
   const isCurrentReceipt = matchesCurrentRun && hasCurrentWindow;
 
-  if (summary.goalObligations.length > 0) {
-    const primary = summary.goalObligations[0]!;
-    if (primary.kind === "stopped") {
+  // Keep unresolved goal work visible across turns, and when the latest receipt
+  // is current combine both goal and turn obligations so a pending operational
+  // goal never hides a concrete current-turn user action or stop hold.
+  const activeGoalObligations = summary.goalObligations;
+  const activeReceiptObligations = isCurrentReceipt ? summary.obligations : [];
+  if (activeGoalObligations.length > 0 || activeReceiptObligations.length > 0) {
+    const receiptEntries = activeReceiptObligations.map((obligation) => ({
+      obligation,
+      isGoal: false,
+    }));
+    const goalEntries = activeGoalObligations.map((obligation) => ({
+      obligation,
+      isGoal: true,
+    }));
+    const prioritizedEntries = [...receiptEntries, ...goalEntries];
+    const allObligations = [...activeGoalObligations, ...activeReceiptObligations];
+    const totalCount =
+      summary.goalObligationCount + (isCurrentReceipt ? summary.obligationCount : 0);
+
+    const stoppedEntry = prioritizedEntries.find((entry) => entry.obligation.kind === "stopped");
+    if (stoppedEntry) {
       return {
         kind: "stopped",
-        obligation: primary,
-        isGoal: true,
-        count: summary.goalObligationCount,
+        obligation: stoppedEntry.obligation,
+        obligations: allObligations,
+        isGoal: stoppedEntry.isGoal,
+        count: totalCount,
       };
     }
-    if (primary.kind === "unknown") {
+    // Require current evidence before promoting any obligation into Needs you.
+    if (isCurrentReceipt) {
+      const needsYouEntry = prioritizedEntries.find(
+        (entry) => entry.obligation.needsUserOutput === true,
+      );
+      if (needsYouEntry) {
+        return {
+          kind: "needs_you",
+          obligation: needsYouEntry.obligation,
+          obligations: allObligations,
+          isGoal: needsYouEntry.isGoal,
+          count: totalCount,
+        };
+      }
+    }
+    const unknownEntry = prioritizedEntries.find((entry) => entry.obligation.kind === "unknown");
+    if (unknownEntry) {
       return {
         kind: "unknown",
-        obligation: primary,
-        isGoal: true,
-        count: summary.goalObligationCount,
+        obligation: unknownEntry.obligation,
+        obligations: allObligations,
+        isGoal: unknownEntry.isGoal,
+        count: totalCount,
       };
     }
-    // Keep unresolved goal work visible across turns, but require current
-    // evidence before promoting a goal obligation into Needs you.
-    if (primary.needsUserOutput === true && isCurrentReceipt) {
-      return {
-        kind: "needs_you",
-        obligation: primary,
-        isGoal: true,
-        count: summary.goalObligationCount,
-      };
-    }
+    const primaryEntry = goalEntries[0] ?? receiptEntries[0]!;
     return {
       kind: "waiting_obligation",
-      obligation: primary,
-      obligations: summary.goalObligations,
-      isGoal: true,
-      count: summary.goalObligationCount,
+      obligation: primaryEntry.obligation,
+      obligations: allObligations,
+      isGoal: primaryEntry.isGoal,
+      count: totalCount,
     };
   }
 
@@ -127,41 +155,6 @@ export function evaluateLifecycleSummary(
 
   if (!hasCurrentWindow) {
     return { kind: "expired", summary };
-  }
-
-  if (summary.obligations.length > 0) {
-    const primary = summary.obligations[0]!;
-    if (primary.kind === "stopped") {
-      return {
-        kind: "stopped",
-        obligation: primary,
-        isGoal: false,
-        count: summary.obligationCount,
-      };
-    }
-    if (primary.kind === "unknown") {
-      return {
-        kind: "unknown",
-        obligation: primary,
-        isGoal: false,
-        count: summary.obligationCount,
-      };
-    }
-    if (primary.needsUserOutput === true) {
-      return {
-        kind: "needs_you",
-        obligation: primary,
-        isGoal: false,
-        count: summary.obligationCount,
-      };
-    }
-    return {
-      kind: "waiting_obligation",
-      obligation: primary,
-      obligations: summary.obligations,
-      isGoal: false,
-      count: summary.obligationCount,
-    };
   }
 
   if (summary.pendingGates.length > 0) {

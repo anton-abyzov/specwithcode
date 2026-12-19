@@ -842,6 +842,62 @@ function isDependencyStatusActive(status: DependencyNodeStatus): boolean {
   return status === "working" || status === "waiting" || status === "needs_you";
 }
 
+function dependencyTargetDetail(
+  target: EnvironmentThreadShell,
+  rawStatus: DependencyNodeStatus,
+  unreachable: ReadonlySet<string> | undefined,
+  nowMs: number,
+): string | null {
+  switch (rawStatus) {
+    case "failed":
+      return target.runtime?.lastError
+        ? formatRunFailureReason(target.runtime.lastError)
+        : "Run failed.";
+    case "stopped": {
+      const targetLifecycle = evaluateLifecycleSummary(target, nowMs);
+      if (targetLifecycle?.kind === "stopped") {
+        return formatObligationDetail(targetLifecycle.obligation);
+      }
+      if (target.runtime?.lastError) {
+        return formatRunFailureReason(target.runtime.lastError);
+      }
+      return resolveIdleReason(target, undefined, nowMs).detail;
+    }
+    case "stalled": {
+      const lost = threadLostWork(target);
+      if (lost !== null) {
+        return `Background work (${lost}) was interrupted by a restart or update.`;
+      }
+      const health = threadRunHealth(target, nowMs);
+      return health?.state === "stalled"
+        ? `No activity for ${Math.max(1, Math.round(health.idleMs / 60_000))}m.`
+        : "Run stalled.";
+    }
+    case "unknown": {
+      if (unreachable?.has(target.environmentId)) {
+        return "Machine offline.";
+      }
+      const targetLifecycle = evaluateLifecycleSummary(target, nowMs);
+      if (targetLifecycle?.kind === "unknown") {
+        return formatObligationDetail(targetLifecycle.obligation);
+      }
+      if (targetLifecycle?.kind === "expired") {
+        return "Delivery evidence expired.";
+      }
+      if (targetLifecycle?.kind === "superseded") {
+        return "Delivery evidence superseded by a newer turn.";
+      }
+      return "Status unknown.";
+    }
+    case "completed":
+      if (target.archivedAt !== null) return "Archived.";
+      if (target.settledOverride === "settled") return "Resolved.";
+      return "Completed.";
+    default:
+      return null;
+  }
+}
+
 function defaultIsSubagent(
   shell: EnvironmentThreadShell,
   coordinatorIds: ReadonlySet<string>,
@@ -1086,7 +1142,7 @@ export function buildThreadDependencyGraph(input: {
         !threadRuntimeIsActive(current.runtime)
       ) {
         const lifecycle = evaluateLifecycleSummary(current, input.nowMs);
-        if (lifecycle?.kind === "waiting_obligation") {
+        if (lifecycle?.kind === "waiting_obligation" || lifecycle?.kind === "needs_you") {
           for (const [idx, obligation] of lifecycle.obligations.entries()) {
             if (
               obligation.kind === "stopped" ||
@@ -1109,35 +1165,82 @@ export function buildThreadDependencyGraph(input: {
               directOwnerTarget ?? (matchedRef ? resolvePeerShell(current, matchedRef) : undefined);
             if (target) {
               const targetKey = shellKey(target.environmentId, target.id);
-              if (!visitedThreads.has(targetKey)) {
-                visitedThreads.add(targetKey);
-                const rawStatus = classifyDependencyShellStatus(
-                  target,
-                  undefined,
-                  input.unreachable,
-                  input.nowMs,
-                );
-                const status: DependencyNodeStatus = isDependencyStatusActive(rawStatus)
-                  ? rawStatus
-                  : "waiting";
-                const nodeKey = `obligation-thread:${currentKey}:${idx}:${targetKey}`;
+              const rawStatus = classifyDependencyShellStatus(
+                target,
+                undefined,
+                input.unreachable,
+                input.nowMs,
+              );
+              if (isDependencyStatusActive(rawStatus)) {
+                if (!visitedThreads.has(targetKey)) {
+                  visitedThreads.add(targetKey);
+                  const nodeKey = `obligation-thread:${currentKey}:${idx}:${targetKey}`;
+                  nodes.push({
+                    key: nodeKey,
+                    kind: "thread_wait",
+                    label: target.title || obligation.owner,
+                    status: rawStatus,
+                    depth,
+                    environmentId: target.environmentId,
+                    threadId: target.id,
+                    parentKey: parentNodeKey,
+                    startedAt:
+                      target.latestRun?.startedAt ??
+                      current.latestRun?.completedAt ??
+                      current.updatedAt,
+                    completedAt: null,
+                    detail: formatObligationDetail(obligation),
+                  });
+                  walk(target, nodeKey, depth + 1);
+                }
+              } else {
+                // Keep the source obligation open while preserving the peer's
+                // actual inactive status and root cause instead of rewriting it
+                // to "waiting".
+                const obligationNodeKey = `obligation-ext:${currentKey}:${idx}`;
                 nodes.push({
-                  key: nodeKey,
-                  kind: "thread_wait",
-                  label: target.title || obligation.owner,
-                  status,
+                  key: obligationNodeKey,
+                  kind: "external_wait",
+                  label: `${obligation.owner}: ${obligation.reason}`,
+                  status: "waiting",
                   depth,
-                  environmentId: target.environmentId,
-                  threadId: target.id,
+                  environmentId: null,
+                  threadId: null,
                   parentKey: parentNodeKey,
-                  startedAt:
-                    target.latestRun?.startedAt ??
-                    current.latestRun?.completedAt ??
-                    current.updatedAt,
+                  startedAt: current.latestRun?.completedAt ?? current.updatedAt,
                   completedAt: null,
                   detail: formatObligationDetail(obligation),
                 });
-                walk(target, nodeKey, depth + 1);
+                if (!visitedThreads.has(targetKey)) {
+                  visitedThreads.add(targetKey);
+                  const targetNodeKey = `obligation-thread:${currentKey}:${idx}:${targetKey}`;
+                  nodes.push({
+                    key: targetNodeKey,
+                    kind: "thread_wait",
+                    label: target.title || obligation.owner,
+                    status: rawStatus,
+                    depth: depth + 1,
+                    environmentId: target.environmentId,
+                    threadId: target.id,
+                    parentKey: obligationNodeKey,
+                    startedAt:
+                      target.latestRun?.startedAt ??
+                      current.latestRun?.completedAt ??
+                      current.updatedAt,
+                    completedAt:
+                      target.latestRun?.completedAt ??
+                      target.settledAt ??
+                      target.archivedAt ??
+                      null,
+                    detail: dependencyTargetDetail(
+                      target,
+                      rawStatus,
+                      input.unreachable,
+                      input.nowMs,
+                    ),
+                  });
+                  walk(target, targetNodeKey, depth + 2);
+                }
               }
             } else if (matchedRef) {
               const nodeKey = `obligation-ref:${currentKey}:${idx}:${matchedRef}`;

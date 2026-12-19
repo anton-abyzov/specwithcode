@@ -1,0 +1,405 @@
+import type {
+  EnvironmentId,
+  ProjectId,
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+} from "@specweave-studio/contracts";
+import { describe, expect, it } from "vite-plus/test";
+
+import type { EnvironmentThreadShell } from "./models.ts";
+import {
+  buildThreadDependencyGraph,
+  classifyCanonicalThreadStatus,
+  evaluateLifecycleSummary,
+} from "./threadStatusEngine.ts";
+
+const ENV = "env-local" as EnvironmentId;
+const PROJ = "proj-1" as ProjectId;
+const NOW = Date.parse("2026-12-18T17:00:00.000Z");
+
+function makeThread(overrides: Partial<EnvironmentThreadShell> = {}): EnvironmentThreadShell {
+  const id = (overrides.id ?? "thread-1") as ThreadId;
+  const base = {
+    environmentId: ENV,
+    id,
+    projectId: PROJ,
+    title: "Worker thread",
+    providerInstanceId: "claudeAgent" as ProviderInstanceId,
+    model: "claude-sonnet",
+    modelSelection: { instanceId: "claudeAgent" as ProviderInstanceId, model: "claude-sonnet" },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: "main",
+    worktreePath: null,
+    lineage: {
+      parentThreadId: null,
+      relationshipToParent: null,
+      rootThreadId: id,
+    },
+    runtime: {
+      status: "completed",
+      activeRunId: null,
+      providerInstanceId: "claudeAgent" as ProviderInstanceId,
+      providerName: "Claude",
+      lastError: null,
+      lastErrorClass: null,
+      updatedAt: "2026-12-18T16:50:00.000Z",
+    },
+    latestRun: {
+      runId: "run-1" as RunId,
+      status: "completed",
+      requestedAt: "2026-12-18T16:40:00.000Z",
+      startedAt: "2026-12-18T16:40:00.000Z",
+      completedAt: "2026-12-18T16:50:00.000Z",
+      assistantMessageId: null,
+    },
+    pendingRuntimeRequest: null,
+    hasPendingApprovals: false,
+    hasPendingUserInput: false,
+    pendingApprovalCount: 0,
+    pendingUserInputCount: 0,
+    hasActionableProposedPlan: false,
+    pendingBackgroundTasks: [],
+    hasActiveDelegatedWork: false,
+    activeWork: null,
+    pullRequests: [],
+    reportedWait: null,
+    reportedBlocker: null,
+    heldQueuedCount: 0,
+    queuedMessageCount: 0,
+    hasDraft: false,
+    archivedAt: null,
+    settledOverride: null,
+    settledAt: null,
+    unsettledAt: null,
+    deletedAt: null,
+    pinnedAt: null,
+    snoozedUntil: null,
+    autoSettle: null,
+    goal: null,
+    lifecycleSummary: null,
+    createdAt: "2026-12-18T16:00:00.000Z",
+    updatedAt: "2026-12-18T16:50:00.000Z",
+    source: { pendingRuntimeRequest: null, creationSource: "user", activeWork: null },
+  } as unknown as EnvironmentThreadShell;
+  return { ...base, ...overrides };
+}
+
+function makeCurrentSummary(
+  overrides: Partial<NonNullable<EnvironmentThreadShell["lifecycleSummary"]>> = {},
+): NonNullable<EnvironmentThreadShell["lifecycleSummary"]> {
+  return {
+    runId: "run-1",
+    acceptanceRevision: "run-1",
+    requestedAt: "2026-12-18T16:40:00.000Z",
+    recordedAt: "2026-12-18T16:55:00.000Z",
+    validUntil: "2026-12-18T20:00:00.000Z",
+    kind: "code",
+    scope: "Rollout",
+    reportedBy: "worker",
+    gates: {
+      push: "verified",
+      merge: "verified",
+      deployment: "pending",
+      deliverable: "verified",
+      verification: "verified",
+    },
+    pendingGates: [],
+    obligations: [],
+    obligationCount: 0,
+    goalObligations: [],
+    goalObligationCount: 0,
+    ...overrides,
+  };
+}
+
+describe("evaluateLifecycleSummary obligation prioritization", () => {
+  it("prioritizes a current needsUserOutput receipt obligation over a pending operational goal while preserving both", () => {
+    const goalObligation = {
+      kind: "deployment" as const,
+      reason: "Wait for scheduled rollout check",
+      owner: "release-train",
+      nextEvent: "Rollout health check completes",
+      needsUserOutput: false,
+    };
+    const userActionObligation = {
+      kind: "user_action" as const,
+      reason: "Approve DNS cutover before release",
+      owner: "owner",
+      nextEvent: "Owner approves DNS cutover",
+      needsUserOutput: true,
+    };
+    const thread = makeThread({
+      id: "thread:goal-and-action" as ThreadId,
+      lifecycleSummary: makeCurrentSummary({
+        goalObligations: [goalObligation],
+        goalObligationCount: 1,
+        obligations: [userActionObligation],
+        obligationCount: 1,
+      }),
+    });
+
+    const evaluated = evaluateLifecycleSummary(thread, NOW);
+    expect(evaluated).toMatchObject({
+      kind: "needs_you",
+      obligation: userActionObligation,
+      isGoal: false,
+      count: 2,
+    });
+    expect(evaluated && "obligations" in evaluated ? evaluated.obligations : []).toEqual([
+      goalObligation,
+      userActionObligation,
+    ]);
+
+    const status = classifyCanonicalThreadStatus({ thread, nowMs: NOW });
+    expect(status).toMatchObject({
+      state: "needs_you",
+      group: "Needs you",
+      owner: "owner",
+      rootCause: "Approve DNS cutover before release",
+    });
+
+    const graph = buildThreadDependencyGraph({
+      roots: [thread],
+      shells: [thread],
+      nowMs: NOW,
+    });
+    const dep = graph.get(`${ENV}:thread:goal-and-action`);
+    expect(dep?.activeCount).toBe(1);
+    expect(dep?.nodes).toContainEqual(
+      expect.objectContaining({
+        kind: "external_wait",
+        status: "waiting",
+        label: "release-train: Wait for scheduled rollout check",
+      }),
+    );
+
+    // When the receipt expires, the stale turn obligation is no longer promoted
+    // into Needs you while the unresolved operational goal stays visible.
+    const expiredThread = makeThread({
+      id: "thread:goal-and-expired-action" as ThreadId,
+      lifecycleSummary: makeCurrentSummary({
+        validUntil: "2026-12-18T16:59:00.000Z",
+        goalObligations: [goalObligation],
+        goalObligationCount: 1,
+        obligations: [userActionObligation],
+        obligationCount: 1,
+      }),
+    });
+    const expiredEval = evaluateLifecycleSummary(expiredThread, NOW);
+    expect(expiredEval).toMatchObject({
+      kind: "waiting_obligation",
+      obligation: goalObligation,
+      obligations: [goalObligation],
+      isGoal: true,
+      count: 1,
+    });
+    expect(classifyCanonicalThreadStatus({ thread: expiredThread, nowMs: NOW })).toMatchObject({
+      state: "waiting",
+      group: "Waiting",
+    });
+  });
+
+  it("prioritizes a stopped obligation ahead of operational goals and user actions", () => {
+    const goalObligation = {
+      kind: "deployment" as const,
+      reason: "Wait for rollout",
+      owner: "release-train",
+      nextEvent: "Rollout finishes",
+      needsUserOutput: false,
+    };
+    const stoppedObligation = {
+      kind: "stopped" as const,
+      reason: "Held by operator Stop",
+      owner: "owner",
+      nextEvent: "Explicit resume",
+      needsUserOutput: false,
+    };
+    const thread = makeThread({
+      id: "thread:goal-and-stop" as ThreadId,
+      lifecycleSummary: makeCurrentSummary({
+        goalObligations: [goalObligation],
+        goalObligationCount: 1,
+        obligations: [stoppedObligation],
+        obligationCount: 1,
+      }),
+    });
+
+    expect(evaluateLifecycleSummary(thread, NOW)).toMatchObject({
+      kind: "stopped",
+      obligation: stoppedObligation,
+      count: 2,
+    });
+    expect(classifyCanonicalThreadStatus({ thread, nowMs: NOW })).toMatchObject({
+      state: "stopped",
+      group: "Stopped",
+      rootCause: "Held by operator Stop",
+    });
+  });
+});
+
+describe("buildThreadDependencyGraph inactive recorded peer dependencies", () => {
+  it("keeps the source obligation open while preserving stopped, failed, and resolved peer statuses and root causes", () => {
+    const stoppedPeer = makeThread({
+      id: "thread:peer-stopped" as ThreadId,
+      title: "Stopped Migration Peer",
+      runtime: {
+        status: "cancelled",
+        activeRunId: null,
+        providerInstanceId: "claudeAgent" as ProviderInstanceId,
+        providerName: "Claude",
+        lastError: null,
+        lastErrorClass: null,
+        updatedAt: "2026-12-18T16:45:00.000Z",
+      },
+      latestRun: {
+        runId: "run-stop" as RunId,
+        status: "cancelled",
+        requestedAt: "2026-12-18T16:40:00.000Z",
+        startedAt: "2026-12-18T16:40:00.000Z",
+        completedAt: "2026-12-18T16:45:00.000Z",
+        assistantMessageId: null,
+      },
+    });
+    const failedPeer = makeThread({
+      id: "thread:peer-failed" as ThreadId,
+      title: "Failed Build Peer",
+      runtime: {
+        status: "failed",
+        activeRunId: null,
+        providerInstanceId: "claudeAgent" as ProviderInstanceId,
+        providerName: "Claude",
+        lastError: "Provider quota exceeded",
+        lastErrorClass: "usage_limit",
+        updatedAt: "2026-12-18T16:46:00.000Z",
+      },
+      latestRun: {
+        runId: "run-fail" as RunId,
+        status: "failed",
+        requestedAt: "2026-12-18T16:41:00.000Z",
+        startedAt: "2026-12-18T16:41:00.000Z",
+        completedAt: "2026-12-18T16:46:00.000Z",
+        assistantMessageId: null,
+      },
+    });
+    const resolvedPeer = makeThread({
+      id: "thread:peer-resolved" as ThreadId,
+      title: "Resolved Helper Peer",
+      settledOverride: "settled",
+      settledAt: "2026-12-18T16:47:00.000Z",
+    });
+
+    const makeWaitingSource = (id: string, peerId: string, reason: string) =>
+      makeThread({
+        id: id as ThreadId,
+        title: `Source ${id}`,
+        lifecycleSummary: makeCurrentSummary({
+          obligations: [
+            {
+              kind: "dependency",
+              reason,
+              owner: peerId,
+              nextEvent: `Confirm output from ${peerId}`,
+              needsUserOutput: false,
+            },
+          ],
+          obligationCount: 1,
+        }),
+      });
+
+    const sourceStopped = makeWaitingSource(
+      "thread:src-stopped",
+      "thread:peer-stopped",
+      "Awaiting migration peer completion",
+    );
+    const sourceFailed = makeWaitingSource(
+      "thread:src-failed",
+      "thread:peer-failed",
+      "Awaiting build peer artifact",
+    );
+    const sourceResolved = makeWaitingSource(
+      "thread:src-resolved",
+      "thread:peer-resolved",
+      "Awaiting helper peer verification",
+    );
+
+    const graph = buildThreadDependencyGraph({
+      roots: [sourceStopped, sourceFailed, sourceResolved],
+      shells: [sourceStopped, sourceFailed, sourceResolved, stoppedPeer, failedPeer, resolvedPeer],
+      nowMs: NOW,
+    });
+
+    // 1. Stopped peer: source obligation stays open, peer node stays "stopped" with root cause.
+    const depStopped = graph.get(`${ENV}:thread:src-stopped`);
+    expect(depStopped?.activeCount).toBe(1);
+    expect(depStopped?.activeNodes[0]).toMatchObject({
+      kind: "external_wait",
+      status: "waiting",
+      label: "thread:peer-stopped: Awaiting migration peer completion",
+    });
+    const stoppedNode = depStopped?.nodes.find((n) => n.threadId === "thread:peer-stopped");
+    expect(stoppedNode).toMatchObject({
+      kind: "thread_wait",
+      label: "Stopped Migration Peer",
+      status: "stopped",
+      parentKey: depStopped?.activeNodes[0]?.key,
+      completedAt: "2026-12-18T16:45:00.000Z",
+    });
+    expect(stoppedNode?.detail).toContain("stopped before completion");
+    expect(
+      classifyCanonicalThreadStatus({
+        thread: sourceStopped,
+        dependencies: depStopped,
+        nowMs: NOW,
+      }),
+    ).toMatchObject({ state: "waiting", group: "Waiting" });
+
+    // 2. Failed peer: source obligation stays open, peer node stays "failed" with lastError root cause.
+    const depFailed = graph.get(`${ENV}:thread:src-failed`);
+    expect(depFailed?.activeCount).toBe(1);
+    expect(depFailed?.activeNodes[0]).toMatchObject({
+      kind: "external_wait",
+      status: "waiting",
+    });
+    const failedNode = depFailed?.nodes.find((n) => n.threadId === "thread:peer-failed");
+    expect(failedNode).toMatchObject({
+      kind: "thread_wait",
+      label: "Failed Build Peer",
+      status: "failed",
+      parentKey: depFailed?.activeNodes[0]?.key,
+      completedAt: "2026-12-18T16:46:00.000Z",
+    });
+    expect(failedNode?.detail).toContain("Provider quota exceeded");
+    expect(
+      classifyCanonicalThreadStatus({
+        thread: sourceFailed,
+        dependencies: depFailed,
+        nowMs: NOW,
+      }),
+    ).toMatchObject({ state: "waiting", group: "Waiting" });
+
+    // 3. Resolved peer: source obligation stays open (never auto-resolved), peer stays "completed" / "Resolved.".
+    const depResolved = graph.get(`${ENV}:thread:src-resolved`);
+    expect(depResolved?.activeCount).toBe(1);
+    expect(depResolved?.activeNodes[0]).toMatchObject({
+      kind: "external_wait",
+      status: "waiting",
+    });
+    const resolvedNode = depResolved?.nodes.find((n) => n.threadId === "thread:peer-resolved");
+    expect(resolvedNode).toMatchObject({
+      kind: "thread_wait",
+      label: "Resolved Helper Peer",
+      status: "completed",
+      parentKey: depResolved?.activeNodes[0]?.key,
+      detail: "Resolved.",
+    });
+    expect(
+      classifyCanonicalThreadStatus({
+        thread: sourceResolved,
+        dependencies: depResolved,
+        nowMs: NOW,
+      }),
+    ).toMatchObject({ state: "waiting", group: "Waiting" });
+  });
+});
