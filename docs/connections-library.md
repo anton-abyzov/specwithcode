@@ -1,6 +1,14 @@
 # Connections library
 
-Open **Settings → Integrations → MCP servers** and pick the machine at the top of the page. The tab opens on a plain list, one row per server with the tools that have it; **Turn off**, **Turn on** and **Remove** there reach every tool that has the server, with one review and an Undo per tool. Above the list, **Built into Persi** names the tools that are part of the app (Chrome, computer use, the in-app browser, simulators) and are never added as servers. **Compare by AI tool** opens the matrix. Each AI tool keeps its own MCP list, so the matrix compares one row per server across Codex, Claude Code and every other tool whose configuration exists on the machine. **Refresh configurations** reads the selected machine again.
+In Settings, search for **MCP connections** and select the machine at the top of the page. Under **Your servers**, each row names the tools that have that server. **Refresh configurations** reads their files again. **Built into Persi** lists tools that come with the app.
+
+## Check sign-in
+
+For a server with a web address, select **Check sign-in** on its row. If you're in **Popular servers**, choose **Manage** to find that row. Each supported tool starts at **Not checked**. Adding a server saves its configuration. Each tool signs in separately.
+
+Persi asks Claude Code and Codex about that server only. When a tool reports **Sign-in needed**, choose **Sign in** beside that tool, then **Open link** and approve access. Follow the sign-in card if the browser cannot return to the machine. Other tools can show their own sign-in instructions. A disabled entry must be turned on before checking.
+
+**Turn off**, **Turn on** and **Remove** in the list apply to all eligible tools with one review and an Undo per tool. To manage one tool, open **Compare by AI tool** and select its status. The comparison view also lets you check sign-in across servers.
 
 ## Finding a server
 
@@ -36,7 +44,7 @@ The library edits user files only, on the selected machine; plugin bundles, proj
 - **Add a server**, under the list, is the guided add. Paste what the server's setup page gives you (a web address, a command such as `npx …`, a `claude mcp add …` or `codex mcp add …` line, or a JSON or TOML settings block) or pick one under **Popular servers**. The catalog ships with the app and uses no network; each entry records the vendor page it was checked against and the date in `apps/web/src/components/connections/serverCatalog.ts`. The summary shows the name, the kind (**Web address** or **Program on this machine**) and any secret value as a masked field. SSE servers, options and keys that only one tool understands, shell features and blocks with several servers are refused with the reason, naming the option or key. A server that duplicates a built-in tool shows **This overlaps with something built in** first, with **Add anyway**.
 - **Which AI tools get it** lists the tools on that machine with every tool that can take that kind of server ticked: Codex, Claude Code, Gemini CLI, Copilot CLI, Cursor, OpenCode, Windsurf and Antigravity (`~/.gemini/antigravity/mcp_config.json`) for web addresses, and Claude Desktop too for programs. A thread sees the server when the tool it runs on is ticked; Grok threads read Claude Code's list.
 - **Also add on** lists your other machines, all unticked for every new add. A machine that is offline, runs a version that cannot preview, or is closed to this sign-in is listed with its reason and is never sent a preview or a write. **Review** shows each ticked machine's own files, or why that machine cannot take the server (for example a taken name); **Save** writes machine by machine, and each machine then has its own result and its own **Undo**. Nothing is queued for a machine that was offline.
-- After a web-address server is saved the row reads **Added**. Persi cannot see whether a tool is signed in, so the last step shows the command per tool and machine with **Copy** (`claude mcp login <name>`, `codex mcp login <name>`), to run in a terminal on that machine.
+- **Added** confirms that the configuration was saved. Use **Check sign-in** on the server row, or copy the command in the setup instructions to use that tool’s terminal login.
 - A machine on a version without previews gets no add box: the tab says **Update Persi on <machine> to add servers from here.**
 - **Enter details by hand** writes a command or URL server to each ticked tool in that tool's format (Codex TOML, `mcpServers`, OpenCode `mcp`, Gemini `httpUrl`, Windsurf and Antigravity `serverUrl`, Copilot `tools: ["*"]`). A taken name is refused. Claude Desktop takes command servers only.
 - **Turn off / Turn on**: Codex gets `enabled = false` and OpenCode `enabled: false`. Tools without an off switch have the entry moved to Persi's state folder (`<state>/connections/parked.json`, owner-only) and listed as Disabled; Turn on writes it back unchanged.
