@@ -1194,16 +1194,21 @@ describe("LiveAgentSettings", () => {
         speechBackend: "chatgpt-voice",
         consent: planConsent,
       });
-      bridge.status = vi.fn(async () => ({
-        ok: true as const,
-        value: {
-          ready: false,
-          reason: "consent_required" as const,
-          recipients: ["OpenAI", PLAN_AUDIO],
-          capUsd: 8,
-          spentUsd: 0,
-        },
-      }));
+      const baseStatus = bridge.status;
+      bridge.status = vi.fn(async () => {
+        const res = await baseStatus();
+        return res.ok
+          ? {
+              ok: true as const,
+              value: {
+                ...res.value,
+                ready: false,
+                reason: "consent_required" as const,
+                recipients: ["OpenAI", PLAN_AUDIO],
+              },
+            }
+          : res;
+      });
       setBridge(bridge);
       await render(true, false, false, true);
       expect(text()).toContain("Agree and allow");
