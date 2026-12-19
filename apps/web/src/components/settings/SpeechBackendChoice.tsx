@@ -17,6 +17,7 @@ import {
 } from "./jarvisSpeech";
 import { ChoiceRow, KeyRow } from "./LiveAgentSettings";
 import { SettingsRow } from "./settingsLayout";
+import { SpeechKeyWhy } from "./SpeechKeyWhy";
 
 const ON_THIS_MAC = {
   label: "On this Mac",
@@ -137,6 +138,7 @@ export function SpeechBackendChoice(props: {
           className="max-w-xl space-y-1 px-3 pb-3 text-xs leading-normal text-muted-foreground sm:px-4"
         >
           <p>{speechKeySource(props.config, tx)}</p>
+          <SpeechKeyWhy config={props.config} />
           <p>
             {tx(
               "When OpenAI cannot transcribe a request, {name} uses speech recognition on this Mac for that request and shows a note.",

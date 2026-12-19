@@ -57,6 +57,7 @@ vi.mock("../ui/radio-group", () => ({
   Radio: ({ value }: { value: string }) => <span data-radio={value} />,
 }));
 
+import { OPENAI_KEYS_URL, OPENAI_PLAN_LIMITS_URL } from "./jarvisSpeech";
 import { SpeechBackendChoice } from "./SpeechBackendChoice";
 
 const SECRET = "sk-test-SYNTHETIC-0000";
@@ -157,6 +158,25 @@ describe("SpeechBackendChoice", () => {
     );
     expect(text()).toContain("Removing it switches speech to the model’s OpenAI API key.");
     expect(text()).not.toContain(PLANNER_KEY_LINE);
+  });
+
+  it("says why speech needs a key, what the choice is and where a key is made", async () => {
+    const links = () => hosts((node) => node.type === "a").map((node) => node.props.href);
+    await render({ provider: "codex-plan", hasKey: true }, true);
+    expect(text()).not.toContain("GPT-Live voice conversation");
+    expect(links()).toEqual([]);
+    await choose("openai-realtime");
+    expect(text()).toContain("Your ChatGPT plan keeps running the model. It cannot pay for speech");
+    expect(text()).toContain("It is not a GPT-Live voice conversation");
+    expect(text()).toContain(NO_KEY_LINE);
+    expect(links()).toEqual([OPENAI_KEYS_URL, OPENAI_PLAN_LIMITS_URL]);
+    // A key that can pay is named before any audio is sent, and the link to make one goes away.
+    await render({ speechBackend: "openai-realtime", provider: "openai", hasKey: true }, true);
+    expect(text()).toContain(PLANNER_KEY_LINE);
+    expect(text()).toContain(PRICE_LINE);
+    expect(text()).toContain("separately from any ChatGPT plan");
+    expect(text()).not.toContain("Your ChatGPT plan keeps running the model");
+    expect(links()).toEqual([OPENAI_PLAN_LIMITS_URL]);
   });
 
   it("keeps a saved speech key removable after switching back to this Mac", async () => {

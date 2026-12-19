@@ -84,6 +84,17 @@ const STATES = {
     reject: [PLANNER],
     checked: OPENAI_LABEL,
   },
+  "openai-on-plan": {
+    expect: [
+      NO_KEY,
+      "Your ChatGPT plan keeps running the model. It cannot pay for speech",
+      "It is not a GPT-Live voice conversation",
+      "Create an OpenAI API key",
+      "What a ChatGPT plan covers in other apps",
+    ],
+    reject: [PLANNER],
+    checked: OPENAI_LABEL,
+  },
   "openai-planner-key": {
     expect: ["OpenAI API key for speech", PLANNER, FALLBACK, PRICE],
     reject: [NO_KEY],

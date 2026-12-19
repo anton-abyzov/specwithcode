@@ -38,6 +38,8 @@ const STATES: Record<string, { cloud: boolean; config: LiveAgentConfig; consent?
   "on-this-mac": { cloud: true, config: base },
   "on-this-mac-saved-key": { cloud: true, config: { ...base, hasSpeechKey: true } },
   "openai-no-key": { cloud: true, config: { ...base, ...openai } },
+  // The model runs on a ChatGPT plan, which cannot pay for speech.
+  "openai-on-plan": { cloud: true, config: { ...base, ...openai, provider: "codex-plan" } },
   "openai-planner-key": { cloud: true, config: { ...base, ...openai, hasKey: true } },
   "openai-own-key": {
     cloud: true,
