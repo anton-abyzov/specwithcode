@@ -299,7 +299,9 @@ export function terminalLinkAtPositionWithRange(
   // still wraps onward, its continuation is outside the viewport.
   const continuesBelowViewport = lastRow !== undefined && lastRow.wrapsToNext;
   const offset = segment.startIndex + terminalColumnOffset(row, column);
-  for (const match of extractTerminalLinks(wrappedLine.text)) {
+  for (const match of extractTerminalLinks(wrappedLine.text, {
+    truncated: continuesBelowViewport,
+  })) {
     if (offset >= match.start && offset < match.end) {
       // A truncated tail must not activate as a complete link.
       if (match.end === wrappedLine.text.length && continuesBelowViewport) return null;

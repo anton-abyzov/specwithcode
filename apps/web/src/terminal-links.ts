@@ -166,11 +166,82 @@ function inferHomeFromCwd(cwd: string): string | undefined {
   return undefined;
 }
 
-export function extractTerminalLinks(line: string): TerminalLinkMatch[] {
-  // Both patterns require a path separator, including Windows paths.
-  if (!line.includes("/") && !line.includes("\\")) return [];
+// Match complete diagnostic rows, never arbitrary mentions in prose. Group 1
+// ends at the clickable span. Group 2, when present, reads a separate line
+// number in a lookahead so the underline stays on the filename.
+const DIAGNOSTIC_LOCATIONS = [
+  /^([\p{L}\p{M}\p{N}_.-]+\.(?:pyi?|pot?|texi|texinfo|txi|hx|ll?|ac|am|cob|cbl|java|sh|zsh|bash):\d+(?::\d+)?)(?=: \S)/iu,
+  /^(?:\s+|\d{2}:\d{2}:\d{2} )?([\p{L}\p{M}\p{N}_.-]+\.go:\d+)(?=: \S)/u,
+  /^(go\.(?:mod|work):\d+)(?=: \S)/u,
+  /^(?:lua: |\t)([\w.-]+\.lua:\d+)(?=: \S)/u,
+  /^(?:\tfrom )?([\w.-]+\.(?:rb|erb|rake):\d+)(?=:(?:in | \S))/u,
+  /^m4:([\w.-]+\.m4:\d+)(?=: \S)/u,
+  /^((?:GNUmakefile|[Mm]akefile|[\w.-]+\.mk):\d+)(?=: \*{3} )/u,
+  /^make: (?:\*{3} )?\[((?:GNUmakefile|[Mm]akefile|[\w.-]+\.mk):\d+)(?=: [^\]]+\] Error \d+)/u,
+  /^ninja: error: ([\w.-]+\.ninja:\d+)(?=: \S)/u,
+  /^((?:Dockerfile|Containerfile):\d+)(?= (?:DL|SC)\d{4} )/u,
+  /^([\w.-]+\.(?:md|markdown):\d+)(?=:? (?:error |warning )?MD\d{3}\b)/iu,
+  /^([\w.-]+\.(?:rst|txt):\d+)(?=: (?:\((?:ERROR|WARNING|INFO|SEVERE)\/\d\)|D\d{3}) )/u,
+  /^([\w.-]+\.xml:\d+)(?=: (?:parser error |element \S+: Schemas validity error ))/u,
+  // Compiler, debugger and database messages can print unquoted spaces.
+  /^(?:In file included from | {17}from )([\p{L}\p{M}\p{N}_./ +~-]+\.\w+:\d+)(?=[,:]$)/u,
+  /^psql:([\p{L}\p{M}\p{N}_./ +~-]+\.\w+:\d+)(?=: \S)/u,
+  /^[^:\s]+: ([\p{L}\p{M}\p{N}_./ +~-]+\.\w+:\d+)(?=: (?=.*: Assertion ).* failed\.$)/u,
+  /^==\d+== +(?:at|by) 0x[\da-fA-F]+: .*\(([\w./-]+\.\w+:\d+)(?=\)$)/u,
+  /^#\d+ .*\) at ([\p{L}\p{M}\p{N}_./ +~-]+\.\w+:\d+)$/u,
+  /^([\w.-]+\.(?:c|cc|cpp|h|hpp):\d+)(?=: .*\[\w+\/\w+\] \[\d\]$)/u,
+  /^(?:troff|tbl|mandoc): *([\w.-]+\.\w+:\d+(?::\d+)?)(?=: (?:warning|error): )/iu,
+  /^gawk: ([\w.-]+\.awk:\d+)(?=: )/u,
+  // Tools that print the source line separately from the filename.
+  /^(?:│)? +on ([\w.-]+\.tf)(?= line (\d+)(?:, in |:$))/u,
+  /^In ([\w.-]+\.(?:sh|bash|zsh|ksh))(?= line (\d+):$)/u,
+  /^.* at ([\w.-]+\.(?:pl|pm))(?= line (\d+)(?:, |\.$))/u,
+  /^mawk: ([\w.-]+\.awk)(?=: line (\d+): )/u,
+  /^([\w./~-]+\.fish)(?= \(line (\d+)\):)/u,
+  /^(?! )([\p{L}\p{M}\p{N}_./ +~-]+\.(?:sh|bash))(?=: line (\d+): )/u,
+  /^([\w./~-]+)(?=: (\d+): (?:Syntax error: |\S+: not found$|set: Illegal option |cd: can't cd to |exit: Illegal number: |shift: can't shift |arithmetic expression: |local: not in a function$|\w+: is read only$|read: arg count$|\w+: parameter not set or null$))/u,
+];
+
+function diagnosticLocation(line: string): TerminalLinkMatch | undefined {
+  // Skip speculative diagnostic parsing on minified output and long traces.
+  // Generic URL and path detection still runs on the complete row.
+  if (line.length > 4096 || (!line.includes(":") && !line.includes(" line "))) return;
+  for (const pattern of DIAGNOSTIC_LOCATIONS) {
+    const match = pattern.exec(line);
+    const text = match?.[1];
+    if (match && text) {
+      const end = match[0].length;
+      return {
+        kind: "path",
+        text: match[2] ? text + ":" + match[2] : text,
+        start: end - text.length,
+        end,
+      };
+    }
+  }
+  return;
+}
+
+export function extractTerminalLinks(
+  line: string,
+  options?: { truncated: boolean },
+): TerminalLinkMatch[] {
+  const location = options?.truncated ? undefined : diagnosticLocation(line);
+  // Only the diagnostic above can omit a separator.
+  if (!line.includes("/") && !line.includes("\\")) return location ? [location] : [];
   const urlMatches = collectMatches(line, "url", URL_PATTERN, []);
   const pathMatches = collectMatches(line, "path", FILE_PATH_PATTERN, urlMatches);
+  if (location) {
+    // A complete diagnostic replaces generic fragments within a spaced path.
+    // URLs take precedence, including ones inside the diagnostic.
+    const outside = (link: TerminalLinkMatch) =>
+      link.end <= location.start || link.start >= location.end;
+    if (urlMatches.every(outside)) {
+      return [...urlMatches, location, ...pathMatches.filter(outside)].toSorted(
+        (a, b) => a.start - b.start,
+      );
+    }
+  }
   return [...urlMatches, ...pathMatches].toSorted((a, b) => a.start - b.start);
 }
 
