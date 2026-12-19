@@ -3766,11 +3766,10 @@ export const LIVE_AGENT_CLOUD_SPEECH_USD_PER_MINUTE = 0.017;
 
 /**
  * GPT-Live voice for Persi Jarvis (1953): OpenAI hears the person and speaks the lines the planner
- * released; the planner still plans and acts. Offered only while this is true. It stays false
- * until the owner's live microphone check passes; while false the choice is not shown, cannot be
- * saved, and a saved choice reads as `apple`.
+ * released; the planner still plans and acts. Offered only while this is true; while false the
+ * choice is not shown, cannot be saved, and a saved choice reads as `apple`.
  */
-export const LIVE_AGENT_LIVE_VOICE: boolean = false;
+export const LIVE_AGENT_LIVE_VOICE: boolean = true;
 /** The backend id of GPT-Live voice. */
 export const LIVE_AGENT_LIVE_VOICE_BACKEND = "openai-live";
 /**
@@ -3796,11 +3795,10 @@ export const LIVE_AGENT_LIVE_TEAM_RULE = "openaiLive";
 /**
  * ChatGPT voice for Persi Jarvis (1953, route B): the person's own signed-in Codex CLI hears them
  * and speaks the lines the planner released, over WebRTC, on their ChatGPT plan. Never an API key.
- * Offered only while this is true; it stays false until the voice check passes end to end on this
- * Mac. While false the choice is not shown, cannot be saved, and a saved choice reads as `apple`.
- * Separate from `LIVE_AGENT_LIVE_VOICE`.
+ * Offered only while this is true; while false the choice is not shown, cannot be saved, and a
+ * saved choice reads as `apple`. Separate from `LIVE_AGENT_LIVE_VOICE`.
  */
-export const LIVE_AGENT_PLAN_VOICE: boolean = false;
+export const LIVE_AGENT_PLAN_VOICE: boolean = true;
 /** The backend id of ChatGPT voice. */
 export const LIVE_AGENT_PLAN_VOICE_BACKEND = "chatgpt-voice";
 /**

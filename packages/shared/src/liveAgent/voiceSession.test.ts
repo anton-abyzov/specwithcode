@@ -53,22 +53,22 @@ describe("ChatGPT voice contract (1953, route B)", () => {
     expect(LIVE_AGENT_PLAN_TESTED_CODEX).toContain("0.178.0");
   });
 
-  it("is off in committed code, and reads as Apple while its switch is off", () => {
-    expect(LIVE_AGENT_PLAN_VOICE).toBe(false);
-    expect(speechBackendOf(onPlan)).toBe("apple");
-    expect(speechBackendOf(onPlan, true, true, true)).toBe("apple");
+  it("is enabled in committed code, and reads as Apple while its switch is off", () => {
+    expect(LIVE_AGENT_PLAN_VOICE).toBe(true);
+    expect(speechBackendOf(onPlan)).toBe("chatgpt-voice");
+    expect(speechBackendOf(onPlan, true, true, true, false)).toBe("apple");
     expect(speechBackendOf(onPlan, true, false, true, true)).toBe("chatgpt-voice");
     expect(speechBackendOf(LIVE_AGENT_DEFAULT_CONFIG, true, false, true, true)).toBe("apple");
-    expect(speechChoiceOffered("chatgpt-voice", { cloud: true, local: true, live: true })).toBe(
-      false,
-    );
+    expect(
+      speechChoiceOffered("chatgpt-voice", { cloud: true, local: true, live: true, plan: false }),
+    ).toBe(false);
     expect(
       speechChoiceOffered("chatgpt-voice", { cloud: false, local: false, live: false, plan: true }),
     ).toBe(true);
   });
 
   it("names its own audio recipient, which no older consent covers", () => {
-    expect(speechAudioRecipients(onPlan, true, true)).toEqual([]);
+    expect(speechAudioRecipients(onPlan, true, true, false)).toEqual([]);
     const audio = speechAudioRecipients(onPlan, true, false, true);
     expect(audio).toEqual([LIVE_AGENT_PLAN_VOICE_AUDIO_RECIPIENT]);
     const recipients = ["OpenAI", LIVE_AGENT_PLAN_VOICE_AUDIO_RECIPIENT];

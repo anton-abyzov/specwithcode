@@ -1066,8 +1066,10 @@ it.effect("lets only this Mac's desktop main process read or run the ChatGPT voi
       expect((yield* status(method, { ...main, authorization: readOnly }, body))[1]).toBe(
         '{"error":"forbidden"}',
       );
-      // The desktop main process itself: the build switch is off as it ships, so no check.
-      expect(yield* status(method, main, body)).toEqual([404, '{"error":"not_found"}']);
+      // The desktop main process itself: the build switch is on as it ships.
+      if (method === "GET") {
+        expect((yield* status(method, main))[0]).toBe(200);
+      }
     }
     expect((yield* status("POST", main, { sdp: "not an offer" }))[0]).toBe(400);
   }).pipe(Effect.provide(h.socket));

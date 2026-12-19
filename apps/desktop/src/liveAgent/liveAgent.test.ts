@@ -8841,8 +8841,8 @@ describe("a session on this Mac", () => {
     const hello = () => wire.received.find((request) => request.op === "hello")!;
 
     it("sends no audio anywhere while the build switch is off or the helper cannot stream", async () => {
-      // The default build: the saved choice reads as the recognizer on this Mac.
-      const off = await begin(undefined, ["liveVoice"]);
+      // With the build switch off: the saved choice reads as the recognizer on this Mac.
+      const off = await begin(false, ["liveVoice"]);
       expect(hello()).not.toHaveProperty("speechBackend");
       await off.sessions.listen(true);
       wire.socket.push(encodeHelperMessage({ event: "voiceIn", seq: 1, pcm: "AAAAAAAAAAA=" })!);
@@ -9155,7 +9155,7 @@ describe("a session on this Mac", () => {
     const hello = () => wire.received.find((request) => request.op === "hello")!;
 
     it("opens no window and sends no audio while the build switch is off", async () => {
-      const off = await begin(undefined, ["liveVoice"]);
+      const off = await begin(false, ["liveVoice"]);
       expect(hello()).not.toHaveProperty("speechBackend");
       await off.sessions.listen(true);
       wire.socket.push(encodeHelperMessage({ event: "voiceIn", seq: 1, pcm: "AAAAAAAAAAA=" })!);
