@@ -9,6 +9,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { EnvironmentThreadShell } from "./models.ts";
 import {
+  buildDependencyTimeline,
   buildThreadDependencyGraph,
   classifyCanonicalThreadStatus,
   evaluateLifecycleSummary,
@@ -458,5 +459,142 @@ describe("buildThreadDependencyGraph inactive recorded peer dependencies", () =>
     expect(depResolvedWithChild?.activeNodes.map((n) => n.key)).not.toContain(
       peerWithChildNode?.key,
     );
+  });
+
+  it("preserves planned, paused/snoozed, and held-queue peer statuses and timeline labels", () => {
+    const plannedPeer = makeThread({
+      id: "thread:peer-planned" as ThreadId,
+      title: "Never Started Peer",
+      runtime: null,
+      latestRun: null,
+    });
+    const idleRuntimePlannedPeer = makeThread({
+      id: "thread:peer-planned-idle" as ThreadId,
+      title: "Idle Runtime Planned Peer",
+      runtime: {
+        status: "idle",
+        activeRunId: null,
+        providerInstanceId: "claudeAgent" as ProviderInstanceId,
+        providerName: "Claude",
+        lastError: null,
+        lastErrorClass: null,
+        updatedAt: "2026-12-18T16:40:00.000Z",
+      },
+      latestRun: null,
+    });
+    const pausedPeer = makeThread({
+      id: "thread:peer-paused" as ThreadId,
+      title: "Snoozed Peer",
+      snoozedUntil: "2026-12-18T18:00:00.000Z",
+    });
+    const heldPeer = makeThread({
+      id: "thread:peer-held" as ThreadId,
+      title: "Held Queue Peer",
+      heldQueuedCount: 2,
+    });
+
+    const makeSource = (id: string, peerId: string, reason: string) =>
+      makeThread({
+        id: id as ThreadId,
+        title: `Source ${id}`,
+        lifecycleSummary: makeCurrentSummary({
+          obligations: [
+            {
+              kind: "dependency",
+              reason,
+              owner: peerId,
+              nextEvent: `Receive handoff from ${peerId}`,
+              needsUserOutput: false,
+            },
+          ],
+          obligationCount: 1,
+        }),
+      });
+
+    const srcPlanned = makeSource("thread:src-planned", "thread:peer-planned", "Awaiting draft");
+    const srcPlannedIdle = makeSource(
+      "thread:src-planned-idle",
+      "thread:peer-planned-idle",
+      "Awaiting idle draft",
+    );
+    const srcPaused = makeSource(
+      "thread:src-paused",
+      "thread:peer-paused",
+      "Awaiting snoozed peer",
+    );
+    const srcHeld = makeSource("thread:src-held", "thread:peer-held", "Awaiting held peer");
+
+    const roots = [srcPlanned, srcPlannedIdle, srcPaused, srcHeld];
+    const shells = [...roots, plannedPeer, idleRuntimePlannedPeer, pausedPeer, heldPeer];
+    const graph = buildThreadDependencyGraph({ roots, shells, nowMs: NOW });
+
+    // Never-started peers (both runtime: null and runtime.status: "idle") -> "planned"
+    const depPlanned = graph.get(`${ENV}:thread:src-planned`);
+    expect(depPlanned?.activeCount).toBe(1);
+    expect(depPlanned?.nodes.find((n) => n.threadId === "thread:peer-planned")).toMatchObject({
+      kind: "thread_wait",
+      status: "planned",
+      detail: "Thread has not run yet.",
+    });
+
+    const depPlannedIdle = graph.get(`${ENV}:thread:src-planned-idle`);
+    expect(depPlannedIdle?.activeCount).toBe(1);
+    expect(
+      depPlannedIdle?.nodes.find((n) => n.threadId === "thread:peer-planned-idle"),
+    ).toMatchObject({
+      kind: "thread_wait",
+      status: "planned",
+      detail: "Thread has not run yet.",
+    });
+
+    // Snoozed / paused peer -> "paused"
+    const depPaused = graph.get(`${ENV}:thread:src-paused`);
+    expect(depPaused?.activeCount).toBe(1);
+    const pausedNode = depPaused?.nodes.find((n) => n.threadId === "thread:peer-paused");
+    expect(pausedNode).toMatchObject({
+      kind: "thread_wait",
+      status: "paused",
+    });
+    expect(pausedNode?.detail).toContain("snoozed");
+
+    // Held-queue peer -> "stopped" with held queue detail
+    const depHeld = graph.get(`${ENV}:thread:src-held`);
+    expect(depHeld?.activeCount).toBe(1);
+    const heldNode = depHeld?.nodes.find((n) => n.threadId === "thread:peer-held");
+    expect(heldNode).toMatchObject({
+      kind: "thread_wait",
+      status: "stopped",
+    });
+    expect(heldNode?.detail).toContain("2 queued messages held");
+
+    // Timeline labels and groups match canonical taxonomy
+    const statuses = new Map(
+      roots.map((t) => [
+        `${ENV}:${t.id}`,
+        classifyCanonicalThreadStatus({
+          thread: t,
+          dependencies: graph.get(`${ENV}:${t.id}`),
+          nowMs: NOW,
+        }),
+      ]),
+    );
+    const timeline = buildDependencyTimeline({
+      threads: roots,
+      statuses,
+      dependencies: graph,
+      nowMs: NOW,
+    });
+    expect(timeline.rows.find((r) => r.threadId === "thread:peer-planned")).toMatchObject({
+      statusLabel: "Planned",
+      group: "Planned",
+    });
+    expect(timeline.rows.find((r) => r.threadId === "thread:peer-paused")).toMatchObject({
+      statusLabel: "Paused",
+      group: "Stopped",
+    });
+    expect(timeline.rows.find((r) => r.threadId === "thread:peer-held")).toMatchObject({
+      statusLabel: "Stopped",
+      group: "Stopped",
+    });
   });
 });

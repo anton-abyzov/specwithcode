@@ -27,19 +27,23 @@ import {
 } from "./projectAttention.ts";
 import { threadLostWork, type ThreadDelegationState } from "./threadDelegation.ts";
 import {
+  detectOomFailure,
   evaluateLifecycleSummary,
   extractLifecycleThreadRefs,
   formatObligationDetail,
   formatObligationWaitLabel,
+  formatRunFailureReason,
   GATE_LABELS,
   isThreadPaused,
 } from "./threadLifecycleStatus.ts";
 
 export {
+  detectOomFailure,
   evaluateLifecycleSummary,
   extractLifecycleThreadRefs,
   formatObligationDetail,
   formatObligationWaitLabel,
+  formatRunFailureReason,
   GATE_LABELS,
   isThreadPaused,
 } from "./threadLifecycleStatus.ts";
@@ -138,6 +142,8 @@ export type DependencyNodeStatus =
   | "failed"
   | "stalled"
   | "stopped"
+  | "paused"
+  | "planned"
   | "completed"
   | "unknown";
 
@@ -205,39 +211,6 @@ export interface CanonicalThreadStatus {
 }
 
 const MAX_DEPENDENCY_DEPTH = 8;
-
-const EXPLICIT_OOM_PATTERN =
-  /\b(?:ENOMEM|OOM(?:Killed)?|out of memory|exit(?:ed with)? code 137|heap out of memory|(?:heap|memory|js|v8|wasm)\s+allocation failed|memory limit(?: exceeded)?)\b/iu;
-const OOM_CONTEXT_TERM =
-  /(?:\boom(?:[-_\s]?kill(?:er|ed)?)?\b|\b(?:out of|insufficient|low|exhausted|exceeded)\s+(?:memory|ram|heap)\b|\b(?:memory|ram|heap)\s+(?:exhausted|exceeded|limit|pressure|shortage|full|cap|killer)\b|\bcgroup\b.*\b(?:memory|oom)\b)/iu;
-const SIGKILL_PATTERN = /\b(?:SIGKILL|killed by signal 9|signal 9)\b/iu;
-const TIMEOUT_ERROR_PATTERN = /\b(?:timeout|timed out|deadline exceeded)\b/iu;
-
-/** True when a provider/runtime error message indicates an out-of-memory / RAM crash. */
-export function detectOomFailure(lastError: string | null | undefined): boolean {
-  if (typeof lastError !== "string") return false;
-  if (EXPLICIT_OOM_PATTERN.test(lastError)) return true;
-  return (
-    SIGKILL_PATTERN.test(lastError) &&
-    OOM_CONTEXT_TERM.test(lastError) &&
-    !TIMEOUT_ERROR_PATTERN.test(lastError)
-  );
-}
-
-/**
- * Concise, human-readable failure reason for tooltips and error cues.
- * Surfaces expired sign-in and out-of-memory crashes clearly.
- */
-export function formatRunFailureReason(lastError: string | null | undefined): string | null {
-  const text = lastError?.replace(/\s+/gu, " ").trim();
-  if (!text) return null;
-  if (/token_expired|token is expired|401 Unauthorized/iu.test(text))
-    return "The provider's sign-in expired. Sign in again on that machine.";
-  if (detectOomFailure(text))
-    return "Out of memory (RAM limit). Close unused sessions or retry on a machine with more memory.";
-  const sentence = text.replace(/^Provider error after \d+\/\d+ retries:\s*/iu, "");
-  return sentence.length > 140 ? `${sentence.slice(0, 139).trimEnd()}…` : sentence;
-}
 
 /** True when the thread's latest run was explicitly stopped/cancelled/interrupted and is not active. */
 export function isThreadStopped(
@@ -813,7 +786,12 @@ function classifyDependencyShellStatus(
       : "working";
   }
   if (threadLostWork(thread) !== null) return "stalled";
-  if (isThreadStopped(thread) || subStatus === "cancelled" || subStatus === "interrupted")
+  if (
+    isThreadStopped(thread) ||
+    (thread.heldQueuedCount ?? 0) > 0 ||
+    subStatus === "cancelled" ||
+    subStatus === "interrupted"
+  )
     return "stopped";
   if (
     !isThreadHeldIdle(thread) &&
@@ -828,13 +806,18 @@ function classifyDependencyShellStatus(
       lifecycle?.kind === "unknown" ||
       lifecycle?.kind === "expired" ||
       lifecycle?.kind === "superseded"
-    ) {
+    )
       return "unknown";
-    }
-    if (lifecycle?.kind === "waiting_obligation" || lifecycle?.kind === "waiting_gate") {
+    if (lifecycle?.kind === "waiting_obligation" || lifecycle?.kind === "waiting_gate")
       return "waiting";
-    }
   }
+  if (nowMs !== undefined && isThreadPaused(thread, nowMs)) return "paused";
+  if (
+    thread.latestRun === null &&
+    (thread.runtime === null || thread.runtime.status === "idle") &&
+    thread.source?.nativeSubagentStatus !== "completed"
+  )
+    return "planned";
   return "completed";
 }
 
@@ -848,54 +831,45 @@ function dependencyTargetDetail(
   unreachable: ReadonlySet<string> | undefined,
   nowMs: number,
 ): string | null {
-  switch (rawStatus) {
-    case "failed":
-      return target.runtime?.lastError
-        ? formatRunFailureReason(target.runtime.lastError)
-        : "Run failed.";
-    case "stopped": {
-      const targetLifecycle = evaluateLifecycleSummary(target, nowMs);
-      if (targetLifecycle?.kind === "stopped") {
-        return formatObligationDetail(targetLifecycle.obligation);
-      }
-      if (target.runtime?.lastError) {
-        return formatRunFailureReason(target.runtime.lastError);
-      }
-      return resolveIdleReason(target, undefined, nowMs).detail;
-    }
-    case "stalled": {
-      const lost = threadLostWork(target);
-      if (lost !== null) {
-        return `Background work (${lost}) was interrupted by a restart or update.`;
-      }
-      const health = threadRunHealth(target, nowMs);
-      return health?.state === "stalled"
-        ? `No activity for ${Math.max(1, Math.round(health.idleMs / 60_000))}m.`
-        : "Run stalled.";
-    }
-    case "unknown": {
-      if (unreachable?.has(target.environmentId)) {
-        return "Machine offline.";
-      }
-      const targetLifecycle = evaluateLifecycleSummary(target, nowMs);
-      if (targetLifecycle?.kind === "unknown") {
-        return formatObligationDetail(targetLifecycle.obligation);
-      }
-      if (targetLifecycle?.kind === "expired") {
-        return "Delivery evidence expired.";
-      }
-      if (targetLifecycle?.kind === "superseded") {
-        return "Delivery evidence superseded by a newer turn.";
-      }
-      return "Status unknown.";
-    }
-    case "completed":
-      if (target.archivedAt !== null) return "Archived.";
-      if (target.settledOverride === "settled") return "Resolved.";
-      return "Completed.";
-    default:
-      return null;
+  if (rawStatus === "failed") {
+    return target.runtime?.lastError
+      ? formatRunFailureReason(target.runtime.lastError)
+      : "Run failed.";
   }
+  if (rawStatus === "stopped") {
+    const targetLifecycle = evaluateLifecycleSummary(target, nowMs);
+    if (targetLifecycle?.kind === "stopped")
+      return formatObligationDetail(targetLifecycle.obligation);
+    if (target.runtime?.lastError) return formatRunFailureReason(target.runtime.lastError);
+    return resolveIdleReason(target, undefined, nowMs).detail;
+  }
+  if (rawStatus === "paused" || rawStatus === "planned") {
+    return resolveIdleReason(target, undefined, nowMs).detail;
+  }
+  if (rawStatus === "stalled") {
+    const lost = threadLostWork(target);
+    if (lost !== null) return `Background work (${lost}) was interrupted by a restart or update.`;
+    const health = threadRunHealth(target, nowMs);
+    return health?.state === "stalled"
+      ? `No activity for ${Math.max(1, Math.round(health.idleMs / 60_000))}m.`
+      : "Run stalled.";
+  }
+  if (rawStatus === "unknown") {
+    if (unreachable?.has(target.environmentId)) return "Machine offline.";
+    const tl = evaluateLifecycleSummary(target, nowMs);
+    if (tl?.kind === "unknown") return formatObligationDetail(tl.obligation);
+    if (tl?.kind === "expired") return "Delivery evidence expired.";
+    if (tl?.kind === "superseded") return "Delivery evidence superseded by a newer turn.";
+    return "Status unknown.";
+  }
+  if (rawStatus === "completed") {
+    return target.archivedAt !== null
+      ? "Archived."
+      : target.settledOverride === "settled"
+        ? "Resolved."
+        : "Completed.";
+  }
+  return null;
 }
 
 function defaultIsSubagent(

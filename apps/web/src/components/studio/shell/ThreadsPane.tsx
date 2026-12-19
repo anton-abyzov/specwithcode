@@ -50,10 +50,7 @@ import { useLocalStorage } from "../../../hooks/useLocalStorage";
 import { PULL_REQUEST_STATE_PRESENTATION } from "../../pullRequest/pullRequestIcons";
 import { useLifecycleNow } from "../../../hooks/useLifecycleNow";
 import { sessionStateSince } from "../../../studio/overviewModel";
-import {
-  threadAttentionNote,
-  type ProjectThreadGroup,
-} from "../../../studio/projectWorkspaceModel";
+import { threadAttentionNote } from "../../../studio/projectWorkspaceModel";
 import { paneWords, withPinnedTopics } from "../../../studio/assistantTerms";
 import { threadLocation } from "../../../studio/threadLocation";
 import { paneAsks } from "../../../studio/threadsPaneAsks";
@@ -89,7 +86,6 @@ import {
   THREAD_SORT_LABELS,
   THREAD_SORTS,
   THREAD_TONE_LABELS,
-  attentionActionWord,
   hiddenWaiting,
   threadRowLead,
   threadAttentionOpenTarget,
@@ -170,11 +166,13 @@ function depNodeDotTone(status: DependencyNodeStatus): string {
     case "unknown":
       return "unknown";
     case "stopped":
+    case "paused":
+    case "planned":
       return "idle";
   }
 }
 
-function displayedDependencyNodes(dep: ThreadDependencySummary | undefined): {
+export function displayedDependencyNodes(dep: ThreadDependencySummary | undefined): {
   readonly nodes: readonly ThreadDependencyNode[];
   readonly chain: boolean;
   readonly overflow: number;
@@ -186,6 +184,19 @@ function displayedDependencyNodes(dep: ThreadDependencySummary | undefined): {
       chain: true,
       overflow: Math.max(0, dep.activeNodes.length - dep.primaryChain.length),
     };
+  }
+  if (dep.primaryChain.length === 1 && dep.primaryChain[0]?.kind === "external_wait") {
+    const primary = dep.primaryChain[0];
+    const peerChild = dep.nodes.find(
+      (node) => node.parentKey === primary.key && node.kind === "thread_wait",
+    );
+    if (peerChild) {
+      return {
+        nodes: [primary, peerChild],
+        chain: true,
+        overflow: Math.max(0, dep.activeNodes.length - 1),
+      };
+    }
   }
   const limit = 3;
   return {
@@ -1826,6 +1837,17 @@ export function ThreadsPane({
                                   {displayed.nodes.map((node, idx) => {
                                     const clickable =
                                       node.threadId !== null && node.environmentId !== null;
+                                    const inactivePeerDetail =
+                                      node.kind === "thread_wait" &&
+                                      node.detail &&
+                                      node.status !== "working" &&
+                                      node.status !== "waiting" &&
+                                      node.status !== "needs_you"
+                                        ? node.detail
+                                        : null;
+                                    const chipText = inactivePeerDetail
+                                      ? `${node.label} · ${inactivePeerDetail}`
+                                      : node.label;
                                     const chip = clickable ? (
                                       <button
                                         type="button"
@@ -1841,7 +1863,7 @@ export function ThreadsPane({
                                           data-tone={depNodeDotTone(node.status)}
                                           aria-hidden
                                         />
-                                        <span>{node.label}</span>
+                                        <span>{chipText}</span>
                                       </button>
                                     ) : (
                                       <span
@@ -1854,7 +1876,7 @@ export function ThreadsPane({
                                           data-tone={depNodeDotTone(node.status)}
                                           aria-hidden
                                         />
-                                        <span>{node.label}</span>
+                                        <span>{chipText}</span>
                                       </span>
                                     );
                                     return (

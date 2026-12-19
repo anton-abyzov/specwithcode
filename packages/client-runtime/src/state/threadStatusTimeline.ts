@@ -82,6 +82,8 @@ function nodeTone(status: DependencyNodeStatus): DependencyTimelineRow["tone"] {
     case "unknown":
       return "unknown";
     case "stopped":
+    case "paused":
+    case "planned":
       return "idle";
   }
 }
@@ -100,6 +102,10 @@ function nodeStatusLabel(node: ThreadDependencyNode): string {
       return "Stalled";
     case "stopped":
       return "Stopped";
+    case "paused":
+      return "Paused";
+    case "planned":
+      return "Planned";
     case "completed":
       return "Done";
     case "unknown":
@@ -274,11 +280,13 @@ export function buildDependencyTimeline(input: {
             ? "Resolved"
             : node.status === "failed" || node.status === "stalled"
               ? "Failed"
-              : node.status === "stopped"
+              : node.status === "stopped" || node.status === "paused"
                 ? "Stopped"
-                : node.status === "unknown"
-                  ? "Unknown"
-                  : "Finished",
+                : node.status === "planned"
+                  ? "Planned"
+                  : node.status === "unknown"
+                    ? "Unknown"
+                    : "Finished",
         statusLabel: nodeStatusLabel(node),
         tone: nodeTone(node.status),
         depth: node.depth,
