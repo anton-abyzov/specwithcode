@@ -28,7 +28,13 @@ import {
   startScreenShareViewer,
 } from "@specweave-studio/shared/screenShareChannel";
 
-import type { HelperEvent, ScreenControlStart } from "./screenControl.logic.ts";
+import type {
+  HelperEvent,
+  ScreenControlStart,
+  ScreenControlGate,
+  ScreenControlConfig,
+  ScreenControlUnlockResult,
+} from "./screenControl.logic.ts";
 import {
   ScreenShareSessions,
   type ScreenShareBannerView,
@@ -76,6 +82,7 @@ export function rig(options?: {
   readonly supported?: boolean;
   /** 1519: the machine can be controlled (helper here, Accessibility on). */
   readonly control?: boolean;
+  readonly lockScreen?: boolean;
   /**
    * 1519: starts the helper another way, such as the real helper adapter with a fake process,
    * in place of the fake link below.
@@ -153,6 +160,14 @@ export function rig(options?: {
     heldStart: null as Promise<void> | null,
     controlled: false,
     starts: 0,
+    configs: [] as ScreenControlConfig[],
+    onGate: null as ((gate: ScreenControlGate) => void) | null,
+    unlocks: [] as Uint8Array[],
+    result: { ok: false, reason: "still_locked" } as ScreenControlUnlockResult,
+    relocks: 0,
+    leaves: 0,
+    orphans: 0,
+    helperGate3: options?.lockScreen === true,
     posted: [] as Array<ReadonlyArray<HelperEvent>>,
     keeps: 0,
     releases: [] as Array<{
@@ -265,6 +280,7 @@ export function rig(options?: {
       : {
           control: {
             list: "device_control",
+            lockScreen: options.lockScreen === true,
             status: () => {
               control.statusChecks += 1;
               return Promise.resolve(control.available ? null : control.blockedBy);
@@ -272,6 +288,7 @@ export function rig(options?: {
             start: async (events) => {
               control.starts += 1;
               control.onBlocked = events.onBlocked;
+              control.onGate = events.onGate ?? null;
               control.onExit = events.onExit;
               control.onApps = events.onApps ?? null;
               control.onActionDone = events.onActionDone ?? null;
@@ -284,6 +301,13 @@ export function rig(options?: {
                   kind: control.startResult,
                   ...(control.startExited === null ? {} : { exited: control.startExited }),
                 } as ScreenControlStart;
+              if (control.helperGate3) {
+                const locked = state.lockState === "locked";
+                events.onGate?.(
+                  locked ? "lock_screen" : state.lockState === "unknown" ? "locked" : null,
+                );
+                events.onBlocked(state.lockState === "unlocked" ? null : "locked");
+              }
               return {
                 kind: "ok",
                 link: {
@@ -308,16 +332,37 @@ export function rig(options?: {
                     control.typingStops += 1;
                   },
                   // 1958: a helper from before gate 3 by default: no lock screen, no Unlock.
-                  lockScreen: false,
-                  configure: () => {},
-                  unlock: (unlockRecord) => {
-                    unlockRecord.fill(0);
-                    return Promise.resolve({ ok: false, reason: "not_lock_screen" });
+                  lockScreen: control.helperGate3,
+                  configure: (config) => {
+                    control.configs.push(config);
                   },
-                  relock: () => Promise.resolve(false),
-                  leaveUnlocked: () => Promise.resolve(false),
-                  lockState: () => Promise.resolve(null),
-                  keepAlive: () => {},
+                  unlock: (unlockRecord) => {
+                    control.unlocks.push(unlockRecord);
+                    unlockRecord.fill(0);
+                    if (control.result.ok) state.lockState = "unlocked";
+                    return Promise.resolve(control.result);
+                  },
+                  relock: () => {
+                    control.relocks++;
+                    return Promise.resolve(true);
+                  },
+                  leaveUnlocked: () => {
+                    control.leaves++;
+                    return Promise.resolve(true);
+                  },
+                  lockState: () =>
+                    Promise.resolve(
+                      control.helperGate3
+                        ? {
+                            screenLocked:
+                              state.lockState === "unknown" ? null : state.lockState === "locked",
+                            lockScreen: state.lockState === "locked",
+                          }
+                        : null,
+                    ),
+                  keepAlive: () => {
+                    control.keeps++;
+                  },
                   stop: () => {
                     control.stops += 1;
                     const held = control.heldExit;
@@ -337,7 +382,10 @@ export function rig(options?: {
               control.orphaned.push(held);
               return control.heldOrphanRelease ?? Promise.resolve(true);
             },
-            relockOrphaned: () => Promise.resolve(null),
+            relockOrphaned: () => {
+              control.orphans++;
+              return Promise.resolve(state.lockState === "locked");
+            },
             controlled: (on) => {
               control.controlled = on;
             },
@@ -453,13 +501,27 @@ export async function connect(
       else throw new Error(`record ${record.type} a viewer does not read`);
     }
   };
-  const tell = async (type: number, body: unknown) => {
-    const record = await sealer.seal(type, encoder.encode(JSON.stringify(body)));
+  const tellBytes = async (type: number, bytes: Uint8Array<ArrayBuffer>) => {
+    const record = await sealer.seal(type, bytes);
     r.sessions.received(sid, wire(SCREEN_SHARE_WIRE.sealed, record));
     await drain();
   };
+  const tell = (type: number, body: unknown) =>
+    tellBytes(type, encoder.encode(JSON.stringify(body)));
   await drain();
-  return { code: answer.code, states, frames, controls, replies, typed, drain, tell, sealer, sid };
+  return {
+    code: answer.code,
+    states,
+    frames,
+    controls,
+    replies,
+    typed,
+    drain,
+    tell,
+    tellBytes,
+    sealer,
+    sid,
+  };
 }
 
 /** A viewer that already knows the machine, allowed once by a person who authenticated. */

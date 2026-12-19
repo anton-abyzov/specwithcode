@@ -203,7 +203,7 @@ export const bannerHtml = (view: ScreenShareBannerView): string => {
 #stop { background: #fff; color: #1a1a1a; font-weight: 600; padding: 4px 14px; -webkit-app-region: no-drag; }
 ${DOT_STYLE}`,
     `<main id="bar" role="status">
-<span id="who"><span id="name">${banner.name}</span><span id="fixed">${banner.id} is ${view.controlling === true ? "controlling" : "viewing"} this screen</span></span>
+<span id="who"><span id="name">${banner.name}</span><span id="fixed">${banner.id} ${view.unlocked && view.controlling ? "unlocked this Mac and is controlling it" : view.controlling ? "is controlling this screen" : "is viewing this screen"}</span></span>
 <span id="elapsed">00:00</span><span class="gap"></span><button id="stop">Stop</button>
 </main>`,
     { window: "banner", started: String(view.startedAt) },
