@@ -290,11 +290,11 @@ export function PlanChoicePanel({
                 title={entry.label}
                 {...(entry.ultrafast ? { tag: tx("Ultrafast") } : {})}
                 {...(entry.id === fastest && entry.result === "recommended"
-                  ? { badge: tx("Recommended, fastest") }
+                  ? { badge: tx("Recommended for planning, fastest") }
                   : entry.id === fastest
-                    ? { badge: tx("Fastest") }
+                    ? { badge: tx("Fastest for planning") }
                     : entry.result === "recommended"
-                      ? { badge: tx("Recommended") }
+                      ? { badge: tx("Recommended for planning") }
                       : {})}
                 note={
                   planModelStepMs(entry.id) === null
@@ -318,7 +318,7 @@ export function PlanChoicePanel({
           <span id="plan-tier-label">{tx("Speed")}</span>
           <InfoTip label={tx("About {topic}", { topic: tx("Speed") })}>
             {tx(
-              "Standard is the normal rate. Faster answers sooner but uses up your plan’s allowance sooner. Ultrafast answers fastest and uses it fastest, on models that offer it. A model without Ultrafast runs at Faster, or Standard. None of them buys credits.",
+              "Standard is the normal rate. Faster answers sooner but uses up your plan’s allowance sooner. Ultrafast uses it fastest, on models that offer it. A model without Ultrafast runs at Faster, or Standard. None of them buys credits.",
             )}
           </InfoTip>
           {/* Said on the heading's own line, so the cards stay their usual height. */}
@@ -327,7 +327,7 @@ export function PlanChoicePanel({
               className="ml-auto text-xs font-normal text-muted-foreground"
               data-plan-recommended-tier
             >
-              {tx("Recommended for {model}: {tier}", {
+              {tx("Recommended speed for {model}: {tier}", {
                 model: chosen.label,
                 tier: tx(LIVE_AGENT_PLAN_TIER_TEXT[recommended].label),
               })}
