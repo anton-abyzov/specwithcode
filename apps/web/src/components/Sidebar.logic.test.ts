@@ -2486,11 +2486,11 @@ describe("Working shelf (beta)", () => {
         goalObligationCount: 0,
         goalObligations: [],
         gates: {
-          push: "passed" as const,
-          merge: "passed" as const,
-          deployment: "passed" as const,
-          deliverable: "passed" as const,
-          verification: "passed" as const,
+          push: "verified" as const,
+          merge: "verified" as const,
+          deployment: "verified" as const,
+          deliverable: "verified" as const,
+          verification: "verified" as const,
         },
         pendingGates: [],
         scopedDeploymentExempt: false,
@@ -2505,7 +2505,7 @@ describe("Working shelf (beta)", () => {
           obligationCount: 1,
           obligations: [
             {
-              kind: "waiting" as const,
+              kind: "dependency" as const,
               reason: "Await release verification",
               owner: "release-bot",
               nextEvent: "Release verified",
@@ -2519,7 +2519,7 @@ describe("Working shelf (beta)", () => {
         resolveSidebarThreadStatus(
           {
             ...waitingOb,
-            latestRun: { ...waitingOb.latestRun, status: "stopped" as const },
+            latestRun: { ...waitingOb.latestRun, status: "interrupted" as const },
           },
           { nowMs },
         ),
@@ -2532,7 +2532,7 @@ describe("Working shelf (beta)", () => {
           obligationCount: 1,
           obligations: [
             {
-              kind: "waiting" as const,
+              kind: "user_action" as const,
               reason: "Approve production cutover",
               owner: "owner",
               nextEvent: "Owner approval",

@@ -55,7 +55,9 @@ export type LifecycleSummaryEvaluation =
   | { readonly kind: "verified_unsettled"; readonly summary: ThreadLifecycleSummary };
 
 export function evaluateLifecycleSummary(
-  thread: Pick<EnvironmentThreadShell, "latestRun" | "lifecycleSummary" | "source">,
+  thread: Pick<EnvironmentThreadShell, "latestRun" | "lifecycleSummary"> & {
+    readonly source?: EnvironmentThreadShell["source"] | null | undefined;
+  },
   nowMs: number,
 ): LifecycleSummaryEvaluation | null {
   const summary = thread.lifecycleSummary ?? thread.source?.lifecycleSummary ?? null;

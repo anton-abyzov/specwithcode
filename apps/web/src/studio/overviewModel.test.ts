@@ -693,11 +693,11 @@ describe("native shells and explicit instance selection", () => {
       } as EnvironmentThreadShell["runtime"],
     });
     const cleanGates = {
-      push: "passed",
-      merge: "passed",
-      deployment: "passed",
-      deliverable: "passed",
-      verification: "passed",
+      push: "verified",
+      merge: "verified",
+      deployment: "verified",
+      deliverable: "verified",
+      verification: "verified",
     } as const;
     const waitingObligation = shell({
       id: "ob-wait" as never,
@@ -720,7 +720,7 @@ describe("native shells and explicit instance selection", () => {
         obligationCount: 1,
         obligations: [
           {
-            kind: "waiting",
+            kind: "dependency",
             reason: "Wait for merge checks",
             owner: "ci-runner",
             nextEvent: "Merge checks pass",

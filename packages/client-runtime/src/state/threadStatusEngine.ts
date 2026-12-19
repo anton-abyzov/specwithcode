@@ -346,6 +346,7 @@ export function hasReportedDependencyWait(thread: {
 export function resolveIdleReason(
   thread: EnvironmentThreadShell,
   delegation?: ThreadDelegationState,
+  // @effect-diagnostics-next-line globalDate:off
   nowMs: number = Date.now(),
 ): IdleReasonDetail {
   if (thread.runtime?.status === "failed") {
@@ -528,6 +529,7 @@ export function classifyCanonicalThreadStatus(
   input: CanonicalThreadStatusInput,
 ): CanonicalThreadStatus {
   const { thread, attentionRoot, delegation, dependencies } = input;
+  // @effect-diagnostics-next-line globalDate:off
   const nowMs = input.nowMs ?? Date.now();
   if (thread.archivedAt !== null) {
     return makeStatus("resolved", { label: "Resolved" });

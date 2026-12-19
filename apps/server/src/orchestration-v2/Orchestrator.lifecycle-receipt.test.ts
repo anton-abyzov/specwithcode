@@ -725,7 +725,6 @@ it.effect(
                   },
                   forkedFrom: {
                     type: "node",
-                    threadId: parentThreadId,
                     nodeId: taskId,
                   },
                   createdAt: now,
@@ -750,7 +749,7 @@ it.effect(
                   id: taskId,
                   threadId: parentThreadId,
                   runId: parentRun.id,
-                  parentNodeId: parentRun.rootNodeId,
+                  parentNodeId: parentRun.rootNodeId ?? NodeId.make(`receipt:root:${name}`),
                   origin: "app_owned",
                   createdBy: "agent",
                   driver: adapter.driver,

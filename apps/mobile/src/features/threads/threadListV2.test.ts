@@ -2302,11 +2302,11 @@ describe("Working section beta", () => {
   it("maps recorded lifecycle obligations, stopped, paused, and expired receipts consistently on mobile", () => {
     const nowMs = Date.parse("2026-06-02T12:00:00.000Z");
     const cleanGates = {
-      push: "passed" as const,
-      merge: "passed" as const,
-      deployment: "passed" as const,
-      deliverable: "passed" as const,
-      verification: "passed" as const,
+      push: "verified" as const,
+      merge: "verified" as const,
+      deployment: "verified" as const,
+      deliverable: "verified" as const,
+      verification: "verified" as const,
     };
     const baseSummary = {
       threadLifecycleRevision: "rev-1",
@@ -2342,7 +2342,7 @@ describe("Working section beta", () => {
         obligationCount: 1,
         obligations: [
           {
-            kind: "waiting",
+            kind: "dependency",
             reason: "Waiting on release bot",
             owner: "release-bot",
             nextEvent: "Release live",
@@ -2362,7 +2362,7 @@ describe("Working section beta", () => {
         obligationCount: 1,
         obligations: [
           {
-            kind: "waiting",
+            kind: "dependency",
             reason: "Confirm cutover",
             owner: "owner",
             nextEvent: "User confirmation",

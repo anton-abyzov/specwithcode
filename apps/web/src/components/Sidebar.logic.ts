@@ -1126,7 +1126,7 @@ export function resolveSidebarThreadStatus(
       {
         latestRun: thread.latestRun ?? null,
         lifecycleSummary: thread.lifecycleSummary ?? null,
-        source: thread.source ?? null,
+        source: thread.source ?? undefined,
       },
       options?.nowMs ?? Date.now(),
     );

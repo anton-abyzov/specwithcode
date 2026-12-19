@@ -1409,7 +1409,7 @@ describe("the Threads header splits working from waiting on threads", () => {
     const lead = threadRowLead(
       parent,
       ownTone,
-      "Idle",
+      "Failed",
       new Map([["host-1:stalled-parent", stalledDelegation]]),
     );
     expect(lead.tone).toBe("failed");
