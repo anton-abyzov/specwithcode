@@ -8,6 +8,7 @@ const app = NodePath.resolve(fixture, "../..");
 const repo = NodePath.resolve(app, "../..");
 const mocks = NodePath.join(fixture, "mocks.tsx");
 const recoverySettings = NodePath.join(fixture, "recovery-settings.ts");
+const session = NodePath.join(fixture, "session-fixture.ts");
 const remoteWorkers = NodePath.join(fixture, "remote-workers-fixture.ts");
 const stubs = [
   "lib/archivedThreadsState",
@@ -16,7 +17,6 @@ const stubs = [
   "state/entities",
   "state/shell",
   "state/environments",
-  "state/session",
   "state/query",
   "state/use-atom-command",
   "state/use-atom-query-runner",
@@ -66,6 +66,7 @@ const server = await createServer({
               : null;
         if (target === null) return;
         const resolved = target.replace(/\.(tsx?|jsx?)$/, "");
+        if (resolved === NodePath.join(app, "src/state/session")) return session;
         if (
           resolved === NodePath.join(app, "src/hooks/useSettings") &&
           importer !== recoverySettings
