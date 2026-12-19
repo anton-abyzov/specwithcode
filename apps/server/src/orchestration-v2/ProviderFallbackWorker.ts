@@ -1,3 +1,11 @@
+import { CommandReceiptStoreV2 } from "./CommandReceiptStore.ts";
+import { makeRecoveryStore } from "./fallbackRecoveryState.ts";
+import {
+  FallbackBeforeSend,
+  higherStaleSources,
+  makeUsageReader,
+  needsUsageRead,
+} from "./fallbackRecovery.ts";
 import { teamRulesFilterProviders } from "@specweave-studio/shared/teamRules";
 import { teamRulesForFolder } from "../teamRules/TeamRules.ts";
 import { stringifyJson } from "../json.ts";
@@ -106,7 +114,6 @@ import {
   limitFallbackChains,
   limitSourceHolds,
   type LimitSourceHolds,
-  NO_LIMIT_SOURCE_HOLDS,
   readReleasesHold,
 } from "./limitSourceHolds.ts";
 import {
@@ -1221,14 +1228,31 @@ export const makeSweep = Effect.gen(function* () {
       ),
     );
   /** Sources (instance and model) a current limit stop came from, whatever their read (1460). */
-  const sourceHolds = yield* Ref.make<LimitSourceHolds>(NO_LIMIT_SOURCE_HOLDS);
+  const recovery = yield* makeRecoveryStore;
+  const restored = recovery.initial;
+  const sourceHolds = yield* Ref.make<LimitSourceHolds>(restored);
+  yield* (yield* LimitSourceHoldsShared).set(
+    new Map([...restored.held].map(([key, hold]) => [key, hold.until])),
+  );
+  yield* (yield* UsageLimitHolds).set(restored.unreported);
+  yield* (yield* UnopenableHolds).set(restored.unopenable);
   /** Each thread's automatic limit continuations in a row, for the hop cap (1460). */
   const limitChains = yield* Ref.make<ReadonlyMap<string, LimitChain>>(new Map());
   /** Whether `selection` is a source a limit stop holds at `nowMs` (1460). */
-  const sourceHeld = (selection: Pick<ModelSelection, "instanceId" | "model">, nowMs: number) =>
-    Effect.map(Ref.get(sourceHolds), (holds) =>
-      heldSourceKeys(holds, nowMs).has(fallbackSelectionKey(selection)),
-    );
+  const sourceHeld = (
+    selection: Pick<ModelSelection, "instanceId" | "model">,
+    nowMs: number,
+    providers: ReadonlyArray<ServerProvider>,
+  ) =>
+    Effect.map(Ref.get(sourceHolds), (holds) => {
+      const key = fallbackSelectionKey(selection);
+      const hold = holds.held.get(key);
+      return (
+        hold !== undefined &&
+        hold.until > nowMs &&
+        !usageReadReleasesHold(providers, nowMs)(key, hold.stoppedAt)
+      );
+    });
   // Runs are read once per thread, latest run and instance; the rest repeats each sweep.
   const origins = yield* Ref.make(
     new Map<
@@ -1275,12 +1299,7 @@ export const makeSweep = Effect.gen(function* () {
       yield* Ref.update(planStops, (current) => new Map(current).set(key, read.value));
       return read.value;
     });
-  const returnTries = yield* Ref.make(
-    new Map<
-      string,
-      { readonly next: number; readonly failures: number; readonly lastFailureAt: number }
-    >(),
-  );
+  const returnTries = yield* Ref.make(restored.retries);
   const originKeyOf = (thread: FallbackThread) =>
     `${thread.id}:${thread.latestRunId}:${thread.providerInstanceId}:${thread.modelSelection.model}`;
   // Whether this thread, as given, has a way back to send. Reads only the
@@ -1432,9 +1451,11 @@ export const makeSweep = Effect.gen(function* () {
         returnCommand: (current, attempt) =>
           apiCredits
             ? apiCreditReturnCommand(current, found, providers, nowMs, { ruleOn, attempt })
-            : limitFallbackReturnCommand(current, found, providers, nowMs, attempt),
+            : limitFallbackReturnCommand(current, found, providers, nowMs, attempt, rule),
       };
     }
+    if (!apiCredits && preswitchReturnBlock({ modelSelection: way.home }, providers, rule))
+      return null;
     if ((yield* Ref.get(sent)).has(`limit-api-returned:${way.attemptKey}`)) return null;
     const tries = (yield* Ref.get(returnTries)).get(way.attemptKey) ?? {
       next: 0,
@@ -1449,7 +1470,7 @@ export const makeSweep = Effect.gen(function* () {
     const command = way.returnCommand(thread, tries.next);
     if (command === null) return null;
     // A home a provider just refused stays where it is until its hold ends (1460).
-    if (yield* sourceHeld(way.home, nowMs)) return null;
+    if (yield* sourceHeld(way.home, nowMs, providers)) return null;
     return { ...way, command, tries, originKey: key };
   });
   // Nearly every swept thread has no run, or a cached answer that it has no
@@ -1500,7 +1521,8 @@ export const makeSweep = Effect.gen(function* () {
     const current = yield* withRequestDetail(shell);
     const command = returnCommand(current, tries.next);
     if (command === null) return null;
-    if (yield* sourceHeld(home, DateTime.toEpochMillis(yield* DateTime.now))) return null;
+    if (yield* sourceHeld(home, DateTime.toEpochMillis(yield* DateTime.now), providers))
+      return null;
     // The queue that would pull the thread straight back runs first; the sends
     // the way back moves home, held or not, do not hold it.
     const records = yield* projections.getThreadRecords(thread.id, ["runs"]).pipe(Effect.option);
@@ -1524,6 +1546,13 @@ export const makeSweep = Effect.gen(function* () {
       }
       if (yield* stopHoldsLatestRun(current)) return null;
     }
+    // A pick of the stand-in itself leaves no trace in the run list. The
+    // selection event also records this boundary across process restarts.
+    const boundary = records.value.thread?.limitSelectionBoundary;
+    if (boundary && preswitch === null && !launch) {
+      const continued = records.value.runs.find((run) => attemptKey === `${thread.id}:${run.id}`);
+      if (continued && epochMs(continued.requestedAt) <= boundary.atMs) return null;
+    }
     const pinned = queuedRunsPinnedTo(records.value.runs, thread.providerInstanceId);
     if (pinned.length > 0) {
       const { messages = [] } = yield* projections
@@ -1539,7 +1568,17 @@ export const makeSweep = Effect.gen(function* () {
       if (holding.length > 0) return null;
     }
     return {
-      command,
+      command:
+        command.type === "thread.model-selection.set" &&
+        current.latestRunId !== null &&
+        records.value.thread?.updatedAt
+          ? {
+              ...command,
+              expectedModelSelection: current.modelSelection,
+              expectedReturnRunId: current.latestRunId,
+              expectedReturnUpdatedAtMs: epochMs(records.value.thread.updatedAt),
+            }
+          : command,
       attemptKey,
       tries,
       originKey: preswitch === null && launch === undefined ? null : originKey,
@@ -1659,20 +1698,17 @@ export const makeSweep = Effect.gen(function* () {
   // providers it could move to; without this the thread waits for the reset
   // with another provider sitting free. Each provider at most once per read
   // lifetime, so a stop nothing can take costs one read, not one per sweep.
-  const targetReads = yield* Ref.make(new Map<ProviderInstanceId, number>());
+  const readUsage = makeUsageReader((id) => registry.refreshInstance(id));
   const firstTargetReads = yield* Ref.make<ReadonlySet<ProviderInstanceId>>(new Set());
-  const unreportedStops = yield* Ref.make<ReadonlyMap<string, number>>(new Map());
+  const unreportedStops = yield* Ref.make<ReadonlyMap<string, number>>(restored.unreported);
   /** When each of those holds' latest limit stop happened (see `releaseRecoveredHolds`). */
-  const unreportedStopsSince = yield* Ref.make<ReadonlyMap<string, number>>(new Map());
+  const unreportedStopsSince = yield* Ref.make<ReadonlyMap<string, number>>(restored.since);
   const readStaleTargets = Effect.fn("ProviderFallbackWorker.refreshStaleTargets")(function* (
     thread: FallbackThread,
     candidates: ReadonlyArray<ServerProvider>,
     rule: ProviderFallbackRule,
     nowMs: number,
   ) {
-    const readAt = yield* Ref.get(targetReads);
-    const recentlyRead = (provider: ServerProvider) =>
-      nowMs - (readAt.get(provider.instanceId) ?? -Infinity) < FALLBACK_USAGE_MAX_AGE_MS;
     // A provider the person named that cannot take a turn yet, such as one this
     // server has not checked since it started: nothing else reads an idle
     // provider, so waiting never makes it ready. It is read here once per
@@ -1706,8 +1742,7 @@ export const makeSweep = Effect.gen(function* () {
         provider.auth.status !== "authenticated" ||
         isPerTokenProvider(provider) ||
         provider.usageLimits?.unavailable !== undefined ||
-        reportsNoUsage(provider) ||
-        recentlyRead(provider)
+        reportsNoUsage(provider)
       )
         return false;
       const limits = provider.usageLimits;
@@ -1715,20 +1750,12 @@ export const makeSweep = Effect.gen(function* () {
       return !Number.isFinite(observedAt) || nowMs - observedAt > FALLBACK_USAGE_MAX_AGE_MS;
     });
     if (stale.length === 0) return false;
-    yield* Ref.update(targetReads, (current) => {
-      const next = new Map(current);
-      for (const provider of stale) next.set(provider.instanceId, nowMs);
-      return next;
-    });
-    yield* Effect.forEach(
+    const refreshed = yield* Effect.forEach(
       stale,
-      (provider) =>
-        registry.refreshInstance(provider.instanceId).pipe(
-          Effect.timeoutOption("60 seconds"),
-          Effect.catchCause(() => Effect.void),
-        ),
-      { concurrency: "unbounded", discard: true },
+      (provider) => readUsage(provider.instanceId, nowMs),
+      { concurrency: "unbounded" },
     );
+    if (!refreshed.some(Boolean)) return false;
     yield* Effect.logInfo("orchestration-v2.provider-fallback.targets-read", {
       threadId: thread.id,
       instanceIds: stale.map((provider) => provider.instanceId),
@@ -1800,9 +1827,20 @@ export const makeSweep = Effect.gen(function* () {
     readonly stop: UnopenableStop | null;
   };
   const unopenableReads = yield* Ref.make(new Map<string, OpenFailureRead | null>());
-  const unopenableHeld = yield* Ref.make<ReadonlyMap<string, number>>(new Map());
+  const unopenableHeld = yield* Ref.make<ReadonlyMap<string, number>>(restored.unopenable);
   // An overflow that recovery on its model cannot fix moves like an open
   // failure, to a model whose window holds the thread (contextOverflowStop).
+  const saveRecovery = recovery.save(
+    Effect.gen(function* () {
+      return {
+        ...(yield* Ref.get(sourceHolds)),
+        unreported: yield* Ref.get(unreportedStops),
+        since: yield* Ref.get(unreportedStopsSince),
+        unopenable: yield* Ref.get(unopenableHeld),
+        retries: yield* Ref.get(returnTries),
+      };
+    }),
+  );
   const readContextStop = Effect.fn("ProviderFallbackWorker.readContextStop")(function* (
     thread: OrchestrationV2ThreadShell & { readonly latestRunId: OrchestrationV2Run["id"] },
     runs: ReadonlyArray<OrchestrationV2Run>,
@@ -2013,6 +2051,167 @@ export const makeSweep = Effect.gen(function* () {
     thread: FallbackThread,
     run: Pick<OrchestrationV2Run, "providerInstanceId" | "modelSelection"> | null,
   ) => run != null && pickedSinceStop(thread, run) && thread.modelIdentity?.preswitched !== true;
+  // Populate the existing per-run origin cache before deciding what to
+  // refresh. Never probe under the project, settings or command locks.
+  const refreshHome = (
+    thread: FallbackThread,
+    own: ReadonlyArray<ServerProvider>,
+    now: number,
+    rule: ProviderFallbackRule,
+  ) =>
+    Effect.gen(function* () {
+      if (
+        !threadIsFree(thread) ||
+        thread.activityRunStatus != null ||
+        hostsBackgroundWork(thread) ||
+        thread.settledOverride === "settled" ||
+        !thread.latestRunId
+      )
+        return false;
+      if (isClaudeApiKeyProvider(own.find((p) => p.instanceId === thread.providerInstanceId)))
+        return false;
+      const key = originKeyOf(thread);
+      if (!(yield* Ref.get(origins)).has(key))
+        yield* apiCreditReturnPlan(thread, own, now, false, rule);
+      const origin = (yield* Ref.get(origins)).get(key);
+      if (!origin) return false;
+      const home =
+        "preswitch" in origin
+          ? origin.preswitch.modelSelection
+          : "launch" in origin
+            ? origin.launch
+            : origin.modelSelection;
+      const provider = own.find((p) => p.instanceId === home.instanceId);
+      if (
+        !provider ||
+        !needsUsageRead(provider, now) ||
+        preswitchReturnBlock({ modelSelection: home }, own, rule) ||
+        (yield* stopHoldsLatestRun(thread))
+      )
+        return false;
+      return yield* readUsage(home.instanceId, now);
+    });
+  const compatible = (
+    thread: FallbackThread,
+    project: Option.Option.Value<Effect.Success<ReturnType<typeof projects.getById>>>,
+    providers: ReadonlyArray<ServerProvider>,
+  ) =>
+    projectCompatibleProviders({
+      project,
+      providers,
+      cwd: thread.worktreePath ?? project.workspaceRoot,
+      ...(thread.runtimeMode === undefined || thread.interactionMode === undefined
+        ? {}
+        : {
+            runtimePolicy: {
+              runtimeMode: thread.runtimeMode,
+              interactionMode: thread.interactionMode,
+            },
+          }),
+    });
+  const canSend = (thread: OrchestrationV2ThreadShell) =>
+    thread.status === "completed" &&
+    thread.purpose !== "advisor" &&
+    !isReviewWork(thread) &&
+    threadIsFree(thread) &&
+    thread.activityRunStatus == null &&
+    !hostsBackgroundWork(thread) &&
+    thread.settledOverride !== "settled" &&
+    !thread.pendingRuntimeRequest &&
+    !thread.heldQueuedCount &&
+    !thread.archivedAt &&
+    !thread.deletedAt;
+  const restore = (
+    thread: OrchestrationV2ThreadShell,
+    providers: ReadonlyArray<ServerProvider>,
+    now: number,
+    sending: boolean,
+  ) =>
+    withCurrentPolicy(thread, (current, rule, project) =>
+      Effect.gen(function* () {
+        if (
+          current.latestRunId !== thread.latestRunId ||
+          current.providerInstanceId !== thread.providerInstanceId ||
+          current.modelSelection.model !== thread.modelSelection.model ||
+          (sending &&
+            (!canSend(current) || project.workspaceSettings?.coordinatorThreadId === thread.id))
+        )
+          return;
+        const back = yield* apiCreditReturn(
+          current,
+          teamRulesFilterProviders(
+            yield* teamRulesForFolder(current.worktreePath ?? project.workspaceRoot),
+            compatible(current, project, providers),
+          ),
+          now,
+          rule.providerLimitUseApiCredits === true,
+          rule,
+        );
+        if (!back || (sending && back.command.type !== "thread.model-selection.set")) return;
+        if (sending && (yield* stopHoldsLatestRun(current))) return;
+        // Going home from a fallback whose turn failed continues that turn.
+        const command =
+          back.command.type === "message.dispatch" && current.latestRunId !== null
+            ? yield* withRestartRequest(thread.id, current.latestRunId, back.command)
+            : back.command;
+        yield* threads.dispatch(command).pipe(
+          Effect.tap(() => markSent(`limit-api-returned:${back.attemptKey}`)),
+          Effect.tap(() => (back.originKey === null ? Effect.void : forgetOrigin(back.originKey))),
+          Effect.tap(() =>
+            Effect.logInfo("orchestration-v2.provider-fallback.api-credits-returned", {
+              threadId: thread.id,
+              from: thread.providerInstanceId,
+              to: back.command.modelSelection?.instanceId,
+            }),
+          ),
+          Effect.catchCause((cause) =>
+            returnFailed(back.attemptKey, back.tries, cause, now).pipe(
+              Effect.andThen(saveRecovery),
+              Effect.andThen(
+                Effect.logWarning("orchestration-v2.provider-fallback.dispatch-failed", {
+                  threadId: thread.id,
+                  cause,
+                }),
+              ),
+            ),
+          ),
+        );
+      }),
+    );
+  const receipts = yield* Effect.serviceOption(CommandReceiptStoreV2);
+  const beforeSend = (id: ThreadId, commandId?: CommandId) =>
+    Effect.gen(function* () {
+      const thread = yield* projections.getThreadShell(id);
+      if (!thread || !canSend(thread) || (yield* machineHandoff.localTurnBlocked(id))) return;
+      // Replaying an already accepted command must not move a now-idle thread.
+      if (
+        commandId &&
+        Option.isSome(receipts) &&
+        Option.isSome(yield* receipts.value.getByCommandId(commandId))
+      )
+        return;
+      const found = yield* projects.getById(thread.projectId);
+      if (Option.isNone(found)) return;
+      const project = found.value;
+      if (
+        project.workspaceSettings?.coordinatorThreadId === id ||
+        project.workspaceSettings?.paused ||
+        project.workspaceSettings?.archived ||
+        projectExecutionIsFenced(project.workspaceSettings, thread.projectId, id)
+      )
+        return;
+      const rule = projectLimitRule(yield* settings.getSettings, project);
+      if (rule.providerLimitAction !== "switch") return;
+      let providers = yield* registry.getProviders;
+      const now = DateTime.toEpochMillis(yield* DateTime.now);
+      if (yield* refreshHome(thread, compatible(thread, project, providers), now, rule))
+        providers = yield* registry.getProviders;
+      const at = DateTime.toEpochMillis(yield* DateTime.now);
+      if (
+        yield* apiCreditReturnPlan(thread, compatible(thread, project, providers), at, false, rule)
+      )
+        yield* restore(thread, providers, at, true);
+    }).pipe(Effect.catchCause(() => Effect.void));
   const sweep = Effect.fn("ProviderFallbackWorker.sweep")(function* () {
     const now = DateTime.toEpochMillis(yield* DateTime.now);
     const wake = yield* Ref.getAndSet(woken, false);
@@ -2164,6 +2363,7 @@ export const makeSweep = Effect.gen(function* () {
     // Shared with the coordinator's turn selection and new workers' launch.
     yield* (yield* UnopenableHolds).set(unopenableHeldNow);
     yield* (yield* UsageLimitHolds).set(held);
+    yield* saveRecovery;
     /** The holds that are current at `at`: the sweep's own, minus those that ended since. */
     const limitedAt = (at: number): ReadonlySet<string> =>
       new Set([
@@ -2223,19 +2423,7 @@ export const makeSweep = Effect.gen(function* () {
       });
       const project = found.value;
       const providersFor = (current: FallbackThread, currentProject = project) =>
-        projectCompatibleProviders({
-          project: currentProject,
-          providers,
-          cwd: current.worktreePath ?? currentProject.workspaceRoot,
-          ...(current.runtimeMode === undefined || current.interactionMode === undefined
-            ? {}
-            : {
-                runtimePolicy: {
-                  runtimeMode: current.runtimeMode,
-                  interactionMode: current.interactionMode,
-                },
-              }),
-        });
+        compatible(current, currentProject, providers);
       const openFailure = openFailures.get(thread.id);
       const resolved = projectLimitRule(preferences, project);
       const routineStart =
@@ -2440,6 +2628,32 @@ export const makeSweep = Effect.gen(function* () {
         options.openWindow,
       );
       const idleWithoutTarget = idleId !== null && step === null && !idleHeld(thread, idleId);
+      if (
+        step?.type === "switch" &&
+        step.command.type === "message.dispatch" &&
+        step.command.modelSelection &&
+        stoppedOnLimit(thread) &&
+        !options.routine &&
+        !failedOpen
+      ) {
+        const own = providersFor(thread);
+        const skipped = higherStaleSources(
+          own,
+          now,
+          thread.providerInstanceId,
+          step.command.modelSelection.instanceId,
+          (list) => {
+            const probe = providerLimitStep(thread, list, resolved, now, options);
+            return probe?.type === "switch" && probe.command.type === "message.dispatch"
+              ? probe.command.modelSelection?.instanceId
+              : undefined;
+          },
+        );
+        if (skipped.length && (yield* refreshStaleTargets(thread, skipped, resolved, now))) {
+          yield* rereadProviders;
+          step = stepFor(thread, DateTime.toEpochMillis(yield* DateTime.now));
+        }
+      }
       // A context stop reads stale providers before it moves, even when a
       // target is found: home with an old reading may have room again.
       if (
@@ -2580,64 +2794,19 @@ export const makeSweep = Effect.gen(function* () {
           continue;
         }
         if (options.parked && stoppedOnLimit(thread)) continue;
-        // Most threads have no way back to send. Judged on the snapshot first,
-        // so they cost no lock, settings read or shell re-read each sweep.
-        // The rule-off answer is the looser one: it can only find more. A model
-        // a person picked since the latest run is where the thread runs now.
+        if (pickedSinceRun(thread, options.stoppedRun)) continue;
+        const refreshed = yield* refreshHome(thread, providersFor(thread), now, resolved);
+        if (refreshed) yield* rereadProviders;
+        const at = refreshed ? DateTime.toEpochMillis(yield* DateTime.now) : now;
         if (
-          pickedSinceRun(thread, options.stoppedRun) ||
-          (yield* apiCreditReturnPlan(thread, providersFor(thread), now, false, resolved)) === null
+          (yield* apiCreditReturnPlan(thread, providersFor(thread), at, false, resolved)) === null
         ) {
-          // No way back: a provider that could not open runs the turn again once it can.
           if (openFailure !== undefined)
             yield* providerRetry(thread, openFailure, providersFor, now, rereadProviders);
           continue;
         }
         if (yield* stopHolds) continue;
-        // Nothing to continue: a thread the rule moved to API credits goes back
-        // to its subscription. Sent once: after that, where the thread runs is
-        // the person's choice again.
-        yield* withCurrentPolicy(thread, (current, rule, currentProject) =>
-          Effect.gen(function* () {
-            if (pickedSinceRun(current, options.stoppedRun)) return;
-            const back = yield* apiCreditReturn(
-              current,
-              providersFor(current, currentProject),
-              now,
-              rule.providerLimitUseApiCredits === true,
-              rule,
-            );
-            if (back === null) return;
-            // Going home from a fallback whose turn failed continues that turn.
-            const command =
-              back.command.type === "message.dispatch" && current.latestRunId !== null
-                ? yield* withRestartRequest(thread.id, current.latestRunId, back.command)
-                : back.command;
-            yield* threads.dispatch(command).pipe(
-              Effect.tap(() => markSent(`limit-api-returned:${back.attemptKey}`)),
-              Effect.tap(() =>
-                back.originKey === null ? Effect.void : forgetOrigin(back.originKey),
-              ),
-              Effect.tap(() =>
-                Effect.logInfo("orchestration-v2.provider-fallback.api-credits-returned", {
-                  threadId: thread.id,
-                  from: thread.providerInstanceId,
-                  to: back.command.modelSelection?.instanceId,
-                }),
-              ),
-              Effect.catchCause((cause) =>
-                returnFailed(back.attemptKey, back.tries, cause, now).pipe(
-                  Effect.andThen(
-                    Effect.logWarning("orchestration-v2.provider-fallback.dispatch-failed", {
-                      threadId: thread.id,
-                      cause,
-                    }),
-                  ),
-                ),
-              ),
-            );
-          }),
-        );
+        yield* restore(thread, providers, at, false);
         continue;
       }
       if (step.type === "redeem-reset") {
@@ -2833,7 +3002,7 @@ export const makeSweep = Effect.gen(function* () {
       );
     }
   });
-  return Object.assign(sweep, { wake: Ref.set(woken, true) });
+  return Object.assign(sweep, { beforeSend, wake: Ref.set(woken, true) });
 });
 
 /** Wake the sweep for each run that fails from now on. */
@@ -2858,6 +3027,11 @@ export const wakeOnFailedRuns = (wake: Effect.Effect<void>) =>
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const sweep = yield* makeSweep;
+    const hook = yield* FallbackBeforeSend;
+    yield* Ref.set(hook, sweep.beforeSend);
+    yield* Effect.addFinalizer(() =>
+      Ref.update(hook, (current) => (current === sweep.beforeSend ? () => Effect.void : current)),
+    );
     const scheduler = yield* Scheduler.Scheduler;
     // Without the wake the sweep still runs on its interval.
     yield* Effect.forkScoped(wakeOnFailedRuns(sweep.wake));

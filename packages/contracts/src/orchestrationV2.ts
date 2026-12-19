@@ -555,6 +555,13 @@ export const OrchestrationV2AppThread = Schema.Struct({
   launchFallbackFrom: Schema.optional(Schema.NullOr(ModelSelection)),
   /** The model a usage pre-switch moved this thread off, until it goes back or a pick replaces it. */
   limitPreswitchFrom: Schema.optional(Schema.NullOr(OrchestrationV2LimitPreswitchOrigin)),
+  /** Earlier fallback runs cannot undo a manual selection or repeat a completed return. */
+  limitSelectionBoundary: Schema.optional(
+    Schema.Struct({
+      atMs: Schema.Number,
+      returned: Schema.Boolean,
+    }),
+  ),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   autoSettleDisabledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   /**
@@ -3600,6 +3607,8 @@ export const OrchestrationV2Command = Schema.Union([
      * replaces a pick made after it was planned.
      */
     expectedModelSelection: Schema.optional(ModelSelection),
+    expectedReturnRunId: Schema.optional(RunId),
+    expectedReturnUpdatedAtMs: Schema.optional(Schema.Number),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.advisor-mode.set"),

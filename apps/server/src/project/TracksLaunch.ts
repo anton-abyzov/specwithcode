@@ -33,6 +33,7 @@ export type UnnamedLaunchInput = Pick<
 >;
 
 export interface UnnamedLaunchModel {
+  readonly launchFallbackFrom?: ModelSelection;
   readonly modelSelection: ModelSelection;
   /** The decision that chose it, kept on the thread; null when nothing routed. */
   readonly routing: TaskRoutingDecision | null;
@@ -102,7 +103,15 @@ export const routeUnnamedLaunch = Effect.fn("project.routeUnnamedLaunch")(functi
   const candidates = projectKeepsConversationsNarrow(project)
     ? input.providers.filter((provider) => providerEnforcesNoShell(provider.driver))
     : input.providers;
+  let launchFallbackFrom: ModelSelection | undefined;
   const decision = yield* routeWorkerTask({
+    ...(input.seededFromTrack
+      ? {
+          onCapacityFallback: (model: ModelSelection) => {
+            launchFallbackFrom = model;
+          },
+        }
+      : {}),
     project,
     baseline,
     providers: candidates,
@@ -171,6 +180,7 @@ export const routeUnnamedLaunch = Effect.fn("project.routeUnnamedLaunch")(functi
         : routed.selection;
   return {
     modelSelection,
+    ...(launchFallbackFrom ? { launchFallbackFrom } : {}),
     routing:
       input.rowUltracode === false
         ? { ...routed, selection: withoutTrackUltracode(routed.selection) }

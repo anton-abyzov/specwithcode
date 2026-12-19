@@ -11,6 +11,7 @@ import {
 } from "@specweave-studio/contracts";
 import {
   canTakeTurn,
+  hasUsableFallbackCapacity,
   isClaudeApiKeyProvider,
   type ProviderFallbackRule,
   providerUsedPercent,
@@ -249,6 +250,10 @@ export function limitFallbackReturnCommand(
   providers: ReadonlyArray<ServerProvider>,
   nowMs: number,
   attempt = 0,
+  rule?: Pick<
+    ProviderFallbackRule,
+    "providerLimitAction" | "providerLimitSwitchAtPercent" | "providerLimitWaitUnderMinutes"
+  >,
 ): Extract<
   OrchestrationV2ServerCommand,
   { type: "thread.model-selection.set" | "message.dispatch" }
@@ -320,7 +325,16 @@ export function limitFallbackReturnCommand(
     !Number.isFinite(wayBackStoppedAtMs) ||
     (Date.parse(limits?.checkedAt ?? "") > wayBackStoppedAtMs &&
       nowMs - wayBackStoppedAtMs >= LIMIT_STOP_MAX_AGE_MS);
+  // A recovered model must also be below the threshold that would move
+  // this thread away again. A new refusal outranks an old reset time.
+  const model = origin.modelSelection.model;
+  if (
+    rule?.providerLimitAction === "switch" &&
+    usageAtThreshold({ provider: home, model, rule, nowMs })
+  )
+    return null;
   const readShowsNoLimit =
+    hasUsableFallbackCapacity(home, nowMs, model) &&
     readAfterWayBack &&
     limits !== undefined &&
     limits.unavailable === undefined &&
@@ -328,6 +342,12 @@ export function limitFallbackReturnCommand(
     readsHomeModel &&
     reachedLimitWindow(home, nowMs, origin.modelSelection.model) === null;
   if (!readShowsNoLimit && !(Number.isFinite(resetMs) && resetMs <= nowMs)) return null;
+  if (
+    !readShowsNoLimit &&
+    Date.parse(limits?.checkedAt ?? "") >= resetMs &&
+    (usageDeniesTurn(home, model) || reachedLimitWindow(home, nowMs, model) !== null)
+  )
+    return null;
   const suffix = attempt === 0 ? "" : `:${attempt}`;
   const failedAtMs = epochMs(thread.latestRunCompletedAt);
   if (
@@ -430,14 +450,15 @@ export function preswitchReturnCommand(
     limits !== undefined &&
     limits.unavailable === undefined &&
     limits.windows.length > 0 &&
-    providerUsedPercent(home, nowMs, model) !== null;
+    hasUsableFallbackCapacity(home, nowMs, model);
   // A live reading decides: below the threshold goes back, at it stays, so
   // the next turn does not move straight off again. With no live window (the
   // one it moved in has reset and nothing has read the account since), the
   // reset passing is enough; a stale denial must not strand the thread.
-  if (read) {
+  if (read || providerUsedPercent(home, nowMs, model) !== null) {
     if (
-      usageDeniesTurn(home) ||
+      !read ||
+      usageDeniesTurn(home, model) ||
       reachedLimitWindow(home, nowMs, model) !== null ||
       (rule.providerLimitAction === "switch" &&
         usageAtThreshold({ provider: home, model, rule, nowMs }))
@@ -506,7 +527,7 @@ export function launchReturnCommand(
   const read =
     limits !== undefined &&
     limits.unavailable === undefined &&
-    providerUsedPercent(provider, nowMs, home.model) !== null;
+    hasUsableFallbackCapacity(provider, nowMs, home.model);
   if (!read && (!launchPickReportsNoUsage(provider) || !canTakeTurn(provider, home.model)))
     return null;
   if (

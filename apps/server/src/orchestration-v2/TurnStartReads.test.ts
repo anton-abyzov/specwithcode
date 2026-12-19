@@ -1,6 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import {
   CheckpointScopeId,
+  PlanId,
   NodeId,
   EventId,
   MessageId,
@@ -416,6 +417,14 @@ it.effect.each(["sqlite", "memory"] as const)(
           questions: [
             { id: "target", header: "Target", question: "Which deployment target?", options: [] },
           ],
+        },
+        {
+          ...lifecycleBase,
+          id: TurnItemId.make("open-steps"),
+          ordinal: 14,
+          type: "todo_list",
+          planId: PlanId.make("migration-steps"),
+          steps: [{ id: "check", text: "Check the deployment target", status: "pending" }],
         },
       ];
       for (const entry of lifecycle) {

@@ -1022,3 +1022,47 @@ describe("latestNativeContextUsage", () => {
     });
   });
 });
+
+it.effect(
+  "presents a fresh full handoff once while settling both its superseded delta and the summary",
+  () =>
+    Effect.gen(function* () {
+      const saved: OrchestrationV2ContextHandoff[] = [];
+      const full = {
+        ...handoff,
+        history: {
+          ...handoff.history!,
+          omittedItems: 5,
+          omittedItemIds: [TurnItemId.make("item:old")],
+        },
+      };
+      const delta = {
+        ...handoff,
+        id: ContextHandoffId.make("handoff:old"),
+        strategy: "delta_since_target_last_seen" as const,
+        history: {
+          ...handoff.history!,
+          coverage: "obsolete coverage",
+          omittedItems: 1,
+          omittedItemIds: [TurnItemId.make("item:old")],
+        },
+      };
+      const result = yield* deliverContextHandoffs({
+        providerThread,
+        handoffs: [full, delta],
+        alreadyDeliveredItemIds: new Set(),
+        budget: 16000,
+        recordedActions: "PR created, do not repeat",
+        persist: (record) =>
+          Effect.sync(() => {
+            saved.push(record);
+          }),
+      });
+      assert.include(result.context, "omitted 5 items");
+      assert.notInclude(result.context, "obsolete coverage");
+      assert.include(result.context, "PR created, do not repeat");
+      assert.include(result.context, "studio_thread_read");
+      yield* result.delivered;
+      assert.equal(saved.filter((entry) => entry.delivery?.status === "inline").length, 2);
+    }),
+);

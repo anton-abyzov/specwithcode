@@ -2659,6 +2659,9 @@ const layerWsRpc = (
                           ? {}
                           : { generateTitle: input.generateTitle }),
                         modelSelection: launchModel.modelSelection,
+                        ...(launchModel.launchFallbackFrom
+                          ? { launchFallbackFrom: launchModel.launchFallbackFrom }
+                          : {}),
                         ...(launchModel.routing === null ? {} : { routing: launchModel.routing }),
                         runtimeMode: input.runtimeMode,
                         interactionMode: input.interactionMode,

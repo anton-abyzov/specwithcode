@@ -115,6 +115,7 @@ const shell = {
 interface World {
   /** What the thread record holds: a pick clears it at write time. */
   launch: typeof pick | null;
+  refresh?: () => void;
   claude: ServerProvider;
   settings: ServerSettings;
   /** A person's Stop on the latest run. */
@@ -128,7 +129,7 @@ interface World {
 
 const world = (claudeUsed: number, overrides: Partial<World> = {}): World => ({
   launch: pick,
-  claude: withWindow(provider(claudeId, "claudeAgent", movedAt), opus, claudeUsed),
+  claude: withWindow(provider(claudeId, "claudeAgent", later), opus, claudeUsed),
   settings,
   stopped: false,
   runs: [r1],
@@ -151,7 +152,11 @@ function layers(state: World) {
         state.claude,
         withWindow(provider(codexId, "codex", movedAt), "gpt-6", 30),
       ]),
-      refreshInstance: () => Effect.succeed([]),
+      refreshInstance: () =>
+        Effect.sync(() => {
+          state.refresh?.();
+          return [state.claude];
+        }),
     }),
     Layer.mock(Instances.ProviderInstanceRegistry)({
       getInstance: () => Effect.succeed(undefined),
@@ -270,3 +275,31 @@ describe("the way back from a launch fallback", () => {
     }),
   );
 });
+
+it.effect(
+  "checks home before the next send without waiting for the sweep and honors a concurrent pick",
+  () =>
+    Effect.gen(function* () {
+      for (const pin of [true, false]) {
+        const state = world(100, {
+          claude: withWindow(provider(claudeId, "claudeAgent", movedAt), opus, 100),
+        });
+        let reads = 0;
+        state.refresh = () => {
+          reads++;
+          if (pin) state.launch = null;
+          state.claude = withWindow(provider(claudeId, "claudeAgent", later), opus, 30);
+        };
+        yield* Effect.gen(function* () {
+          yield* TestClock.setTime(later);
+          const sweep = yield* makeSweep;
+          yield* sweep.beforeSend(shell.id);
+          expect(reads).toBe(1);
+          yield* sweep();
+          expect(state.dispatched.map((command) => command.commandId)).toEqual(
+            pin ? [] : [returnId],
+          );
+        }).pipe(Effect.provide(layers(state)), Effect.provideService(ProviderFallbackEnv, {}));
+      }
+    }),
+);

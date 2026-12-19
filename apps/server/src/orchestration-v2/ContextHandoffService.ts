@@ -22,6 +22,8 @@ import {
   renderHistory,
   selectHistory,
 } from "./ContextHandoffBudget.ts";
+import { executedHistory } from "./handoffRunHistory.ts";
+import { handoffBrief } from "./handoffBrief.ts";
 import * as IdAllocator from "./IdAllocator.ts";
 import { isPersonalContinuationItem } from "./personalContinuationHistory.ts";
 
@@ -466,9 +468,24 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
           ),
         );
       const runStatuses = new Map(input.runs?.map((run) => [run.id, run.status]));
-      const coverage = handoffCoverage(input);
+      const recovery = handoffCoverage(input);
+      const brief = handoffBrief(input.items, input.strategy === "full_thread_summary");
+      const coverage =
+        brief &&
+        Buffer.byteLength(brief) + Buffer.byteLength(recovery) < Math.min(3200, tokenCap / 2)
+          ? recovery + "\n" + brief
+          : recovery;
+      // User intent above follows submission order. Deliver each conversation
+      // turn with its own outcome, in execution order, including queue jumps.
+      const order = new Map(
+        executedHistory(input.runs ?? [], input.targetRunId).map((run, i) => [run.id, i]),
+      );
+      const rank = (item: OrchestrationV2TurnItem) =>
+        item.runId === null ? -1 : (order.get(item.runId) ?? -1);
+      const chronological =
+        order.size > 1 ? input.items.toSorted((a, b) => rank(a) - rank(b)) : input.items;
       const selected = selectHistory({
-        messages: input.items.flatMap((item) => {
+        messages: chronological.flatMap((item) => {
           const message = historicalMessage(item);
           return message === null
             ? []
