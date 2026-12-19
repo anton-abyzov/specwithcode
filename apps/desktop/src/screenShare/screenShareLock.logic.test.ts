@@ -1,9 +1,10 @@
 import {
   SCREEN_SHARE_RECORD as R,
   SCREEN_SHARE_UNLOCK_PAUSE_MS,
+  SCREEN_SHARE_WIRE,
   packScreenShareUnlock,
 } from "@specweave-studio/contracts";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { connect, makeDevice, rig, SID, SID2, type Rig } from "./screenShareSession.testkit.ts";
 
 const view = { width: 1200, height: 800, picture: "auto", lockScreen: true };
@@ -50,6 +51,16 @@ const start = async () => {
   };
   return { r, d, v, input, submit, succeed };
 };
+
+// Send during a pending helper reply, without waiting for all host work.
+async function duringReply(
+  { r, v }: Awaited<ReturnType<typeof setup>>,
+  type: number,
+  body: unknown,
+) {
+  const record = await v.sealer.seal(type, new TextEncoder().encode(JSON.stringify(body)));
+  r.sessions.received(v.sid, new Uint8Array([SCREEN_SHARE_WIRE.sealed, ...record]));
+}
 
 describe("lock-screen control", () => {
   it.each(["gate", "control", "grant", "proof", "desktop"])(
@@ -238,6 +249,169 @@ describe("lock-screen control", () => {
     await r.advance(2000);
     expect(log(r).at(-1)).toBe("relocked");
     expect(r.control.stops).toBe(1);
+  });
+
+  it.each(["Return", "stopped submission", "late reply"])(
+    "retains the original grace deadline after control ends during %s",
+    async (path) => {
+      const { r, v, input, submit } = await start();
+      if (path === "Return") {
+        await input({ ...key, code: "Enter" });
+        await v.tell(R.controlEnd, {});
+      } else {
+        let finish!: (result: { ok: true } | { ok: false; reason: "stopping" }) => void;
+        r.control.heldUnlock = new Promise((resolve) => {
+          finish = resolve;
+        });
+        const sending = submit();
+        await vi.waitFor(() => expect(r.control.unlocks).toHaveLength(1));
+        await duringReply({ r, v }, R.controlEnd, {});
+        await vi.waitFor(() => expect(r.control.stops).toBe(1));
+        finish(path === "late reply" ? { ok: true } : { ok: false, reason: "stopping" });
+        await sending;
+      }
+      r.state.lockState = "unlocked";
+      await r.advance(5000);
+      await v.drain();
+      expect(log(r)).toEqual(["unlock_tried", "unlock_ok"]);
+      expect(v.states.at(-1)).toMatchObject({ relock: "armed" });
+      await r.advance(39999);
+      expect(r.control.orphans).toBe(0);
+      await r.advance(1);
+      expect(r.control.orphans).toBe(1);
+      expect(log(r).at(-1)).toBe("relock_failed");
+    },
+  );
+
+  it.each(["view", "control"])(
+    "transfers late Return responsibility to a proven %s reconnect",
+    async (mode) => {
+      const { r, input, d } = await start();
+      await input({ ...key, code: "Enter" });
+      r.sessions.disconnected();
+      await r.sessions.controlGone();
+      await r.sessions.idle();
+      r.state.lockState = "unlocked";
+      const next = (await connect(r, d, { sid: SID2 }))!;
+      await next.tell(R.viewport, view);
+      if (mode === "control") await next.tell(R.controlRequest, {});
+      await r.advance(45000);
+      await next.drain();
+      expect(next.states.at(-1)).toMatchObject({ relock: "armed" });
+      expect(r.store.audit.find((entry) => entry.id === SID)?.lock?.at(-1)?.event).toBe(
+        "unlock_ok",
+      );
+      expect(r.control.relocks + r.control.orphans).toBe(0);
+      await next.tell(R.end, {});
+      await r.advance(45000);
+      expect(r.control.relocks).toBe(mode === "control" ? 1 : 0);
+      expect(r.control.orphans).toBe(mode === "view" ? 1 : 0);
+    },
+  );
+
+  it.each(["revoke", "revoke after disconnect", "other device", "local", "leave", "unknown"])(
+    "checks a pending Return after %s without losing the end decision",
+    async (end) => {
+      const { r, v, d, input } = await start();
+      await input({ ...key, code: "Enter" });
+      if (end === "local") r.sessions.stop();
+      else if (end === "leave") await v.tell(R.end, { leaveUnlocked: true });
+      else if (end === "revoke") await r.sessions.setUnlockGrant(d.device.thumbprint, false);
+      else {
+        r.sessions.disconnected();
+        await r.sessions.controlGone();
+        await r.sessions.idle();
+        if (end === "revoke after disconnect") r.sessions.removeGrant(d.device.thumbprint);
+        if (end === "other device") {
+          const other = await makeDevice("Another desktop");
+          r.store.addGrant(other.device);
+          expect(await connect(r, other, { sid: SID2 })).not.toBeNull();
+        }
+      }
+      r.state.lockState = end === "unknown" ? "unknown" : "unlocked";
+      await r.advance(5000);
+      const shouldLock = end.startsWith("revoke") || end === "other device";
+      expect(log(r).filter((e) => e === "unlock_ok")).toHaveLength(end === "unknown" ? 0 : 1);
+      expect(r.control.orphans).toBe(shouldLock ? 1 : 0);
+      await r.advance(45000);
+      expect(r.control.orphans).toBe(shouldLock ? 1 : 0);
+    },
+  );
+
+  it("keeps the helper's lock reading when a display changes during the first probe", async () => {
+    const { r, v } = await setup();
+    await v.tell(R.viewport, view);
+    let finish!: (result: { screenLocked: boolean; lockScreen: boolean }) => void;
+    r.control.heldProbe = new Promise((resolve) => {
+      finish = resolve;
+    });
+    const asking = v.tell(R.controlRequest, {});
+    await vi.waitFor(() => expect(r.control.probes).toBe(1));
+    const before = r.control.configs.length;
+    await duringReply({ r, v }, R.showDisplay, { displayId: "2" });
+    await vi.waitFor(() => expect(r.control.configs.length).toBeGreaterThan(before));
+    finish({ screenLocked: true, lockScreen: true });
+    await asking;
+    expect(r.control.probes).toBe(1);
+    r.state.lockState = "unlocked";
+    r.control.onGate?.(null);
+    await v.drain();
+    expect(log(r)).toEqual(["unlock_ok"]);
+    expect(v.states.at(-1)).toMatchObject({ relock: "armed" });
+  });
+
+  it("waits for the late OS observation on quit and keeps the update fence quiet", async () => {
+    const { r, input } = await start();
+    await input({ ...key, code: "Enter" });
+    r.sessions.disconnected();
+    await r.sessions.controlGone();
+    expect(r.sessions.fenceForUpdate()).toBeNull();
+    r.sessions.shutdown();
+    const done = vi.fn();
+    const quitting = r.sessions.controlGone().then(done);
+    await r.advance(4999);
+    expect(done).not.toHaveBeenCalled();
+    r.state.lockState = "unlocked";
+    await r.advance(1);
+    await quitting;
+    expect(r.control.orphans).toBe(1);
+    expect(log(r)).toEqual(["unlock_tried", "unlock_ok", "relock_failed"]);
+  });
+
+  it("does not wait out a Return timer if the grant is revoked after the OS changed", async () => {
+    const { r, d, input } = await start();
+    await input({ ...key, code: "Enter" });
+    r.state.lockState = "unlocked";
+    await r.sessions.setUnlockGrant(d.device.thumbprint, false);
+    expect(r.control.orphans).toBe(1);
+    await r.advance(5000);
+    expect(r.control.orphans).toBe(1);
+    expect(log(r).filter((event) => event === "unlock_ok")).toHaveLength(1);
+  });
+
+  it("counts interrupted submissions only once when the OS still reports locked", async () => {
+    const { r, submit, v } = await start();
+    r.control.result = { ok: false, reason: "stopping" };
+    for (let n = 0; n < 3; n++) {
+      await submit();
+      await r.advance(10000);
+    }
+    await v.drain();
+    expect(log(r).filter((event) => event === "unlock_failed")).toHaveLength(3);
+    expect(v.states.at(-1)).toMatchObject({ lockScreen: { state: "paused" } });
+  });
+
+  it("retries an unavailable lock reading on the next sync", async () => {
+    const { r, v } = await setup();
+    r.control.heldProbe = Promise.resolve(null);
+    await v.tell(R.viewport, view);
+    await v.tell(R.controlRequest, {});
+    await v.tell(R.showDisplay, { displayId: "2" });
+    expect(r.control.probes).toBe(2);
+    r.state.lockState = "unlocked";
+    r.control.onGate?.(null);
+    await v.drain();
+    expect(log(r)).toEqual(["unlock_ok"]);
   });
 
   it("holds desktop input until the banner is ready, and locks at the two-second deadline", async () => {

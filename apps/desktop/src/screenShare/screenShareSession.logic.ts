@@ -258,11 +258,11 @@ export class ScreenShareSessions {
    * update never ends a live session; it waits for a later quiet moment.
    */
   fenceForUpdate(): symbol | null {
-    if (this.session !== null) return null;
+    if (this.session !== null || this.lock.hasPending()) return null;
     const fence = Symbol("update");
     const wasBusy = this.status().busy;
     this.updateFences.add(fence);
-    this.lock.relock.force();
+    this.lock.force();
     if (!wasBusy) this.deps.changed();
     return fence;
   }
@@ -284,7 +284,7 @@ export class ScreenShareSessions {
    */
   async controlGone(): Promise<void> {
     while (this.teardowns.size > 0) await Promise.all(this.teardowns);
-    await this.lock.relock.settled();
+    await this.lock.settled();
   }
 
   /** Adds one piece of helper teardown to the barrier, until it resolves. */
@@ -413,19 +413,19 @@ export class ScreenShareSessions {
 
   setEnabled(on: boolean): Promise<boolean> {
     const result = this.consent.setEnabled(on);
-    if (!on) this.lock.relock.force();
+    if (!on) this.lock.force();
     return result;
   }
 
   setUnlockGrant(thumbprint: string, on: boolean): Promise<boolean> {
     const result = this.consent.setUnlockGrant(thumbprint, on);
-    if (!on) this.lock.relock.force(thumbprint);
+    if (!on) this.lock.force(thumbprint);
     return result;
   }
 
   removeGrant(thumbprint: string): void {
     this.consent.removeGrant(thumbprint);
-    this.lock.relock.force(thumbprint);
+    this.lock.force(thumbprint);
   }
 
   /** Stop on the banner. */
@@ -441,7 +441,7 @@ export class ScreenShareSessions {
   /** The app is quitting. */
   shutdown(): void {
     if (this.session !== null) this.end(this.session, "app_quit");
-    this.lock.relock.force();
+    this.lock.shutdown();
   }
 
   // -------------------------------------------------------------------------
@@ -600,7 +600,7 @@ export class ScreenShareSessions {
     } else if (session.outcome === "allowed_by_grant") store.touchGrant(thumbprint);
     // The lists show the name the device has now. A name is not a use: no date moves.
     store.refreshGrantNames(thumbprint, who(session.device));
-    if (this.lock.mode(session) === "on") this.lock.relock.reconnect(session);
+    if (this.lock.mode(session) === "on") this.lock.reconnect(session);
     capture.keepAwake(true);
     session.cancelLimit = this.deps.after(SCREEN_SHARE_SESSION_MAX_MS, () =>
       this.end(session, "time_limit"),
@@ -1162,6 +1162,7 @@ export class ScreenShareSessions {
     if (outcome === "allowed_by_grant") this.deps.store.touchControlGrant(thumbprint);
     if (this.lock.mode(session) === "on") {
       this.deps.store.touchUnlockGrant(thumbprint);
+      this.lock.reconnect(session);
       this.lock.relock.replace(session, installed);
     }
     if (session.lockGate != null) this.showLocked(session);

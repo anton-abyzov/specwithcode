@@ -35,6 +35,7 @@ import type {
   ScreenControlGate,
   ScreenControlConfig,
   ScreenControlUnlockResult,
+  ScreenControlLockState,
 } from "./screenControl.logic.ts";
 import {
   ScreenShareSessions,
@@ -165,6 +166,9 @@ export function rig(options?: {
     onGate: null as ((gate: ScreenControlGate) => void) | null,
     unlocks: [] as Uint8Array[],
     result: { ok: false, reason: "still_locked" } as ScreenControlUnlockResult,
+    heldUnlock: null as Promise<ScreenControlUnlockResult> | null,
+    heldProbe: null as Promise<ScreenControlLockState | null> | null,
+    probes: 0,
     relocks: 0,
     leaves: 0,
     orphans: 0,
@@ -344,6 +348,7 @@ export function rig(options?: {
                   unlock: (unlockRecord) => {
                     control.unlocks.push(unlockRecord);
                     unlockRecord.fill(0);
+                    if (control.heldUnlock) return control.heldUnlock;
                     if (control.result.ok) state.lockState = "unlocked";
                     return Promise.resolve(control.result);
                   },
@@ -355,16 +360,23 @@ export function rig(options?: {
                     control.leaves++;
                     return Promise.resolve(true);
                   },
-                  lockState: () =>
-                    Promise.resolve(
-                      control.helperGate3
-                        ? {
-                            screenLocked:
-                              state.lockState === "unknown" ? null : state.lockState === "locked",
-                            lockScreen: state.lockState === "locked",
-                          }
-                        : null,
-                    ),
+                  lockState: () => {
+                    control.probes++;
+                    const held = control.heldProbe;
+                    control.heldProbe = null;
+                    return (
+                      held ??
+                      Promise.resolve(
+                        control.helperGate3
+                          ? {
+                              screenLocked:
+                                state.lockState === "unknown" ? null : state.lockState === "locked",
+                              lockScreen: state.lockState === "locked",
+                            }
+                          : null,
+                      )
+                    );
+                  },
                   keepAlive: () => {
                     control.keeps++;
                   },
