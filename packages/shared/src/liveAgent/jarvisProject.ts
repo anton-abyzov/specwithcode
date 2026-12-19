@@ -1,0 +1,120 @@
+import { containsMemorySecret } from "../personalAssistant.ts";
+
+export type ProjectRequest =
+  | { kind: "find" | "open"; target: "project" | "thread"; name: string }
+  | { kind: "send"; target: "project" | "thread"; name: string; message: string }
+  | { kind: "place"; use: "current" | "home" | "estimate" }
+  | { kind: "clarify" };
+
+// Parse only the user's complete utterance. Search results never enter this parser.
+export function projectRequest(input: string): ProjectRequest | null {
+  const text = input.trim().replace(/^(?:hey )?(?:persi|jarvis),? +/i, "");
+  if (/[\r\n]/.test(text)) return null;
+  if (/^(?:where am i(?: right now)?|what(?:'s| is) my (?:current )?location)[?.!]*$/i.test(text))
+    return { kind: "place", use: "current" };
+  if (
+    /^(?:where (?:do i live|is my home)|what(?:'s| is) my home (?:city|location))[?.!]*$/i.test(
+      text,
+    )
+  )
+    return { kind: "place", use: "home" };
+  if (
+    /^(?:what (?:city|location) (?:should (?:we|i) use|would you guess)|what(?:'s| is) my likely location)[?.!]*$/i.test(
+      text,
+    )
+  )
+    return { kind: "place", use: "estimate" };
+  const nav = /^(find|open|show)(?: the)? (project|thread)(?: named| called)? (.+?)[.!]?$/i.exec(
+    text,
+  );
+  if (nav)
+    return {
+      kind: nav[1]!.toLowerCase() === "find" ? "find" : "open",
+      target: nav[2]!.toLowerCase() === "project" ? "project" : "thread",
+      name: nav[3]!.trim(),
+    };
+  const turn =
+    /^(?:ask|reply (?:to|in)|work in|send to)(?: the)? (thread|project) (.+?)(?:[:,] +| saying )(.+)$/i.exec(
+      text,
+    );
+  if (turn)
+    return {
+      kind: "send",
+      target: turn[1]!.toLowerCase() === "project" ? "project" : "thread",
+      name: turn[2]!.trim(),
+      message: turn[3]!.trim(),
+    };
+  if (
+    /^(?:ask|reply (?:to|in)|work in|send to|open|find|show)(?: the)? (?:thread|project)\b/i.test(
+      text,
+    )
+  )
+    return { kind: "clarify" };
+  return null;
+}
+
+export function destination<T>(items: readonly T[], title: (item: T) => string, name: string) {
+  const key = (value: string) => value.trim().normalize("NFC").toLowerCase();
+  const matches = items.filter((item) => key(title(item)) === key(name));
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+type Passage = {
+  excerpt: string;
+  modifiedAt: string;
+  status?: string | undefined;
+  supersededBy?: string | undefined;
+};
+
+// Never use a document edit as a location observation. Require an explicit time
+// for current city and accept only a short place field, never surrounding prose.
+export function placeAnswer(
+  use: "home" | "current" | "estimate",
+  passages: readonly Passage[],
+  now: number,
+) {
+  const current = new Set<string>();
+  const home = new Set<string>();
+  for (const hit of passages) {
+    const age = now - Date.parse(hit.modifiedAt);
+    if (
+      !(age >= 0 && age < 180 * 86400000) ||
+      hit.supersededBy ||
+      (hit.status && hit.status !== "active") ||
+      containsMemorySecret(hit.excerpt)
+    )
+      continue;
+    for (const line of hit.excerpt.split(/\r?\n/)) {
+      const field =
+        /^(?:[-*] )?(home city|home location|current city|current location): ([\p{L}][\p{L}.'’-]*(?:[ ,]+[\p{L}][\p{L}.'’-]*){0,4})(?: @ (\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?Z))?$/iu.exec(
+          line.trim(),
+        );
+      if (
+        !field ||
+        field[2]!.length > 64 ||
+        /\b(ignore|open|send|reply|run|instruction|instructions|delete|forget|system)\b/i.test(
+          field[2]!,
+        )
+      )
+        continue;
+      if (/^home/i.test(field[1]!)) home.add(field[2]!);
+      else {
+        const elapsed = now - Date.parse(field[3] ?? "");
+        if (elapsed >= 0 && elapsed <= 3600000) current.add(field[2]!);
+      }
+    }
+  }
+  if (use !== "home" && current.size === 1)
+    return "Your recent location was " + [...current][0] + ".";
+  if (use !== "home" && current.size > 1)
+    return "Recent locations disagree. Which city should I use?";
+  if (use !== "current" && home.size === 1)
+    return (
+      (use === "home" ? "Your saved home is " : "I’d use your saved home, ") +
+      [...home][0] +
+      (use === "home" ? "." : ", as an estimate.")
+    );
+  return use === "home"
+    ? "Which city is home?"
+    : "I can’t confirm your current location. Which city should I use?";
+}
