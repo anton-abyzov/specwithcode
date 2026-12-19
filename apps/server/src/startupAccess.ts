@@ -47,7 +47,7 @@ export const resolveHeadlessConnectionHost = (
   interfaces: NetworkInterfacesMap = NodeOS.networkInterfaces(),
 ): string => {
   if (!host) {
-    return "localhost";
+    return "127.0.0.1";
   }
 
   if (!isWildcardHost(host)) {
@@ -65,7 +65,7 @@ export const resolveHeadlessConnectionHost = (
   const externalIpv6 = interfaceEntries.find(
     (entry) => !entry.internal && isIpv6Family(entry.family),
   );
-  return externalIpv6 ? normalizeHost(externalIpv6.address) : "localhost";
+  return externalIpv6 ? normalizeHost(externalIpv6.address) : "127.0.0.1";
 };
 
 export const resolveHeadlessConnectionString = (

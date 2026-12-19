@@ -4,6 +4,7 @@ import {
   OtlpProtocol,
   type SignalExport,
 } from "@specweave-studio/shared/observability";
+import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
 import * as OtelEnvironment from "@specweave-studio/shared/otelEnvironment";
 import { parsePersistedServerObservabilitySettings } from "@specweave-studio/shared/serverSettings";
 import { DesktopBackendBootstrap, PortSchema } from "@specweave-studio/contracts";
@@ -27,6 +28,8 @@ import { expandHomePath, resolveBaseDir } from "../os-jank.ts";
 import { teamRulesExportAllowed } from "@specweave-studio/shared/teamRules";
 import { currentTeamRules } from "../teamRules/TeamRules.ts";
 import { isProcessAlive, readPersistedServerRuntimeState } from "../serverRuntimeState.ts";
+import { otherListenerUids, type ProcNetRead } from "../studio/switchListenerOwner.ts";
+import { updatePortOwnershipReport } from "../tailscalePublish.ts";
 
 /**
  * `specwithcode` (or `start`) found a live server already serving this state
@@ -266,6 +269,43 @@ const loadPersistedObservabilitySettings = Effect.fn(function* (settingsPath: st
   return parsePersistedServerObservabilitySettings(raw);
 });
 
+/**
+ * Other uids listening on the stored port, on Linux; an empty list elsewhere,
+ * when the port is free or this user's, or when the tables cannot be read
+ * (then the bind decides, as before).
+ */
+export const storedPortHeldByOthers = Effect.fn("cli.config.storedPortHeldByOthers")(function* (
+  port: number,
+  read?: ProcNetRead,
+) {
+  const platform = yield* HostProcessPlatform;
+  const uid = process.getuid?.();
+  if (platform !== "linux" || uid === undefined) return [] as ReadonlyArray<number>;
+  return (yield* Effect.promise(() => otherListenerUids(port, uid, read).catch(() => null))) ?? [];
+});
+
+const recordStoredPortTaken = (
+  baseDir: string,
+  storedPort: number,
+  heldBy: ReadonlyArray<number>,
+  port: number,
+) =>
+  Effect.gen(function* () {
+    if (heldBy.length > 0) {
+      yield* Effect.logError(
+        `The stored port ${String(storedPort)} is held by uid ${heldBy.join(", uid ")}. This instance runs on the temporary port ${String(port)} and stays reachable through Connect; \`specweave-studio service status\` shows it.`,
+      );
+    }
+    yield* updatePortOwnershipReport(baseDir, {
+      storedPortTaken:
+        heldBy.length > 0 ? { port: storedPort, heldBy, temporaryPort: port } : undefined,
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Could not record the port ownership report", { cause }),
+      ),
+    );
+  });
+
 export const resolveServerConfig = (
   flags: CliServerFlags,
   cliLogLevel: Option.Option<LogLevel.LogLevel>,
@@ -310,7 +350,7 @@ export const resolveServerConfig = (
       () => "web",
     );
 
-    const port = yield* Option.match(
+    const requestedPort = yield* Option.match(
       resolveOptionPrecedence(
         normalizedFlags.port,
         Option.fromUndefinedOr(env.port),
@@ -326,6 +366,17 @@ export const resolveServerConfig = (
         },
       },
     );
+    // The service unit passes the stored port as STUDIO_PORT. Another OS user
+    // can bind it while this one restarts; then the server takes a temporary
+    // port instead of failing, so Connect still reaches it (1736 AC-13).
+    const storedPortTaken =
+      mode === "web" && Option.isNone(normalizedFlags.port) && env.port !== undefined
+        ? yield* storedPortHeldByOthers(env.port)
+        : null;
+    const port =
+      storedPortTaken === null || storedPortTaken.length === 0
+        ? requestedPort
+        : yield* findAvailablePort(0);
     const devUrl = Option.getOrElse(
       resolveOptionPrecedence(normalizedFlags.devUrl, Option.fromUndefinedOr(env.devUrl)),
       () => undefined,
@@ -370,6 +421,9 @@ export const resolveServerConfig = (
     }
     yield* fs.makeDirectory(cwd, { recursive: true });
     yield* ServerConfig.ensureServerDirectories(derivedPaths);
+    if (storedPortTaken !== null) {
+      yield* recordStoredPortTaken(baseDir, requestedPort, storedPortTaken, port);
+    }
     const persistedObservabilitySettings = yield* loadPersistedObservabilitySettings(
       derivedPaths.settingsPath,
     );

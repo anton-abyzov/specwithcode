@@ -7,9 +7,11 @@ import {
   resolveHeadlessConnectionString,
 } from "./startupAccess.ts";
 
-it("prefers localhost when no explicit host is configured", () => {
-  expect(resolveHeadlessConnectionHost(undefined)).toBe("localhost");
-  expect(resolveHeadlessConnectionString(undefined, 8319)).toBe("http://localhost:8319");
+it("uses 127.0.0.1, never localhost, when no explicit host is configured", () => {
+  // localhost can resolve to ::1, where another user's listener may answer.
+  expect(resolveHeadlessConnectionHost(undefined)).toBe("127.0.0.1");
+  expect(resolveHeadlessConnectionString(undefined, 8319)).toBe("http://127.0.0.1:8319");
+  expect(resolveHeadlessConnectionHost("0.0.0.0", {})).toBe("127.0.0.1");
 });
 
 it("keeps explicit bind hosts in the connection string", () => {

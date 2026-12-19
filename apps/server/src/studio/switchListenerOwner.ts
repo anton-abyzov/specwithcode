@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- reads two kernel tables inside the Switch transport's plain async fetch path.
+// @effect-diagnostics nodeBuiltinImport:off -- reads two kernel tables inside plain async socket paths (Switch transport, preview proxy, port checks).
 import { readFile } from "node:fs/promises";
 
 /**
@@ -93,4 +93,69 @@ export function platformPortOwnerCheck(
   if (uid === undefined) return () => Promise.resolve(false);
   const read = options.read ?? defaultRead;
   return (port) => portHeldOnlyByUid(port, uid, read).catch(() => false);
+}
+
+export interface ProcNetSocket {
+  readonly localPort: number;
+  readonly remotePort: number;
+  /** Kernel state in hex, such as 0A (LISTEN) or 01 (ESTABLISHED). */
+  readonly state: string;
+  readonly uid: number;
+}
+
+const portOf = (field: string) => {
+  const colon = field.lastIndexOf(":");
+  return colon <= 0 ? Number.NaN : Number.parseInt(field.slice(colon + 1), 16);
+};
+
+/** Every socket, in any state, in one `/proc/net/tcp` or `/proc/net/tcp6` table. */
+export function parseProcNetSockets(text: string): ProcNetSocket[] {
+  const sockets: ProcNetSocket[] = [];
+  for (const line of text.split("\n").slice(1)) {
+    const fields = line.trim().split(/\s+/);
+    if (fields.length < 8) continue;
+    const localPort = portOf(fields[1]!);
+    const remotePort = portOf(fields[2]!);
+    const uid = Number(fields[7]);
+    if (!Number.isInteger(localPort) || !Number.isInteger(remotePort) || !Number.isInteger(uid)) {
+      continue;
+    }
+    sockets.push({ localPort, remotePort, state: fields[3]!, uid });
+  }
+  return sockets;
+}
+
+/**
+ * The uid that opened a loopback connection to this process: the socket whose
+ * own port is `clientPort` and whose peer is `serverPort`. Null when no table
+ * lists it or a table cannot be read, which callers treat as not safe.
+ */
+export async function connectionOwnerUid(
+  clientPort: number,
+  serverPort: number,
+  read: ProcNetRead = defaultRead,
+): Promise<number | null> {
+  try {
+    const tables = await Promise.all(PROC_NET_TCP_FILES.map((path) => read(path)));
+    const owner = tables
+      .flatMap(parseProcNetSockets)
+      .find((socket) => socket.localPort === clientPort && socket.remotePort === serverPort);
+    return owner?.uid ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The uids other than `uid` that listen on `port`, or null when the tables
+ * cannot be read. An empty list means the port is free or only this user's.
+ */
+export async function otherListenerUids(
+  port: number,
+  uid: number,
+  read: ProcNetRead = defaultRead,
+): Promise<number[] | null> {
+  const listeners = await readPortListeners(port, read);
+  if (listeners === null) return null;
+  return [...new Set(listeners.map((listener) => listener.uid).filter((owner) => owner !== uid))];
 }
