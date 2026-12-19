@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, useLayoutEffect } from "react";
+import { act, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { RunId, ThreadId } from "@specweave-studio/contracts";
@@ -147,5 +147,82 @@ describe("useMobileLifecycleNow", () => {
     expect(afterExpiry.status).toBe("unknown");
     expect(afterExpiry.statusDetail).toContain("Delivery evidence expired");
     expect(threadListV2ListItemsAreEqual(onArrival, afterExpiry)).toBe(false);
+  });
+
+  it("refreshes the lifecycle clock on the first snooze wake tick and clears the elapsed deadline", async () => {
+    vi.setSystemTime(Date.parse("2026-12-19T11:00:10.000Z"));
+    const nowMinute = "2026-12-19T11:00";
+    const snoozedThread = makeThreadShellFixture({
+      id: ThreadId.make("mobile-snooze-wake"),
+      title: "Wake on time",
+      snoozedUntil: "2026-12-19T11:00:12.000Z",
+      snoozedAt: "2026-12-19T10:55:00.000Z",
+    });
+
+    let wakeFires = 0;
+    let latestSnoozedCount = -1;
+    let latestActiveCount = -1;
+    let latestNextWakeAt: string | null = null;
+
+    function SnoozeWakeProbe() {
+      const [snoozeWakeTick, bumpSnoozeWakeTick] = useState(0);
+      const lifecycleNowMs = useMobileLifecycleNow([snoozedThread], nowMinute, snoozeWakeTick);
+      const layout = useMemo(
+        () =>
+          buildThreadListV2Items({
+            threads: [snoozedThread],
+            allThreads: [snoozedThread],
+            environmentId: null,
+            searchQuery: "",
+            now: new Date(lifecycleNowMs).toISOString(),
+            snoozedShelfExpanded: false,
+          }),
+        [lifecycleNowMs],
+      );
+      const nextSnoozeWakeAt = layout.nextSnoozeWakeAt;
+      useEffect(() => {
+        if (nextSnoozeWakeAt === null) return;
+        const wakeAtMs = Date.parse(nextSnoozeWakeAt);
+        if (Number.isNaN(wakeAtMs)) return;
+        const delayMs = Math.min(Math.max(0, wakeAtMs - Date.now()) + 50, 2_147_483_647);
+        const id = setTimeout(() => {
+          wakeFires += 1;
+          bumpSnoozeWakeTick((tick) => tick + 1);
+        }, delayMs);
+        return () => clearTimeout(id);
+      }, [nextSnoozeWakeAt, snoozeWakeTick]);
+
+      useLayoutEffect(() => {
+        observedNow = lifecycleNowMs;
+        latestSnoozedCount = layout.snoozedCount;
+        latestActiveCount = layout.items.length;
+        latestNextWakeAt = layout.nextSnoozeWakeAt;
+      });
+      return null;
+    }
+
+    await act(async () => {
+      root.render(<SnoozeWakeProbe />);
+    });
+    expect(latestSnoozedCount).toBe(1);
+    expect(latestActiveCount).toBe(0);
+    expect(latestNextWakeAt).toBe("2026-12-19T11:00:12.000Z");
+    expect(wakeFires).toBe(0);
+
+    // Advance past 11:00:12.050Z (first wake timer fire) while nowMinute stays 11:00.
+    await act(async () => {
+      vi.advanceTimersByTime(2_100);
+    });
+    expect(wakeFires).toBe(1);
+    expect(observedNow).toBeGreaterThanOrEqual(Date.parse("2026-12-19T11:00:12.050Z"));
+    expect(latestSnoozedCount).toBe(0);
+    expect(latestActiveCount).toBe(1);
+    expect(latestNextWakeAt).toBeNull();
+
+    // Advancing another 500 ms must not fire any repeated 50 ms wake timer.
+    await act(async () => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(wakeFires).toBe(1);
   });
 });

@@ -313,11 +313,11 @@ function ThreadNavigationSidebarPane(
   } = useThreadListV2ShelfPreferences();
   // The queued-start and snooze helpers need a clock while the pane stays open.
   const [nowMinute, setNowMinute] = useState(() => new Date().toISOString().slice(0, 16));
-  const lifecycleNowMs = useMobileLifecycleNow(threads, nowMinute);
   // Snooze wake times are second-precise; a counter bumped exactly at the
   // next wake boundary re-runs the partition with a fresh clock so a woken
   // thread reappears immediately instead of on the next minute tick.
   const [snoozeWakeTick, bumpSnoozeWakeTick] = useState(0);
+  const lifecycleNowMs = useMobileLifecycleNow(threads, nowMinute, snoozeWakeTick);
   useEffect(() => {
     // Refresh immediately because the mount-time value can be hours old.
     setNowMinute(new Date().toISOString().slice(0, 16));

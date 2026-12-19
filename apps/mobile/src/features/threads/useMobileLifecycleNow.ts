@@ -26,6 +26,7 @@ const LIVE_CLOCK_DRIFT_TOLERANCE_MS = 120_000;
 export function useMobileLifecycleNow(
   threads: ReadonlyArray<MobileLifecycleTimestampSource>,
   nowMinute: string,
+  wakeTick = 0,
 ): number {
   const [expiryTick, setExpiryTick] = useState(0);
 
@@ -52,6 +53,7 @@ export function useMobileLifecycleNow(
 
   const nowMs = useMemo(() => {
     void expiryTick;
+    void wakeTick;
     void receiptCount;
     void latestRecordedMs;
     void latestValidUntilMs;
@@ -61,7 +63,7 @@ export function useMobileLifecycleNow(
     return Math.abs(wallMs - minuteMs) < LIVE_CLOCK_DRIFT_TOLERANCE_MS
       ? Math.max(minuteMs, wallMs)
       : minuteMs;
-  }, [nowMinute, expiryTick, receiptCount, latestRecordedMs, latestValidUntilMs]);
+  }, [nowMinute, expiryTick, wakeTick, receiptCount, latestRecordedMs, latestValidUntilMs]);
 
   let nextExpiryMs = Infinity;
   for (const thread of threads) {

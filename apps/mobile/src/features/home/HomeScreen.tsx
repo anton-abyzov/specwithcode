@@ -478,11 +478,11 @@ export function HomeScreen(props: HomeScreenProps) {
   } = useThreadListV2ShelfPreferences();
   // The queued-start and snooze helpers need a clock while the list stays open.
   const [nowMinute, setNowMinute] = useState(() => new Date().toISOString().slice(0, 16));
-  const lifecycleNowMs = useMobileLifecycleNow(props.threads, nowMinute);
   // Snooze wake times are second-precise; a counter bumped exactly at the
   // next wake boundary re-runs the partition with a fresh clock so a woken
   // thread reappears immediately instead of on the next minute tick.
   const [snoozeWakeTick, bumpSnoozeWakeTick] = useState(0);
+  const lifecycleNowMs = useMobileLifecycleNow(props.threads, nowMinute, snoozeWakeTick);
   useFocusEffect(
     useCallback(() => {
       // Refresh immediately on enable or focus because the previous value can be hours old.
