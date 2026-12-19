@@ -3208,7 +3208,7 @@ export const zh: PhraseCatalog = {
   "Collapse · {label}": "折叠 · {label}",
   "Partial output retained": "已保留部分输出",
   "Fork from the latest response": "从最新回复分叉",
-  "No finished response is available to fork.": "没有可用于分叉的已完成回复。",
+  "Forking is unavailable in this thread right now.": "此对话暂时无法分叉。",
   "Fork from this response": "从此回复分叉",
   Inherited: "继承",
   Synthetic: "合成",

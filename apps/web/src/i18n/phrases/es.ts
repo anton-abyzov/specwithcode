@@ -3341,8 +3341,8 @@ export const es: PhraseCatalog = {
   "Collapse · {label}": "Contraer · {label}",
   "Partial output retained": "Se conservó una salida parcial",
   "Fork from the latest response": "Bifurcar desde la última respuesta",
-  "No finished response is available to fork.":
-    "No hay ninguna respuesta terminada desde la que bifurcar.",
+  "Forking is unavailable in this thread right now.":
+    "Ahora no se puede bifurcar esta conversación.",
   "Fork from this response": "Bifurcar desde esta respuesta",
   Inherited: "Heredado",
   Synthetic: "Sintético",

@@ -3347,9 +3347,9 @@ export const fr: PhraseCatalog = {
   "Loading earlier steps…": "Chargement des étapes précédentes…",
   "Collapse · {label}": "Replier · {label}",
   "Partial output retained": "Sortie partielle conservée",
-  "Fork from the latest response": "Créer une branche depuis la dernière réponse",
-  "No finished response is available to fork.":
-    "Aucune réponse terminée ne permet de créer une branche.",
+  "Fork from the latest response": "Bifurquer depuis la dernière réponse",
+  "Forking is unavailable in this thread right now.":
+    "La bifurcation est indisponible pour le moment dans cette conversation.",
   "Fork from this response": "Bifurquer depuis cette réponse",
   Inherited: "Hérité",
   Synthetic: "Synthétique",

@@ -3326,7 +3326,7 @@ export const ja: PhraseCatalog = {
   "Collapse · {label}": "折りたたむ · {label}",
   "Partial output retained": "一部の出力を保持",
   "Fork from the latest response": "最新の応答から分岐",
-  "No finished response is available to fork.": "分岐できる完了済みの応答がありません。",
+  "Forking is unavailable in this thread right now.": "現在、この会話からは分岐できません。",
   "Fork from this response": "この応答から分岐",
   Inherited: "継承",
   Synthetic: "合成",

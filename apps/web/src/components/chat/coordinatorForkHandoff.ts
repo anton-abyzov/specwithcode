@@ -1,6 +1,9 @@
 import type { EnvironmentId, RunId, ThreadId } from "@specweave-studio/contracts";
 import { scopeThreadRef } from "@specweave-studio/client-runtime/environment";
-import type { useProjectCoordinatorHandoff } from "~/hooks/useProjectCoordinatorHandoff";
+import type {
+  ProjectCoordinatorEntryResult,
+  useProjectCoordinatorHandoff,
+} from "~/hooks/useProjectCoordinatorHandoff";
 import { readProjects, readThreadShell } from "~/state/entities";
 import { projectCoordinatorRole } from "~/studio/projectCoordinatorThreads";
 import { isAgentOwnedProjectThread } from "~/studio/projectPaneThreads";
@@ -11,9 +14,9 @@ export async function coordinatorForkHandoff(
   open: ReturnType<typeof useProjectCoordinatorHandoff>,
   environmentId: EnvironmentId,
   input: { readonly sourceThreadId: ThreadId; readonly runId: RunId },
-): Promise<boolean> {
+): Promise<ProjectCoordinatorEntryResult["kind"]> {
   const source = readThreadShell(scopeThreadRef(environmentId, input.sourceThreadId));
-  if (!source) return false;
+  if (!source) return "standalone";
   const projects = readProjects().filter((entry) => entry.environmentId === environmentId);
   // Provider-native subagents can carry a Scratch project ID. Their loaded
   // ancestry, not that storage folder, identifies the project that owns the work.
@@ -41,7 +44,7 @@ export async function coordinatorForkHandoff(
         ? [entry]
         : [];
     })[0] ?? projects.find((entry) => entry.id === source.projectId);
-  if (!project) return false;
+  if (!project) return "standalone";
   const coordinator = project.workspaceSettings?.coordinatorThreadId ?? null;
   if (
     projectCoordinatorRole(source.id, {
@@ -54,7 +57,7 @@ export async function coordinatorForkHandoff(
       (id) => readThreadShell(scopeThreadRef(environmentId, id as ThreadId)) ?? undefined,
     )
   )
-    return false;
+    return "standalone";
   const result = await open(
     { environmentId, projectId: project.id },
     {
@@ -63,5 +66,21 @@ export async function coordinatorForkHandoff(
       worktreePath: source.worktreePath,
     },
   );
-  return result.kind !== "standalone";
+  return result.kind;
+}
+
+// Opening the coordinator navigates before it resolves. Only clear its captured source
+// draft, never the new route's editor. A standalone fork still needs the source in focus.
+export function forkDraftAction(
+  outcome: ProjectCoordinatorEntryResult["kind"],
+  state: {
+    readonly draft: { readonly prompt: string };
+    readonly currentDraft: { readonly prompt: string } | null;
+    readonly onSource: boolean;
+    readonly prompt: string;
+  },
+) {
+  if (outcome === "unavailable" || state.currentDraft !== state.draft) return "keep";
+  if (!state.onSource) return outcome === "opened" ? "clear-source" : "keep";
+  return state.prompt === state.draft.prompt ? "clear-active" : "keep";
 }

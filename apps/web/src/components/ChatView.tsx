@@ -12,7 +12,7 @@ import type {
 import { useProjectDraftSendGuard } from "./chat/ProjectDraftSendGuard";
 import { useComposerAccessRecommendation } from "./chat/AccessRecommendation";
 import { useProjectCoordinatorHandoff } from "~/hooks/useProjectCoordinatorHandoff";
-import { coordinatorForkHandoff } from "./chat/coordinatorForkHandoff";
+import { coordinatorForkHandoff, forkDraftAction } from "./chat/coordinatorForkHandoff";
 import { coordinatorDeviceHandoff } from "./chat/coordinatorDeviceHandoff";
 import { openBackgroundChatComposer, useNewChatDestination } from "~/hooks/useNewChatDestination";
 import { chatControlAnchor, chatUsesPanelSheet } from "./chat/embeddedProjectLayout";
@@ -12535,11 +12535,12 @@ export default function ChatView(props: ChatViewProps) {
   const onForkFromRun = useCallback(
     async (
       input: { readonly sourceThreadId: ThreadId; readonly runId: RunId },
-      consume?: () => boolean,
+      consume?: (outcome: Awaited<ReturnType<typeof coordinatorForkHandoff>>) => boolean,
     ) => {
       if (!activeThread || activeEnvironmentUnavailable) return;
-      if (await coordinatorForkHandoff(openCoordinatorHandoff, environmentId, input)) {
-        consume?.();
+      const handoff = await coordinatorForkHandoff(openCoordinatorHandoff, environmentId, input);
+      if (handoff !== "standalone") {
+        if (handoff === "opened") consume?.(handoff);
         return;
       }
       const targetThreadId = newThreadId();
@@ -12570,7 +12571,7 @@ export default function ChatView(props: ChatViewProps) {
         );
         return;
       }
-      if (!consume || consume()) await openThreadRoute(targetThreadRef);
+      if (!consume || consume(handoff)) await openThreadRoute(targetThreadRef);
     },
     [
       activeEnvironmentUnavailable,
@@ -12587,6 +12588,7 @@ export default function ChatView(props: ChatViewProps) {
   const forkContext =
     appCommandsOffered &&
     editingQueuedRun === null &&
+    pendingAccessRequest === null &&
     pendingApprovals.length === 0 &&
     pendingUserInputs.length === 0 &&
     !activePendingProgress &&
@@ -12598,9 +12600,8 @@ export default function ChatView(props: ChatViewProps) {
       serverProjection.thread.id === activeThreadId &&
       !paintOnlyDisplayedTimeline &&
       !activeEnvironmentUnavailable &&
-      !isConnecting &&
-      !isSendBusy &&
-      !isResuming &&
+      !continueBusy &&
+      !isPreparingWorktree &&
       activeRunningTurnId === null
         ? resolveLatestForkTarget(serverProjection)
         : null,
@@ -12610,9 +12611,8 @@ export default function ChatView(props: ChatViewProps) {
       activeThreadId,
       paintOnlyDisplayedTimeline,
       activeEnvironmentUnavailable,
-      isConnecting,
-      isSendBusy,
-      isResuming,
+      continueBusy,
+      isPreparingWorktree,
       activeRunningTurnId,
     ],
   );
@@ -12622,27 +12622,34 @@ export default function ChatView(props: ChatViewProps) {
       if (
         !activeThread ||
         forkInFlight.current ||
+        sendInFlightRef.current ||
+        environmentChangeRef.current !== null ||
+        draftMachinePendingRef.current ||
+        !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) ||
         currentRouteThreadKeyRef.current !== routeThreadKey
       )
         return;
       const forkTarget = resolveFork();
       if (!forkTarget) {
-        setThreadError(activeThread.id, tx("No finished response is available to fork."));
+        setThreadError(activeThread.id, tx("Forking is unavailable in this thread right now."));
         return;
       }
       const draft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
       if (draft?.prompt !== expected || promptRef.current !== expected) return;
       forkInFlight.current = true;
-      void onForkFromRun(forkTarget, () => {
-        if (
-          currentRouteThreadKeyRef.current !== routeThreadKey ||
-          promptRef.current !== expected ||
-          useComposerDraftStore.getState().getComposerDraft(composerDraftTarget) !== draft
-        )
-          return false;
-        promptRef.current = "";
+      void onForkFromRun(forkTarget, (outcome) => {
+        const action = forkDraftAction(outcome, {
+          draft,
+          currentDraft: useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
+          onSource: currentRouteThreadKeyRef.current === routeThreadKey,
+          prompt: promptRef.current,
+        });
+        if (action === "keep") return false;
         setComposerDraftPrompt(composerDraftTarget, "");
-        composerRef.current?.resetCursorState();
+        if (action === "clear-active") {
+          promptRef.current = "";
+          composerRef.current?.resetCursorState();
+        }
         return true;
       }).finally(() => {
         forkInFlight.current = false;
@@ -12650,6 +12657,10 @@ export default function ChatView(props: ChatViewProps) {
     },
     [
       activeThread,
+      environmentId,
+      sendInFlightRef,
+      environmentChangeRef,
+      draftMachinePendingRef,
       currentRouteThreadKeyRef,
       routeThreadKey,
       resolveFork,

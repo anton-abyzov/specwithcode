@@ -10,7 +10,7 @@ vi.mock("~/state/entities", () => ({
   ],
   readThreadShell: (ref: any) => state.threads.find((t) => t.id === ref.threadId) ?? null,
 }));
-import { coordinatorForkHandoff } from "./coordinatorForkHandoff";
+import { coordinatorForkHandoff, forkDraftAction } from "./coordinatorForkHandoff";
 const input = { sourceThreadId: "worker", runId: "run-123" } as any;
 beforeEach(() => {
   state.threads = [
@@ -29,7 +29,7 @@ beforeEach(() => {
 });
 it("stages exact source thread, run and workspace context without making a worker", async () => {
   const open = vi.fn().mockResolvedValue({ kind: "opened", threadId: "coordinator" });
-  expect(await coordinatorForkHandoff(open, "m1" as any, input)).toBe(true);
+  expect(await coordinatorForkHandoff(open, "m1" as any, input)).toBe("opened");
   expect(open).toHaveBeenCalledWith(
     { environmentId: "m1", projectId: "project" },
     expect.objectContaining({
@@ -42,10 +42,10 @@ it("stages exact source thread, run and workspace context without making a worke
 });
 it("keeps independent and legacy forks on their original workflow", async () => {
   const open = vi.fn().mockResolvedValue({ kind: "standalone" });
-  expect(await coordinatorForkHandoff(open, "m1" as any, input)).toBe(false);
+  expect(await coordinatorForkHandoff(open, "m1" as any, input)).toBe("standalone");
   open.mockClear();
   state.threads[0].createdBy = "user";
-  expect(await coordinatorForkHandoff(open, "m1" as any, input)).toBe(false);
+  expect(await coordinatorForkHandoff(open, "m1" as any, input)).toBe("standalone");
   expect(open).not.toHaveBeenCalled();
 });
 it("does not fall through to native creation if a project handoff fails", async () => {
@@ -55,7 +55,7 @@ it("does not fall through to native creation if a project handoff fails", async 
       "m1" as any,
       input,
     ),
-  ).toBe(true);
+  ).toBe("unavailable");
 });
 
 it("uses the owning ancestor project when a native subagent is stored in Scratch", async () => {
@@ -68,7 +68,7 @@ it("uses the owning ancestor project when a native subagent is stored in Scratch
   const open = vi.fn().mockResolvedValue({ kind: "opened", threadId: "coordinator" });
   expect(
     await coordinatorForkHandoff(open, "m1" as any, { ...input, sourceThreadId: "native-child" }),
-  ).toBe(true);
+  ).toBe("opened");
   expect(open).toHaveBeenCalledWith(
     { environmentId: "m1", projectId: "project" },
     expect.objectContaining({ prompt: expect.stringContaining("studio://thread/m1/native-child") }),
@@ -93,7 +93,22 @@ it.each(["project", "scratch"])(
     const open = vi.fn().mockResolvedValue({ kind: "opened", threadId: "coordinator" });
     expect(
       await coordinatorForkHandoff(open, "m1" as any, { ...input, sourceThreadId: "native-child" }),
-    ).toBe(false);
+    ).toBe("standalone");
     expect(open).not.toHaveBeenCalled();
   },
 );
+
+it("clears only the original draft after a coordinator opens and never resets a different editor", () => {
+  const draft = { prompt: "/fork" };
+  const afterNavigation = { draft, currentDraft: draft, onSource: false, prompt: "different chat" };
+  expect(forkDraftAction("opened", afterNavigation)).toBe("clear-source");
+  expect(forkDraftAction("unavailable", afterNavigation)).toBe("keep");
+  expect(forkDraftAction("standalone", afterNavigation)).toBe("keep");
+  expect(forkDraftAction("opened", { ...afterNavigation, currentDraft: { ...draft } })).toBe(
+    "keep",
+  );
+  const source = { ...afterNavigation, onSource: true, prompt: "/fork" };
+  expect(forkDraftAction("standalone", source)).toBe("clear-active");
+  expect(forkDraftAction("unavailable", source)).toBe("keep");
+  expect(forkDraftAction("opened", { ...source, prompt: "a newer edit" })).toBe("keep");
+});
