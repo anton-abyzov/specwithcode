@@ -6011,8 +6011,8 @@ export const ko: PhraseCatalog = {
   Removed: "제거됨",
   "Some configuration files could not be read, so this list may be incomplete. “Compare by AI tool” shows which.":
     "일부 구성 파일을 읽을 수 없어 이 목록이 불완전할 수 있습니다. “AI 도구별 비교”에서 어떤 파일인지 볼 수 있습니다.",
-  "Persi reads each tool's own configuration files on {machine}. It cannot tell whether a server is signed in or running.":
-    "Persi는 {machine}에서 각 도구의 구성 파일을 읽습니다. 서버가 로그인되어 있는지, 실행 중인지는 알 수 없습니다.",
+  "Persi reads each tool's configuration files on {machine}. These files show which servers are added. Checking sign-in is a separate step.":
+    "Persi는 {machine}에서 각 도구의 구성 파일을 읽습니다. 이 파일에는 추가된 서버가 표시됩니다. 로그인 상태는 별도로 확인합니다.",
   "Scanned {when}.": "스캔: {when}.",
   "No MCP servers yet.": "아직 MCP 서버가 없습니다.",
   "Where is the code?": "코드는 어디에 있나요?",

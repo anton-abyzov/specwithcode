@@ -6080,8 +6080,8 @@ export const ja: PhraseCatalog = {
   Removed: "削除しました",
   "Some configuration files could not be read, so this list may be incomplete. “Compare by AI tool” shows which.":
     "一部の設定ファイルを読み取れなかったため、この一覧は不完全な可能性があります。「AI ツール別に比較」でどれかを確認できます。",
-  "Persi reads each tool's own configuration files on {machine}. It cannot tell whether a server is signed in or running.":
-    "Persi は {machine} 上の各ツール自身の設定ファイルを読み取ります。サーバーがサインイン済みか、実行中かは判別できません。",
+  "Persi reads each tool's configuration files on {machine}. These files show which servers are added. Checking sign-in is a separate step.":
+    "Persi は {machine} 上の各ツールの設定ファイルを読み取ります。設定ファイルには追加済みのサーバーが記載されています。サインインの状態は別途確認します。",
   "Scanned {when}.": "スキャン日時: {when}。",
   "No MCP servers yet.": "まだ MCP サーバーがありません。",
   "Where is the code?": "コードはどこにありますか？",

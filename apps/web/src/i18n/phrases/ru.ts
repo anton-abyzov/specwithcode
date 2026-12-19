@@ -6070,8 +6070,8 @@ export const ru: PhraseCatalog = {
   Removed: "Удалён",
   "Some configuration files could not be read, so this list may be incomplete. “Compare by AI tool” shows which.":
     "Некоторые файлы конфигурации не удалось прочитать, поэтому список может быть неполным. «Сравнить по ИИ-инструментам» покажет, какие.",
-  "Persi reads each tool's own configuration files on {machine}. It cannot tell whether a server is signed in or running.":
-    "Persi читает файлы конфигурации каждого инструмента на {machine}. Он не может определить, выполнен ли вход на сервере и работает ли он.",
+  "Persi reads each tool's configuration files on {machine}. These files show which servers are added. Checking sign-in is a separate step.":
+    "Persi читает файлы конфигурации каждого инструмента на {machine}. В них указано, какие серверы добавлены. Статус входа проверяется отдельно.",
   "Scanned {when}.": "Проверено: {when}.",
   "No MCP servers yet.": "MCP-серверов пока нет.",
   "Where is the code?": "Где находится код?",
