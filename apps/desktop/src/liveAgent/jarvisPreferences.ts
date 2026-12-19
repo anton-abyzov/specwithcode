@@ -39,7 +39,7 @@ export function jarvisIntent(text: string): Intent | null {
   )
     return "settings";
   if (
-    /^(?:(?:talk|speak) (?:faster|slower)|(?:set|change) (?:your )?(?:speech|voice) (?:rate|speed) .+)$/.test(
+    /^(?:(?:talk|speak) (?:faster|slower)|(?:set|change) (?:your )?(?:speech|voice) (?:rate|speed) to [a-z0-9.]+)$/.test(
       words,
     )
   )
@@ -50,8 +50,9 @@ export function jarvisIntent(text: string): Intent | null {
     )
   )
     return "fastest";
+  // A bare speed cue applies to the current task only. A saved speed needs an explicit selection.
   const tier =
-    /^(?:set|change) (?:your |the )?(?:model |plan )speed to (standard|faster|ultrafast)$/.exec(
+    /^(?:(?:set|change) (?:your |the )?(?:model |plan )speed to|use|switch to) (standard|faster|ultrafast)$/.exec(
       words,
     );
   if (tier) return tier[1] as LiveAgentPlanTier;
@@ -62,7 +63,7 @@ export function jarvisIntent(text: string): Intent | null {
   )
     return "inspect";
   if (
-    /^(?:use (?:the )?(?:fastest model|gpt-)|(?:switch|change|set) (?:your |the )?(?:model|speed|plan speed)\b)/.test(
+    /^(?:use (?:the )?(?:fastest model|gpt-[\w.-]+)|(?:switch|change|set) (?:your (?:model|speed)|(?:your |the )?(?:plan|model) speed) to [\w.-]+)\??$/.test(
       words,
     )
   )

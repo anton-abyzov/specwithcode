@@ -1277,11 +1277,11 @@ export interface DesktopLiveAgentBridge {
   readonly testShortcut?: (listener: (shortcut: string, taken: boolean) => void) => () => void;
   /**
    * `listener` gets an error code. `note` gets a session's own words, already written out; the
-   * page keeps them on screen until the person closes them.
+   * page keeps warnings until dismissed. A confirmed preference change expires on its own.
    */
   readonly onNotice?: (
     listener: (error: string) => void,
-    note?: (message: string) => void,
+    note?: (message: string, confirmation?: boolean) => void,
   ) => () => void;
   readonly visionModels?: (version: number) => Promise<DesktopLiveAgentResult>;
   /** A connection or picture check on the draft. The key is write-only. */

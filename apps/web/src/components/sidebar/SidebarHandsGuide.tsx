@@ -10,13 +10,10 @@ import { Popover, PopoverPopup } from "../ui/popover";
 
 type Anchor = RefObject<HTMLElement | null>;
 
-/**
- * Only Escape and the popup's own buttons close the coach. A click elsewhere, or a click the
- * session makes on the screen, leaves it open: the person may still be reading it.
- */
-function closeOnEscape(onClose: () => void) {
+// Leave the guide open while using the native bar. Navigation inside Persi dismisses it.
+function closeCoach(onClose: () => void) {
   return (open: boolean, details: { reason?: string }) => {
-    if (!open && details.reason === "escape-key") onClose();
+    if (!open && (details.reason === "escape-key" || details.reason === "outside-press")) onClose();
   };
 }
 
@@ -189,7 +186,7 @@ export function FirstCallCoach({
     if (request === press.current) setShown(result === "shown" ? "idle" : result);
   };
   return (
-    <Popover modal={false} open={open} onOpenChange={closeOnEscape(onDone)}>
+    <Popover modal={false} open={open} onOpenChange={closeCoach(onDone)}>
       <PopoverPopup
         ref={popup}
         data-first-call="coach"

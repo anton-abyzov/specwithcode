@@ -334,7 +334,18 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
           }),
         );
       },
-      (message) => {
+      (message, confirmation) => {
+        if (confirmation) {
+          toastManager.add(
+            stackedThreadToast({
+              type: "success",
+              title: LIVE_AGENT_NAME,
+              description: message,
+              timeout: 8000,
+            }),
+          );
+          return;
+        }
         const shown = notes.get(message);
         if (shown !== undefined) toastManager.close(shown);
         notes.set(

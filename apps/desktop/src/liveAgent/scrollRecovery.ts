@@ -77,8 +77,11 @@ export function contentScrolled(
     if (!a || !b || a.x !== b.x || a.w !== b.w || a.h !== b.h) continue;
     const delta = (a.y - b.y) * direction;
     if (delta < 8) continue;
-    const prior = moved.get(delta);
-    if (prior && (prior.y + prior.h <= a.y || a.y + a.h <= prior.y)) return true;
+    // Independently rounded accessibility coordinates can differ by one pixel.
+    for (const distance of [delta - 1, delta, delta + 1]) {
+      const prior = moved.get(distance);
+      if (prior && (prior.y + prior.h <= a.y || a.y + a.h <= prior.y)) return true;
+    }
     moved.set(delta, a);
   }
   return false;

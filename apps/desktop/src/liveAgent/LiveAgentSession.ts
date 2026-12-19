@@ -140,7 +140,7 @@ export interface LiveAgentSessionDeps {
   readonly server: SessionServer;
   readonly rehearsal?: string;
   /** A plain message for the person, for failures after the panel is up. */
-  readonly notify: (message: string) => void;
+  readonly notify: (message: string, confirmation?: boolean) => void;
   /** Where each finished request's numbers go. */
   readonly record: (row: TimingRow) => void;
   readonly open?: (host: Host, agent: AgentOverlay) => Promise<void>;
@@ -1300,7 +1300,7 @@ export class LiveAgentSessions {
         modelChanged: (message) => {
           if (this.#live !== live) return;
           // Changing models revokes the grant. Keep the readback after the pill closes.
-          this.#deps.notify(message);
+          this.#deps.notify(message, true);
           this.stop();
         },
         installedApp: installedMacApp,

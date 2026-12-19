@@ -609,6 +609,21 @@ function loopRig(
 }
 
 describe("local Jarvis requests", () => {
+  it.each([
+    "Change the speed to 2x",
+    "Switch the model to Claude in Cursor",
+    "Use gpt-4o in this dropdown",
+  ])("leaves external screen commands to the planner: %s", async (text) => {
+    const planChoose = vi.fn();
+    const r = loopRig("act", {
+      server: (base) => ({ ...base, planChoose }),
+      turns: [stream('say "Which control?"\ndone\n')],
+    });
+    r.typed(text);
+    await vi.waitFor(() => expect(r.turnRequests.length).toBeGreaterThan(0));
+    expect(planChoose).not.toHaveBeenCalled();
+  });
+
   it("opens only the dedicated local settings on final speech, without a screen or planner", async () => {
     const openSettings = vi.fn(async () => {});
     const r = loopRig("act", { openSettings });
@@ -730,7 +745,7 @@ describe("local Jarvis requests", () => {
     held.resolve({ ok: true, value: status });
     await vi.waitFor(() => expect(r.rows).toHaveLength(2));
     expect(planChoose).not.toHaveBeenCalled();
-    r.typed("Set model speed to faster");
+    r.typed("Switch to faster");
     await vi.waitFor(() => expect(r.rows).toHaveLength(3));
     expect(planChoose).toHaveBeenCalledExactlyOnceWith({ tier: "faster" });
     expect(r.sent.at(-1)).toMatchObject({ op: "say", text: "Terra at Faster." });
@@ -752,7 +767,7 @@ describe("local Jarvis requests", () => {
                 name: "Row " + n,
                 role: "AXLink",
                 x: 150,
-                y: 200 + n * 80 + (acts === 3 ? offset : 0),
+                y: 200 + n * 80 + (acts === 3 ? offset + n - 1 : 0),
                 w: 100,
                 h: 20,
               })),
@@ -7753,6 +7768,15 @@ describe("a session on this Mac", () => {
       await flush();
       // Not a string: a preload from before this shape passes only strings on, so it drops this.
       expect(front.send.mock.calls).toEqual([[LIVE_AGENT_NOTICE_CHANNEL, { note: text }]]);
+      makeLiveAgentNote({ windows: async () => [front], listens, banner })(
+        "Terra at Faster.",
+        true,
+      );
+      await flush();
+      expect(front.send).toHaveBeenLastCalledWith(LIVE_AGENT_NOTICE_CHANNEL, {
+        note: "Terra at Faster.",
+        confirmation: true,
+      });
       expect(closed.send).not.toHaveBeenCalled();
       expect(behind.send).not.toHaveBeenCalled();
       expect(banner).not.toHaveBeenCalled();

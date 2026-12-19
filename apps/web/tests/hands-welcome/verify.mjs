@@ -258,6 +258,7 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
         failures.push("First-call tips took focus from Search");
       await page.getByRole("button", { name: "Settings", exact: true }).click();
       await page.getByRole("heading", { name: "Settings", exact: true }).waitFor();
+      await page.locator('[data-first-call="coach"]').waitFor({ state: "hidden" });
       await sidebarButton.click({ button: "right" });
       await page.getByRole("menu").waitFor();
       await page.getByRole("button", { name: "Threads", exact: true }).click();
