@@ -1380,17 +1380,6 @@ const hear = (fake: FakeAppServer, words: string = LIVE_AGENT_PLAN_VOICE_CHECK_S
     yield* flush;
   });
 
-/** Like `until`, but also lets real time pass: a kept result is written to disk before it shows. */
-const untilKept = (done: () => boolean) =>
-  Effect.gen(function* () {
-    for (let i = 0; i < 200 && !done(); i += 1) {
-      yield* flush;
-      if (done()) break;
-      // @effect-diagnostics-next-line globalTimers:off - real time for real disk I/O; the TestClock stays put.
-      yield* Effect.promise(() => new Promise<void>((r) => setTimeout(r, 10)));
-    }
-  });
-
 const keptRecord = (file: string): Rec | null =>
   NodeFS.existsSync(file) ? (JSON.parse(NodeFS.readFileSync(file, "utf8")) as Rec) : null;
 
@@ -1421,7 +1410,7 @@ it.effect("passes the check on a heard sentence, keeps the pass, and a session t
         turn: { id: "turn_1", status: "interrupted" },
       });
       yield* hear(fake);
-      yield* untilKept(() => resultOf(run.chunks) !== null);
+      yield* until(() => resultOf(run.chunks) !== null);
       expect(resultOf(run.chunks)).toEqual({
         state: "passed",
         version: "0.177.3",
@@ -1468,7 +1457,7 @@ it.effect("fails the check when the sentence is not heard as said, or not at all
       Effect.gen(function* () {
         const run = yield* checking(voice);
         yield* hear(fake, "Open the window in the kitchen.");
-        yield* untilKept(() => resultOf(run.chunks) !== null);
+        yield* until(() => resultOf(run.chunks) !== null);
         expect(resultOf(run.chunks)).toMatchObject({ state: "failed", failure: "not_heard" });
         expect(keptRecord(checkFile)).toMatchObject({ passed: false, failure: "not_heard" });
         expect(fake.closed).toBe(true);
@@ -1480,7 +1469,7 @@ it.effect("fails the check when the sentence is not heard as said, or not at all
       Effect.gen(function* () {
         const run = yield* checking(voice);
         yield* TestClock.adjust(LIVE_AGENT_PLAN_VOICE_CHECK_HEAR_MS + 1);
-        yield* untilKept(() => resultOf(run.chunks) !== null);
+        yield* until(() => resultOf(run.chunks) !== null);
         expect(resultOf(run.chunks)).toMatchObject({ state: "failed", failure: "not_heard" });
         expect(fake.closed).toBe(true);
       }),
@@ -1501,7 +1490,7 @@ it.effect("fails the check when Codex acts on the sentence or a handoff does not
         });
         fake.notify("turn/completed", { threadId: THREAD, turn: { id: "turn_1" } });
         yield* hear(fake);
-        yield* untilKept(() => resultOf(run.chunks) !== null);
+        yield* until(() => resultOf(run.chunks) !== null);
         expect(resultOf(run.chunks)).toMatchObject({ state: "failed", failure: "handoff" });
       }),
     );
@@ -1511,7 +1500,7 @@ it.effect("fails the check when Codex acts on the sentence or a handoff does not
         fake.notify("turn/started", { threadId: THREAD, turn: { id: "turn_1" } });
         yield* hear(fake);
         yield* TestClock.adjust(1_000);
-        yield* untilKept(() => resultOf(run.chunks) !== null);
+        yield* until(() => resultOf(run.chunks) !== null);
         expect(resultOf(run.chunks)).toMatchObject({ state: "failed", failure: "handoff" });
       }),
     );
@@ -1521,7 +1510,7 @@ it.effect("fails the check when Codex acts on the sentence or a handoff does not
         const run = yield* checking(voice);
         fake.ask(77, "item/commandExecution/requestApproval", { threadId: THREAD });
         yield* hear(fake);
-        yield* untilKept(() => resultOf(run.chunks) !== null);
+        yield* until(() => resultOf(run.chunks) !== null);
         expect(resultOf(run.chunks)).toMatchObject({ state: "failed", failure: "handoff" });
         expect(fake.answered).toEqual([
           expect.objectContaining({ id: 77, error: expect.anything() }),
@@ -1550,7 +1539,7 @@ it.effect("fails the check when voice does not close on request or Codex is not 
             yield* TestClock.adjust(2_000);
             yield* flush;
             yield* TestClock.adjust(4_000);
-            yield* untilKept(() => resultOf(run.chunks) !== null);
+            yield* until(() => resultOf(run.chunks) !== null);
             expect(resultOf(run.chunks)).toMatchObject({ state: "failed", failure: "stop" });
           }),
         configure,
@@ -1589,7 +1578,7 @@ it.effect("keeps a plan with credits or a reached limit as a failed check, and s
             primary: { usedPercent: 100, windowDurationMins: 10080, resetsAt: 1798130695 },
           },
         });
-        yield* untilKept(() => resultOf(run.chunks) !== null);
+        yield* until(() => resultOf(run.chunks) !== null);
         expect(resultOf(run.chunks)).toMatchObject({ state: "failed", failure: "limit_reached" });
         expect(fake.request("thread/realtime/stop")?.params).toEqual({ threadId: THREAD });
         expect(fake.closed).toBe(true);
@@ -1606,7 +1595,7 @@ it.effect("says why no check can run, and keeps nothing for it", () =>
         ({ voice, checkFile, fake }) =>
           Effect.gen(function* () {
             const run = yield* checking(voice);
-            yield* untilKept(() => resultOf(run.chunks) !== null);
+            yield* until(() => resultOf(run.chunks) !== null);
             expect(keptRecord(checkFile)).toBeNull();
             expect(fake.methods()).not.toContain("thread/realtime/start");
             return resultOf(run.chunks)?.state;
@@ -1676,7 +1665,7 @@ it.effect("fails the check and kills Codex when the desktop goes away while it l
       expect(run.chunks.at(-1)?.t).toBe("answer");
       if (run.fiber) yield* Fiber.interrupt(run.fiber);
       // Codex goes first, then the failed check is kept.
-      yield* untilKept(() => fake.closed && keptRecord(checkFile)?.passed === false);
+      yield* until(() => fake.closed && keptRecord(checkFile)?.passed === false);
       expect(fake.closed).toBe(true);
       // The earlier pass no longer counts.
       expect(keptRecord(checkFile)).toMatchObject({ passed: false, failure: "connect" });

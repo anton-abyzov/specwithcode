@@ -886,7 +886,7 @@ const make = Effect.gen(function* () {
     const mine = {};
     s.current = mine;
     const rpc = new CodexVoiceRpc(
-      spawn(start.executable, cwd, start.homeSetting ?? undefined, disabled),
+      spawn(start.executable, cwd, start.homeSetting ?? undefined, disabled, { reap: true }),
       {
         notify: (method, params) => {
           if (s.current === mine) Queue.offerUnsafe(s.inbox, { kind: "notify", method, params });

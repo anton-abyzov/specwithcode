@@ -250,14 +250,16 @@ const alive = (pid: number) => {
 };
 
 /**
- * The real app-server: filtered environment, no stderr, killed on close with every process it
- * started. `disabledServers` goes to `codexArgs`.
+ * The real app-server: filtered environment, no stderr, killed on close. `disabledServers` goes
+ * to `codexArgs`. With `reap` (ChatGPT voice), every process it started is killed with it, and
+ * `gone` can show that none still runs; the planner closes as before.
  */
 export function spawnCodex(
   binary: string,
   cwd: string,
   homePath?: string,
   disabledServers: readonly string[] = [],
+  options: { readonly reap?: boolean } = {},
 ): CodexOpen {
   return (handlers) => {
     const child = NodeChildProcess.spawn(binary, codexArgs(disabledServers), {
@@ -278,7 +280,7 @@ export function spawnCodex(
       open = false;
       lines.close();
       // Its own children go with it: none of them may outlive the process Persi started.
-      started = child.pid === undefined ? [] : descendantsOf(child.pid);
+      started = options.reap === true && child.pid !== undefined ? descendantsOf(child.pid) : [];
       child.kill("SIGKILL");
       for (const pid of started) {
         try {
@@ -297,15 +299,21 @@ export function spawnCodex(
       },
       close,
       gone: async () => {
-        if (open) return false;
+        if (open || options.reap !== true) return false;
+        // @effect-diagnostics-next-line globalTimers:off - a plain transport; bounded waits.
+        const pause = (ms: number) =>
+          new Promise<void>((resolve) => setTimeout(resolve, ms).unref());
         const waited = await Promise.race([
           exited.then(() => true),
-          new Promise<boolean>((resolve) =>
-            // @effect-diagnostics-next-line globalTimers:off - a plain transport; bounded wait.
-            setTimeout(() => resolve(false), 2_000).unref(),
-          ),
+          pause(2_000).then(() => false),
         ]);
-        return waited && started.every((pid) => !alive(pid));
+        if (!waited) return false;
+        // A process just sent SIGKILL can still answer for a moment: it has about 1 s to go.
+        for (let round = 0; round < 20; round += 1) {
+          if (started.every((pid) => !alive(pid))) return true;
+          await pause(50);
+        }
+        return false;
       },
     };
   };
