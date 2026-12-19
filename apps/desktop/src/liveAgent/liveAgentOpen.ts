@@ -371,13 +371,24 @@ export async function resolveOpen(
     }
     if (!lookup.folderOpen) return { kind: "pass" };
     // A site the whole request names (such as "linked in" or "Persi GitHub repo"), or a web page
-    // without a local folder noun ("linked in profile"), beats a folder lookup.
+    // without a local folder noun ("linked in profile"), beats a folder lookup unless a local
+    // project literally matches the named folder noun (e.g. a project called "Persi GitHub").
     if (
       !chosen.folder &&
       request.steps.length === 1 &&
       (matchSite(text) !== null || (!step.noun && namesPageOnly(request, text)))
-    )
-      return { kind: "pass", resolved: { kind: "none" } };
+    ) {
+      if (!step.noun || step.app !== null) return { kind: "pass", resolved: { kind: "none" } };
+      projects ??= projectEntries(prefetched ?? (await lookup.projects()));
+      const exactFolder = matchFolder(step.name, projects);
+      if (
+        !(
+          exactFolder.kind === "one" &&
+          (exactFolder.tier === "exact" || exactFolder.tier === "alias")
+        )
+      )
+        return { kind: "pass", resolved: { kind: "none" } };
+    }
     // A folder step. Without a noun the name may be an app the person wants opened in another
     // way ("open Zoom in Chrome"): that is the planner's.
     if (!step.noun && !chosen.folder) {
