@@ -1848,7 +1848,7 @@ export function ThreadsPane({
                                     const clickable =
                                       node.threadId !== null && node.environmentId !== null;
                                     const inactivePeerDetail =
-                                      node.kind === "thread_wait" &&
+                                      (node.kind === "thread_wait" || node.kind === "subagent") &&
                                       node.detail &&
                                       node.status !== "working" &&
                                       node.status !== "waiting" &&

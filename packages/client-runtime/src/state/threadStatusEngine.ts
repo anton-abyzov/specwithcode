@@ -943,6 +943,10 @@ export function buildThreadDependencyGraph(input: {
     if (sameEnv) return sameEnv;
     return byIdUnique.get(waitThreadId) ?? undefined;
   };
+  const settledTimestamp = (t: EnvironmentThreadShell) =>
+    t.latestRun?.completedAt ?? t.settledAt ?? t.archivedAt ?? null;
+  const targetDetail = (t: EnvironmentThreadShell, s: DependencyNodeStatus) =>
+    dependencyTargetDetail(t, s, input.unreachable, input.nowMs);
 
   const result = new Map<string, ThreadDependencySummary>();
 
@@ -955,7 +959,7 @@ export function buildThreadDependencyGraph(input: {
 
     const nodes: ThreadDependencyNode[] = [];
     const visitedThreads = new Set<string>([rootKey]);
-    const preserveInactiveThreadKeys = new Set<string>();
+    const preserveInactiveDetails = new Map<string, string | null>();
 
     const walk = (current: EnvironmentThreadShell, parentNodeKey: string, depth: number) => {
       if (depth > MAX_DEPENDENCY_DEPTH) return;
@@ -969,9 +973,9 @@ export function buildThreadDependencyGraph(input: {
         const targetKey = target
           ? shellKey(target.environmentId, target.id)
           : `${current.environmentId}:${waitTargetId}`;
+        representedChildIds.add(waitTargetId);
         if (!visitedThreads.has(targetKey)) {
           visitedThreads.add(targetKey);
-          representedChildIds.add(waitTargetId);
           const status = target
             ? classifyDependencyShellStatus(target, undefined, input.unreachable, input.nowMs)
             : "waiting";
@@ -991,11 +995,11 @@ export function buildThreadDependencyGraph(input: {
             parentKey: parentNodeKey,
             startedAt: target?.latestRun?.startedAt ?? target?.createdAt ?? null,
             completedAt:
-              target && !isDependencyStatusActive(status)
-                ? (target.latestRun?.completedAt ?? target.settledAt ?? target.archivedAt ?? null)
-                : null,
+              target && !isDependencyStatusActive(status) ? settledTimestamp(target) : null,
             detail: target
-              ? null
+              ? !isDependencyStatusActive(status) && status !== "completed"
+                ? targetDetail(target, status)
+                : null
               : (current.activeWork?.label ?? current.source?.activeWork?.label ?? null),
           });
           if (target) walk(target, nodeKey, depth + 1);
@@ -1005,10 +1009,10 @@ export function buildThreadDependencyGraph(input: {
       // 2. Direct nested subagents on the same environment
       const children = childrenByParent.get(currentKey) ?? [];
       for (const child of children) {
+        representedChildIds.add(child.id);
         const childKey = shellKey(child.environmentId, child.id);
         if (visitedThreads.has(childKey)) continue;
         visitedThreads.add(childKey);
-        representedChildIds.add(child.id);
         const status = classifyDependencyShellStatus(
           child,
           current,
@@ -1027,10 +1031,13 @@ export function buildThreadDependencyGraph(input: {
           threadId: child.id,
           parentKey: parentNodeKey,
           startedAt: child.latestRun?.startedAt ?? child.createdAt,
-          completedAt: isDependencyStatusActive(status)
-            ? null
-            : (child.latestRun?.completedAt ?? child.settledAt ?? child.archivedAt ?? null),
-          detail: child.runtime?.lastError ? formatRunFailureReason(child.runtime.lastError) : null,
+          completedAt: isDependencyStatusActive(status) ? null : settledTimestamp(child),
+          detail:
+            !isDependencyStatusActive(status) && status !== "completed"
+              ? targetDetail(child, status)
+              : child.runtime?.lastError
+                ? formatRunFailureReason(child.runtime.lastError)
+                : null,
         });
         walk(child, nodeKey, depth + 1);
       }
@@ -1191,7 +1198,10 @@ export function buildThreadDependencyGraph(input: {
                   completedAt: null,
                   detail: formatObligationDetail(obligation),
                 });
-                preserveInactiveThreadKeys.add(targetKey);
+                const detail = targetDetail(target, rawStatus);
+                if (!preserveInactiveDetails.get(targetKey)) {
+                  preserveInactiveDetails.set(targetKey, detail);
+                }
                 if (!visitedThreads.has(targetKey)) {
                   visitedThreads.add(targetKey);
                   const targetNodeKey = `obligation-thread:${currentKey}:${idx}:${targetKey}`;
@@ -1208,17 +1218,8 @@ export function buildThreadDependencyGraph(input: {
                       target.latestRun?.startedAt ??
                       current.latestRun?.completedAt ??
                       current.updatedAt,
-                    completedAt:
-                      target.latestRun?.completedAt ??
-                      target.settledAt ??
-                      target.archivedAt ??
-                      null,
-                    detail: dependencyTargetDetail(
-                      target,
-                      rawStatus,
-                      input.unreachable,
-                      input.nowMs,
-                    ),
+                    completedAt: settledTimestamp(target),
+                    detail,
                   });
                   walk(target, targetNodeKey, depth + 2);
                 }
@@ -1338,17 +1339,20 @@ export function buildThreadDependencyGraph(input: {
       }
     }
     const normalizedNodes =
-      activeParentKeys.size === 0
+      activeParentKeys.size === 0 && preserveInactiveDetails.size === 0
         ? nodes
         : nodes.map((node) => {
-            const nodeThreadKey =
+            const key =
               node.environmentId !== null && node.threadId !== null
                 ? shellKey(node.environmentId, node.threadId)
                 : null;
-            return node.status === "completed" &&
-              activeParentKeys.has(node.key) &&
-              (nodeThreadKey === null || !preserveInactiveThreadKeys.has(nodeThreadKey))
-              ? { ...node, status: "waiting" as const, completedAt: null }
+            const preserved = key !== null && preserveInactiveDetails.has(key);
+            if (node.status === "completed" && activeParentKeys.has(node.key) && !preserved) {
+              return { ...node, status: "waiting" as const, completedAt: null };
+            }
+            const detail = preserved ? (preserveInactiveDetails.get(key) ?? null) : null;
+            return detail !== null && node.detail === null && !isDependencyStatusActive(node.status)
+              ? { ...node, detail }
               : node;
           });
 

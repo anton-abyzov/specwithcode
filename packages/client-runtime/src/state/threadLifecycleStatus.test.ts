@@ -962,4 +962,370 @@ describe("buildThreadDependencyGraph inactive recorded peer dependencies", () =>
     });
     expect(pausedNode?.detail).not.toContain("snoozed");
   });
+
+  it("deduplicates a linked pending subagent task in both child orders while keeping unmatched tasks visible", () => {
+    const resolvedPeer = makeThread({
+      id: "thread:peer-linked-task" as ThreadId,
+      title: "Resolved Linked Peer",
+      lineage: {
+        parentThreadId: "thread:src-linked-task" as ThreadId,
+        relationshipToParent: "subagent",
+        rootThreadId: "thread:src-linked-task" as ThreadId,
+      },
+      settledOverride: "settled",
+      settledAt: "2026-12-18T16:52:00.000Z",
+      latestRun: {
+        runId: "run-peer" as RunId,
+        status: "completed",
+        requestedAt: "2026-12-18T16:40:00.000Z",
+        startedAt: "2026-12-18T16:40:00.000Z",
+        completedAt: "2026-12-18T16:50:00.000Z",
+        assistantMessageId: null,
+      },
+    });
+    const runningChild = makeThread({
+      id: "thread:peer-linked-task-child" as ThreadId,
+      title: "Running Child Under Linked Peer",
+      lineage: {
+        parentThreadId: "thread:peer-linked-task" as ThreadId,
+        relationshipToParent: "subagent",
+        rootThreadId: "thread:src-linked-task" as ThreadId,
+      },
+      runtime: {
+        status: "running",
+        activeRunId: "run-child" as RunId,
+        providerInstanceId: "claudeAgent" as ProviderInstanceId,
+        providerName: "Claude",
+        lastError: null,
+        lastErrorClass: null,
+        updatedAt: "2026-12-18T16:59:00.000Z",
+      },
+      latestRun: {
+        runId: "run-child" as RunId,
+        status: "running",
+        requestedAt: "2026-12-18T16:42:00.000Z",
+        startedAt: "2026-12-18T16:42:00.000Z",
+        completedAt: null,
+        assistantMessageId: null,
+      },
+      updatedAt: "2026-12-18T16:59:30.000Z",
+    });
+    const waitingWorker = makeThread({
+      id: "thread:worker-linked-task" as ThreadId,
+      title: "Worker Waiting On Linked Peer",
+      lineage: {
+        parentThreadId: "thread:src-linked-task" as ThreadId,
+        relationshipToParent: "subagent",
+        rootThreadId: "thread:src-linked-task" as ThreadId,
+      },
+      runtime: {
+        status: "running",
+        activeRunId: "run-worker" as RunId,
+        providerInstanceId: "claudeAgent" as ProviderInstanceId,
+        providerName: "Claude",
+        lastError: null,
+        lastErrorClass: null,
+        updatedAt: "2026-12-18T16:59:00.000Z",
+      },
+      latestRun: {
+        runId: "run-worker" as RunId,
+        status: "running",
+        requestedAt: "2026-12-18T16:45:00.000Z",
+        startedAt: "2026-12-18T16:45:00.000Z",
+        completedAt: null,
+        assistantMessageId: null,
+      },
+      activeWork: {
+        kind: "thread",
+        label: "Waiting on Resolved Linked Peer",
+        startedAt: "2026-12-18T16:45:00.000Z",
+        waitThreadId: "thread:peer-linked-task",
+      },
+      updatedAt: "2026-12-18T16:59:30.000Z",
+    });
+    const source = makeThread({
+      id: "thread:src-linked-task" as ThreadId,
+      title: "Source Linked Task Coordinator",
+      pendingBackgroundTasks: [
+        {
+          taskId: "t-linked",
+          kind: "subagent",
+          description: "Resolved Linked Peer",
+          childThreadId: "thread:peer-linked-task" as ThreadId,
+        },
+      ],
+      lifecycleSummary: makeCurrentSummary({
+        obligations: [
+          {
+            kind: "dependency",
+            reason: "Awaiting peer verification",
+            owner: "thread:peer-linked-task",
+            nextEvent: "Confirm peer verification",
+            needsUserOutput: false,
+          },
+        ],
+        obligationCount: 1,
+      }),
+    });
+
+    for (const shells of [
+      [source, waitingWorker, resolvedPeer, runningChild],
+      [source, resolvedPeer, waitingWorker, runningChild],
+    ]) {
+      const graph = buildThreadDependencyGraph({
+        roots: [source],
+        shells,
+        nowMs: NOW,
+      });
+      const dep = graph.get(`${ENV}:thread:src-linked-task`);
+      const peerNodes = dep?.nodes.filter((n) => n.threadId === "thread:peer-linked-task") ?? [];
+      expect(peerNodes).toHaveLength(1);
+      expect(peerNodes[0]).toMatchObject({
+        status: "completed",
+        completedAt: "2026-12-18T16:50:00.000Z",
+        detail: "Resolved.",
+      });
+      expect(dep?.activeCount).toBe(3);
+      expect(dep?.activeNodes.filter((n) => n.threadId === "thread:peer-linked-task")).toEqual([]);
+    }
+
+    // Unmatched pending subagent task stays visible
+    const sourceWithUnmatched = makeThread({
+      ...source,
+      pendingBackgroundTasks: [
+        ...source.pendingBackgroundTasks,
+        {
+          taskId: "t-unmatched",
+          kind: "subagent",
+          description: "Unmatched Subagent Task",
+          childThreadId: "thread:unmatched-child" as ThreadId,
+        },
+      ],
+    });
+    const unmatchedGraph = buildThreadDependencyGraph({
+      roots: [sourceWithUnmatched],
+      shells: [sourceWithUnmatched, waitingWorker, resolvedPeer, runningChild],
+      nowMs: NOW,
+    });
+    const unmatchedDep = unmatchedGraph.get(`${ENV}:thread:src-linked-task`);
+    expect(unmatchedDep?.activeCount).toBe(4);
+    expect(unmatchedDep?.nodes.find((n) => n.threadId === "thread:unmatched-child")).toMatchObject({
+      kind: "subagent",
+      status: "working",
+      label: "Unmatched Subagent Task",
+    });
+
+    // Running peer with linked task in worker-first order also emits only one row
+    const runningPeer = makeThread({
+      ...resolvedPeer,
+      settledOverride: null,
+      settledAt: null,
+      runtime: {
+        status: "running",
+        activeRunId: "run-peer-live" as RunId,
+        providerInstanceId: "claudeAgent" as ProviderInstanceId,
+        providerName: "Claude",
+        lastError: null,
+        lastErrorClass: null,
+        updatedAt: "2026-12-18T16:59:00.000Z",
+      },
+      latestRun: {
+        runId: "run-peer-live" as RunId,
+        status: "running",
+        requestedAt: "2026-12-18T16:40:00.000Z",
+        startedAt: "2026-12-18T16:40:00.000Z",
+        completedAt: null,
+        assistantMessageId: null,
+      },
+    });
+    const runningGraph = buildThreadDependencyGraph({
+      roots: [source],
+      shells: [source, waitingWorker, runningPeer, runningChild],
+      nowMs: NOW,
+    });
+    expect(
+      runningGraph
+        .get(`${ENV}:thread:src-linked-task`)
+        ?.nodes.filter((n) => n.threadId === "thread:peer-linked-task"),
+    ).toHaveLength(1);
+  });
+
+  it("preserves held-queue and paused-goal explanations on live-wait and direct-subagent routes with a running descendant", () => {
+    const heldPeerBase = makeThread({
+      id: "thread:peer-held-multi" as ThreadId,
+      title: "Held Multi-Route Peer",
+      heldQueuedCount: 2,
+      runtime: {
+        status: "waiting",
+        activeRunId: "run-held" as RunId,
+        providerInstanceId: "claudeAgent" as ProviderInstanceId,
+        providerName: "Claude",
+        lastError: null,
+        lastErrorClass: null,
+        updatedAt: "2026-12-18T16:59:00.000Z",
+      },
+      latestRun: {
+        runId: "run-held" as RunId,
+        status: "running",
+        requestedAt: "2026-12-18T16:55:00.000Z",
+        startedAt: "2026-12-18T16:55:00.000Z",
+        completedAt: null,
+        assistantMessageId: null,
+      },
+      updatedAt: "2026-12-18T16:59:30.000Z",
+    });
+    const pausedPeerBase = makeThread({
+      id: "thread:peer-paused-multi" as ThreadId,
+      title: "Paused Multi-Route Peer",
+      snoozedUntil: null,
+      goal: {
+        objective: "Hold until release window",
+        status: "paused",
+      },
+    });
+
+    const cases = [
+      {
+        peer: heldPeerBase,
+        expectedStatus: "stopped" as const,
+        expectedDetailFragment: "2 queued messages held",
+      },
+      {
+        peer: pausedPeerBase,
+        expectedStatus: "paused" as const,
+        expectedDetailFragment: "Thread goal is paused until resumed.",
+      },
+    ];
+
+    for (const { peer, expectedStatus, expectedDetailFragment } of cases) {
+      const child = makeThread({
+        id: `${peer.id}:child` as ThreadId,
+        title: `Running Child of ${peer.title}`,
+        lineage: {
+          parentThreadId: peer.id,
+          relationshipToParent: "subagent",
+          rootThreadId: peer.id,
+        },
+        runtime: {
+          status: "running",
+          activeRunId: "run-desc" as RunId,
+          providerInstanceId: "claudeAgent" as ProviderInstanceId,
+          providerName: "Claude",
+          lastError: null,
+          lastErrorClass: null,
+          updatedAt: "2026-12-18T16:59:00.000Z",
+        },
+        latestRun: {
+          runId: "run-desc" as RunId,
+          status: "running",
+          requestedAt: "2026-12-18T16:56:00.000Z",
+          startedAt: "2026-12-18T16:56:00.000Z",
+          completedAt: null,
+          assistantMessageId: null,
+        },
+        updatedAt: "2026-12-18T16:59:30.000Z",
+      });
+
+      // Route 1: sibling waiting worker visits peer via live wait + recorded obligation on source
+      const srcWait = makeThread({
+        id: `src-wait:${peer.id}` as ThreadId,
+        title: "Wait Route Source",
+        lifecycleSummary: makeCurrentSummary({
+          obligations: [
+            {
+              kind: "dependency",
+              reason: "Awaiting peer",
+              owner: peer.id,
+              nextEvent: "Peer resumes",
+              needsUserOutput: false,
+            },
+          ],
+          obligationCount: 1,
+        }),
+      });
+      const workerWait = makeThread({
+        id: `worker-wait:${peer.id}` as ThreadId,
+        title: "Waiting Sibling Worker",
+        lineage: {
+          parentThreadId: srcWait.id,
+          relationshipToParent: "subagent",
+          rootThreadId: srcWait.id,
+        },
+        runtime: {
+          status: "running",
+          activeRunId: "run-ww" as RunId,
+          providerInstanceId: "claudeAgent" as ProviderInstanceId,
+          providerName: "Claude",
+          lastError: null,
+          lastErrorClass: null,
+          updatedAt: "2026-12-18T16:59:00.000Z",
+        },
+        latestRun: {
+          runId: "run-ww" as RunId,
+          status: "running",
+          requestedAt: "2026-12-18T16:55:00.000Z",
+          startedAt: "2026-12-18T16:55:00.000Z",
+          completedAt: null,
+          assistantMessageId: null,
+        },
+        activeWork: {
+          kind: "thread",
+          label: `Waiting on ${peer.title}`,
+          startedAt: "2026-12-18T16:55:00.000Z",
+          waitThreadId: peer.id,
+        },
+        updatedAt: "2026-12-18T16:59:30.000Z",
+      });
+      const waitGraph = buildThreadDependencyGraph({
+        roots: [srcWait],
+        shells: [srcWait, workerWait, peer, child],
+        nowMs: NOW,
+      });
+      const waitDep = waitGraph.get(`${ENV}:${srcWait.id}`);
+      const waitPeerNode = waitDep?.primaryChain.find((n) => n.threadId === peer.id);
+      expect(waitPeerNode).toMatchObject({
+        kind: "thread_wait",
+        status: expectedStatus,
+      });
+      expect(waitPeerNode?.detail).toContain(expectedDetailFragment);
+
+      // Route 2: direct subagent lineage + recorded obligation on source
+      const srcDirect = makeThread({
+        id: `src-direct:${peer.id}` as ThreadId,
+        title: "Direct Lineage Source",
+        lifecycleSummary: makeCurrentSummary({
+          obligations: [
+            {
+              kind: "dependency",
+              reason: "Awaiting subagent",
+              owner: peer.id,
+              nextEvent: "Subagent resumes",
+              needsUserOutput: false,
+            },
+          ],
+          obligationCount: 1,
+        }),
+      });
+      const directPeer = makeThread({
+        ...peer,
+        lineage: {
+          parentThreadId: srcDirect.id,
+          relationshipToParent: "subagent",
+          rootThreadId: srcDirect.id,
+        },
+      });
+      const directGraph = buildThreadDependencyGraph({
+        roots: [srcDirect],
+        shells: [srcDirect, directPeer, child],
+        nowMs: NOW,
+      });
+      const directDep = directGraph.get(`${ENV}:${srcDirect.id}`);
+      const directPeerNode = directDep?.primaryChain.find((n) => n.threadId === peer.id);
+      expect(directPeerNode).toMatchObject({
+        kind: "subagent",
+        status: expectedStatus,
+      });
+      expect(directPeerNode?.detail).toContain(expectedDetailFragment);
+    }
+  });
 });
