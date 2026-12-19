@@ -258,3 +258,12 @@ describe("a source hold after its instance moved to another account (1684)", () 
     expect([...heldSourceKeys(after, nowMs)]).toContain(grokKey);
   });
 });
+
+it("does not bounce home on a stale read or one already at the configured threshold", () => {
+  const rule = { providerLimitAction: "switch", providerLimitSwitchAtPercent: 90 } as const;
+  const go = (home: ServerProvider) =>
+    limitFallbackReturnCommand(thread, origin(), [home, grok], nowMs, 0, rule);
+  expect(go(claude(nowMs, { fable: 89 }))).not.toBeNull();
+  expect(go(claude(nowMs, { fable: 90 }))).toBeNull();
+  expect(go(claude(nowMs - 6 * MIN, { fable: 10 }))).toBeNull();
+});

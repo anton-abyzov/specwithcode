@@ -7,6 +7,8 @@ import type {
 } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as Ref from "effect/Ref";
+import { FallbackBeforeSend, followsRecoveredModel } from "./fallbackRecovery.ts";
 import { resolveAttachmentPath } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as Orchestrator from "./Orchestrator.ts";
@@ -187,6 +189,10 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
     threadId: command.threadId,
     attachments: command.attachments ?? [],
   });
+  if (command.type === "message.dispatch" && followsRecoveredModel(command)) {
+    const check = yield* Ref.get(yield* FallbackBeforeSend);
+    yield* check(command.threadId, command.commandId).pipe(Effect.catchCause(() => Effect.void));
+  }
   return yield* threads
     .dispatch({
       ...command,

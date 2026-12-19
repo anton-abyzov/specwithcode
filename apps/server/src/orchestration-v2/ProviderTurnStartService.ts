@@ -79,6 +79,8 @@ import {
   latestNativeContextUsage,
   nativeSessionTooFullForHandoff,
 } from "./ContextHandoffBudget.ts";
+import { executedHistory, historyRange } from "./handoffRunHistory.ts";
+import { goalBrief, receiptBrief } from "./handoffBrief.ts";
 import { coordinatorIdleRestart } from "./coordinatorIdleRestart.ts";
 import { deliverContextHandoffs, isPromptlessContinuation } from "./ContextHandoffDelivery.ts";
 import {
@@ -544,6 +546,7 @@ export const layer: Layer.Layer<
       const checkpointScope = projection.checkpointScopes.find(
         (candidate) => candidate.id === rootNode?.checkpointScopeId,
       );
+      const history = executedHistory(projection.runs, run.id);
       const handoffs = projection.contextHandoffs.filter(
         (handoff) =>
           handoff.status === "ready" &&
@@ -627,15 +630,9 @@ export const layer: Layer.Layer<
             )
             .map((candidate) => [candidate.id, candidate]),
         );
-        const previousNativeRun = projection.runs.reduce<OrchestrationV2Run | undefined>(
-          (previous, candidate) =>
-            candidate.ordinal < run.ordinal &&
-            candidate.providerThreadId !== null &&
-            nativeThreads.has(candidate.providerThreadId) &&
-            (previous === undefined || candidate.ordinal > previous.ordinal)
-              ? candidate
-              : previous,
-          undefined,
+        const previousNativeRun = history.findLast(
+          (candidate) =>
+            candidate.providerThreadId !== null && nativeThreads.has(candidate.providerThreadId),
         );
         const nativeThread = nativeThreads.get(
           previousNativeRun?.providerThreadId ??
@@ -861,13 +858,9 @@ export const layer: Layer.Layer<
           ? false
           : yield* projectionStore.getTurnStartHistory(projection.thread.id).pipe(
               Effect.map((items) => {
-                const latestPriorRun = projection.runs
-                  .filter(
-                    (candidate) =>
-                      candidate.providerThreadId === providerThread.id &&
-                      candidate.ordinal < run.ordinal,
-                  )
-                  .toSorted((left, right) => right.ordinal - left.ordinal)[0];
+                const latestPriorRun = history.findLast(
+                  (candidate) => candidate.providerThreadId === providerThread.id,
+                );
                 if (latestPriorRun === undefined || latestPriorRun.status !== "failed") {
                   return false;
                 }
@@ -1202,7 +1195,35 @@ export const layer: Layer.Layer<
         // A coordinator back after its prompt cache lapsed starts fresh with
         // the capped summary instead of writing its whole context again.
         const measuredNative = latestNativeContextUsage(projection, providerThread);
-        const coordinatorIdle = coordinatorIdleRestart({
+        const boundary = projection.thread.limitSelectionBoundary;
+        // Only the first new human turn after an automatic return. A queued
+        // provider wake may not be among the messages in this projection.
+        const fallbackReturn =
+          !resolvedRuntimePolicy.isCoordinator &&
+          boundary?.returned === true &&
+          DateTime.toEpochMillis(run.requestedAt) >= boundary.atMs &&
+          messageSentByPerson(message) &&
+          (message.creationSource === "web" || message.creationSource === "mobile") &&
+          !message.text.trimStart().startsWith("/") &&
+          !run.manualCodexCreditIntent &&
+          !run.startOnly &&
+          !run.workStartedAt &&
+          !run.restartContinuationOfRunId &&
+          (!providerThread.goal || providerThread.goal.status === "complete") &&
+          handoffs.some(
+            (h) => h.targetRunId === run.id && h.strategy === "delta_since_target_last_seen",
+          ) &&
+          !projection.runs.some(
+            (other) =>
+              other.id !== run.id &&
+              (other.status === "queued" ||
+                other.status === "preparing" ||
+                other.status === "running" ||
+                other.status === "starting" ||
+                (other.startedAt && DateTime.toEpochMillis(other.startedAt) >= boundary.atMs)),
+          );
+        const idle = coordinatorIdleRestart({
+          fallbackReturn,
           isCoordinator: resolvedRuntimePolicy.isCoordinator,
           driver: session.driver,
           usage:
@@ -1237,8 +1258,42 @@ export const layer: Layer.Layer<
             )),
           nowMs: yield* Clock.currentTimeMillis,
         });
+        const readHistory = Effect.gen(function* () {
+          const ids = new Set(history.map((source) => source.id));
+          return (yield* projectionStore.getTurnStartHistory(input.threadId)).filter(
+            (item) => item.runId === null || ids.has(item.runId),
+          );
+        });
+        // A cost optimization must not discard the native session if durable
+        // history cannot be read or the fresh prompt would fit only pointers.
+        const coldHistory =
+          idle &&
+          fallbackReturn &&
+          handoffBudget({
+            tokenCap: yield* handoffTokenCapConfig.pipe(
+              Effect.orElseSucceed(() => DEFAULT_HANDOFF_TOKEN_CAP),
+            ),
+            modelContextWindow: session.getModelContextWindow?.(
+              run.modelSelection,
+              resolvedRuntimePolicy.cwd,
+            ),
+            userText: message.text,
+            attachments: message.attachments,
+            providerThread: { ...providerThread, contextUsage: null },
+            nativeContextEstimate: 0,
+          }) >= 8192
+            ? yield* readHistory.pipe(Effect.orElseSucceed(() => []))
+            : [];
+        const coldReturn = coldHistory.some(
+          (item) =>
+            item.type === "user_message" &&
+            item.createdBy === "user" &&
+            (item.creationSource === "web" || item.creationSource === "mobile") &&
+            item.text.trim().length > 0,
+        );
+        const coordinatorIdle = idle && resolvedRuntimePolicy.isCoordinator;
         const resumed = yield* Effect.result(
-          uncertainDelivery || sessionFull || nativeHistoryInvalid || coordinatorIdle
+          uncertainDelivery || sessionFull || nativeHistoryInvalid || coordinatorIdle || coldReturn
             ? Effect.fail(
                 new ProviderAdapterTurnStartError({
                   driver: session.driver,
@@ -1251,7 +1306,9 @@ export const layer: Layer.Layer<
                       ? "Uncertain native history injection"
                       : sessionFull
                         ? "Native session too full for the context handoff"
-                        : "Coordinator idle past the prompt cache",
+                        : coldReturn
+                          ? "Cold Claude return after a model fallback"
+                          : "Coordinator idle past the prompt cache",
                 }),
               )
             : session.resumeThread({
@@ -1278,7 +1335,9 @@ export const layer: Layer.Layer<
                 ? "native_session_full"
                 : coordinatorIdle
                   ? "coordinator_idle_restart"
-                  : "resume_failed",
+                  : coldReturn
+                    ? "cold_fallback_return"
+                    : "resume_failed",
           errorTag: resumed.failure._tag,
         });
         const replacement = yield* loadFromProvider(
@@ -1308,16 +1367,10 @@ export const layer: Layer.Layer<
           toProviderThreadId: providerThread.id,
           fromProviderInstanceId: providerThread.providerInstanceId,
           toProviderInstanceId: run.providerInstanceId,
-          coveredRunOrdinals: { from: 1, to: Math.max(1, run.ordinal - 1) },
+          coveredRunOrdinals: historyRange(history),
           strategy: "full_thread_summary",
           runs: projection.runs,
-          items: (yield* projectionStore.getTurnStartHistory(input.threadId)).filter(
-            (item) =>
-              item.runId === null ||
-              projection.runs.some(
-                (source) => source.id === item.runId && source.ordinal < run.ordinal,
-              ),
-          ),
+          items: coldReturn ? coldHistory : yield* readHistory,
           createdAt,
         });
         effectiveHandoffs = [handoff, ...effectiveHandoffs];
@@ -1398,9 +1451,8 @@ export const layer: Layer.Layer<
       const measuredContext = latestNativeContextUsage(projection, providerThread);
       const previousSelection =
         measuredContext?.modelSelection ??
-        projection.runs.findLast(
+        history.findLast(
           (source) =>
-            source.ordinal < run.ordinal &&
             source.startedAt !== null &&
             source.status !== "rolled_back" &&
             source.providerThreadId === providerThread.id,
@@ -1933,10 +1985,7 @@ export const layer: Layer.Layer<
                     toProviderThreadId: providerThread.id,
                     fromProviderInstanceId: run.providerInstanceId,
                     toProviderInstanceId: run.providerInstanceId,
-                    coveredRunOrdinals: {
-                      from: missedRuns[0]!.ordinal,
-                      to: missedRuns.at(-1)!.ordinal,
-                    },
+                    coveredRunOrdinals: historyRange(missedRuns),
                     strategy: "delta_since_target_last_seen",
                     items: missedItems,
                     runs: projection.runs,
@@ -1959,6 +2008,15 @@ export const layer: Layer.Layer<
               );
           const delivery = yield* deliverContextHandoffs({
             handoffs: [...effectiveHandoffs, ...retryHandoff],
+            recordedActions: [
+              goalBrief(
+                projection.providerThreads.find((t) => t.id === history.at(-1)?.providerThreadId)
+                  ?.goal ?? providerThread.goal,
+              ),
+              receiptBrief(journal),
+            ]
+              .filter(Boolean)
+              .join("\n"),
             deferInline: compact,
             promptless: !noteContinuation && isPromptlessContinuation(turnInput.message),
             ...(checkpointPreface === null ? {} : { preface: checkpointPreface }),

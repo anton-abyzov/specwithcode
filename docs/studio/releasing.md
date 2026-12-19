@@ -538,45 +538,48 @@ every updater honors, then ship a higher version.
 
 ### npm
 
-`npm i -g specwithcode` installs the published runtime archive (`studio-<version>-<sha12>.tar.gz`)
-as one package with the `specwithcode` and `specweave-studio` commands. It runs on Node.js 22.16 or
-newer (23.11+, or 24.10+) on macOS and Linux, x64 and arm64: the archive's native dependencies carry
-prebuilds for all of them.
+`npm i -g persi` installs the server and the `persi` command on macOS or Linux, x64 or arm64.
+The package uses the product's exact version and the published runtime archive
+(`studio-<version>-<sha12>.tar.gz`). It supports Node.js 22.16+, 23.11+ and 24.10+.
 
-**Release npm** (`.github/workflows/release-npm.yml`) publishes it for every release. A published
-`X.Y.Z` release starts a run by itself; a manual run takes `version` and is a dry run unless
-`dry_run` is off and it runs from `main`:
+**Release npm** (`.github/workflows/release-npm.yml`) publishes stable releases. For 45 days
+after the first stable Persi publication, it also publishes `specwithcode` at the same version.
+Only the legacy package installs `specwithcode` and `specweave-studio`. Existing installs can
+stay in place while scripts switch to `persi`. The release train and workflow both use
+`release_train.py npm-targets` to determine when to stop publishing the legacy package.
+Published versions remain available.
 
-```sh
-gh workflow run release-npm.yml -f version=1.0.233                   # dry run: npm publish --dry-run
-gh workflow run release-npm.yml -f version=1.0.233 -f dry_run=false  # publish
-```
-
-A run waits up to an hour for the release to hold its runtime archive and a `SHA256SUMS` that lists
-it, checks the archive against that line, builds the tarball, installs it and runs both commands,
-publishes, and then, in a separate job outside the publish group, waits up to two hours for
-`npm view specwithcode@X.Y.Z version` to answer: npm can take an hour to serve the package. A version already on
-npm is skipped without failing. A version older than npm's `latest` is refused, since publishing it
-would move `latest` back. Pre-releases are not published.
-
-It signs in with npm trusted publishing (OIDC), with no token or secret: on npmjs.com, the
-`specwithcode` package's trusted publisher is `anton-abyzov/persi` with the workflow file
-`release-npm.yml`, so that file name must not change. Trusted publishing needs npm 11.5.1 or newer
-(the workflow's Node 24 ships it) and adds provenance by itself.
-
-By hand, build it from the release's own assets and publish the tarball as written:
+For a manual run, use the current Latest release. The default is a dry run. To publish,
+set `dry_run=false` on `main`.
 
 ```sh
-sha=$(grep " studio-1.0.43-043e9db88a6e.tar.gz$" SHA256SUMS | cut -d' ' -f1)
-node scripts/studio-fleet/npm-package.mjs --archive studio-1.0.43-043e9db88a6e.tar.gz \
-  --sha256 "$sha" --output-dir "$(mktemp -d)/npm"
-npm publish <output-dir>/specwithcode-1.0.43.tgz
+version=$(gh release view --json tagName --jq '.tagName | ltrimstr("v")')
+gh workflow run release-npm.yml --ref main -f version="$version" -f dry_run=true
 ```
 
-The script copies pnpm's symlinked dependency store into a flat `node_modules` and leaves source
-maps out; `npm publish <dir>` would drop that `node_modules`, the tarball keeps it. Before
-publishing, install the tarball with `npm i -g --prefix "$(mktemp -d)" <tarball>` and check
-`specwithcode --version` and `specwithcode fleet invite --help`.
+The workflow waits up to an hour for the archive and its `SHA256SUMS` entry, verifies the
+checksum and builds each tarball. It installs the packages in a shared temporary prefix,
+then checks each command's name, version and `fleet invite --help`. The publish jobs check
+the tarball digests and each package's npm versions independently. A retry skips any existing
+version and refuses a downgrade. Separate registry checks wait up to two hours for each
+version and its `latest` tag to become visible.
+
+Each package needs its own npm trusted publisher for `anton-abyzov/persi` and the workflow
+filename `release-npm.yml`, with direct publish allowed. The publish job uses OIDC and npm
+11.5.1 or newer. Do not set `NODE_AUTH_TOKEN`.
+
+To build locally, supply the release archive and its digest from `SHA256SUMS`.
+
+```sh
+out=$(mktemp -d)
+node scripts/studio-fleet/npm-package.mjs --package persi --archive "$archive" \
+  --sha256 "$sha" --output-dir "$out/npm"
+npm i -g --prefix "$out/prefix" "$out/npm/persi-$version.tgz"
+"$out/prefix/bin/persi" --version
+"$out/prefix/bin/persi" fleet invite --help
+```
+
+Use the tarball as built. Packing the staging directory again drops the bundled `node_modules`.
 
 ## Desktop assets
 

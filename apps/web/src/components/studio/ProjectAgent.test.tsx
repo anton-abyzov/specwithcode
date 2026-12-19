@@ -114,6 +114,7 @@ vi.mock("../ui/dialog", () => ({
 import {
   askPersiTip,
   belongsToProject,
+  showProjectAgentFallback,
   jarvisProviderLabel,
   projectAgentKey,
   projectTurn,
@@ -131,10 +132,43 @@ const scope = { projectId, environmentId, coordinator: ThreadId.make("coordinato
 const shell = { id: threadId, projectId, environmentId } as EnvironmentThreadShell;
 
 describe("Project conversations", () => {
-  it("names the project in the Ask Persi tooltip, or says this project", () => {
-    expect(askPersiTip("Notes app")).toBe("Ask Persi about Notes app");
-    expect(askPersiTip("  ")).toBe("Ask Persi about this project");
-    expect(askPersiTip(null)).toBe("Ask Persi about this project");
+  it("names the project in the Persi Jarvis tooltip, or opens Persi Jarvis", () => {
+    expect(askPersiTip("Notes app")).toBe("Open Persi Jarvis for Notes app");
+    expect(askPersiTip("  ")).toBe("Open Persi Jarvis");
+    expect(askPersiTip(null)).toBe("Open Persi Jarvis");
+  });
+
+  it("hides the duplicate composer fallback on local Mac projects and keeps it for remote and non-Mac views", () => {
+    const localEnv = EnvironmentId.make("env-local");
+    const remoteEnv = EnvironmentId.make("env-remote");
+    expect(
+      showProjectAgentFallback({
+        handsOnThisMac: true,
+        projectEnvironmentId: localEnv,
+        primaryEnvironmentId: localEnv,
+      }),
+    ).toBe(false);
+    expect(
+      showProjectAgentFallback({
+        handsOnThisMac: true,
+        projectEnvironmentId: remoteEnv,
+        primaryEnvironmentId: localEnv,
+      }),
+    ).toBe(true);
+    expect(
+      showProjectAgentFallback({
+        handsOnThisMac: false,
+        projectEnvironmentId: localEnv,
+        primaryEnvironmentId: localEnv,
+      }),
+    ).toBe(true);
+    expect(
+      showProjectAgentFallback({
+        handsOnThisMac: true,
+        projectEnvironmentId: localEnv,
+        primaryEnvironmentId: null,
+      }),
+    ).toBe(true);
   });
   it("separates machines, moved threads, coordinators and projects with the same title", () => {
     const other = EnvironmentId.make("other");
@@ -351,7 +385,9 @@ describe("Unified Persi Jarvis modal (1964)", () => {
 
   async function openAndSend(container: HTMLElement, prompt: string) {
     if (!container.querySelector('[role="dialog"]')) {
-      const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Ask Persi"]');
+      const trigger = container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Persi Jarvis"]',
+      );
       expect(trigger).not.toBeNull();
       await act(async () => {
         trigger!.click();
@@ -686,7 +722,9 @@ describe("Unified Persi Jarvis modal (1964)", () => {
 
   it("aborts a queued font change without mutating settings when a voice call ends before the lock runs", async () => {
     const { container } = await mountModal({ model: null });
-    const trigger = container.querySelector('button[aria-label="Ask Persi"]') as HTMLButtonElement;
+    const trigger = container.querySelector(
+      'button[aria-label="Persi Jarvis"]',
+    ) as HTMLButtonElement;
     await act(async () => {
       trigger.click();
     });
@@ -733,7 +771,9 @@ describe("Unified Persi Jarvis modal (1964)", () => {
       "true",
     );
     const { container } = await mountModal({ model: null });
-    const trigger = container.querySelector('button[aria-label="Ask Persi"]') as HTMLButtonElement;
+    const trigger = container.querySelector(
+      'button[aria-label="Persi Jarvis"]',
+    ) as HTMLButtonElement;
     await act(async () => {
       trigger.click();
     });

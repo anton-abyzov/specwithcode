@@ -127,24 +127,28 @@ export function ProjectAgent(props: AgentProps) {
   };
   useEffect(
     () =>
-      window.desktopBridge?.onMenuAction?.((name) => {
-        if (name === "ask-project-persi") setOpen(true);
-      }),
-    [],
+      props.desktopLocal
+        ? undefined
+        : window.desktopBridge?.onMenuAction?.((name) => {
+            if (name === "ask-project-persi") setOpen(true);
+          }),
+    [props.desktopLocal],
   );
   return (
     <>
-      <Tooltip>
-        <TooltipTrigger
-          render={<button type="button" />}
-          className="sws-icon-button"
-          aria-label="Ask Persi"
-          onClick={() => setOpen(true)}
-        >
-          <PersiGlyph className="size-4" />
-        </TooltipTrigger>
-        <TooltipPopup>{askPersiTip(props.title)}</TooltipPopup>
-      </Tooltip>
+      {!props.desktopLocal && (
+        <Tooltip>
+          <TooltipTrigger
+            render={<button type="button" />}
+            className="sws-icon-button"
+            aria-label={LIVE_AGENT_NAME}
+            onClick={() => setOpen(true)}
+          >
+            <PersiGlyph className="size-4" />
+          </TooltipTrigger>
+          <TooltipPopup>{askPersiTip(props.title)}</TooltipPopup>
+        </Tooltip>
+      )}
       {open && (
         <Dialog open onOpenChange={(next) => (next ? setOpen(true) : closeDialog())}>
           <DialogPopup className="max-w-lg" bottomStickOnMobile>

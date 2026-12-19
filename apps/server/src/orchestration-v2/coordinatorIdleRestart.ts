@@ -19,6 +19,8 @@ export const COORDINATOR_IDLE_RESTART_MIN_TOKENS = 100_000;
 
 export interface CoordinatorIdleRestartInput {
   readonly isCoordinator: boolean | undefined;
+  /** An ordinary idle return that can rebuild from a full thread handoff. */
+  readonly fallbackReturn?: boolean;
   readonly driver: string;
   /** The native session's latest measured context and when its last request ran. */
   readonly usage: { readonly usedTokens: number; readonly reportedAt: string } | null | undefined;
@@ -36,11 +38,13 @@ export interface CoordinatorIdleRestartInput {
 
 /** Whether this turn should start the coordinator in a fresh native session. */
 export function coordinatorIdleRestart(input: CoordinatorIdleRestartInput): boolean {
-  if (input.isCoordinator !== true || input.driver !== "claudeAgent") return false;
+  if ((input.isCoordinator !== true && !input.fallbackReturn) || input.driver !== "claudeAgent")
+    return false;
   if (input.pendingNativeWork > 0 || input.undeliveredNativeOutput) return false;
   const usage = input.usage;
   if (usage === null || usage === undefined) return false;
-  if (usage.usedTokens < COORDINATOR_IDLE_RESTART_MIN_TOKENS) return false;
+  if (!Number.isFinite(usage.usedTokens) || usage.usedTokens < COORDINATOR_IDLE_RESTART_MIN_TOKENS)
+    return false;
   const lastRequestAt = Date.parse(usage.reportedAt);
   if (!Number.isFinite(lastRequestAt)) return false;
   return input.nowMs - lastRequestAt >= COORDINATOR_IDLE_RESTART_AFTER_MS;

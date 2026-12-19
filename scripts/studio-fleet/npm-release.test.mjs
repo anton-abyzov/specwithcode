@@ -182,12 +182,17 @@ test("a built tarball must be this version with both commands and its own node_m
     bin: { specwithcode: "bin.mjs", "specweave-studio": "bin.mjs" },
   };
   const entries = ["package/package.json", "package/bin.mjs", "package/node_modules/zod/index.js"];
-  assert.deepEqual(tarballProblems({ manifest, entries, version: "1.0.233" }), []);
-  assert.deepEqual(tarballProblems({ manifest, entries, version: "1.0.234" }), [
-    "version is 1.0.233, not 1.0.234",
-  ]);
+  assert.deepEqual(
+    tarballProblems({ packageName: "specwithcode", manifest, entries, version: "1.0.233" }),
+    [],
+  );
+  assert.deepEqual(
+    tarballProblems({ packageName: "specwithcode", manifest, entries, version: "1.0.234" }),
+    ["version is 1.0.233, not 1.0.234"],
+  );
   assert.deepEqual(
     tarballProblems({
+      packageName: "specwithcode",
       manifest: {
         name: "specweave-studio",
         version: "1.0.233",
@@ -247,25 +252,105 @@ test("the registry read bypasses the cache, retries, and fails closed", async ()
     { ok: true, status: 200, json: async () => document },
   ];
   const registry = await readRegistry({
+    packageName: "specwithcode",
     fetchImpl: async (url) => {
       urls.push(url);
       return replies.shift();
     },
     sleep: async () => {},
   });
-  assert.deepEqual(registry, { versions: ["1.0.43", "1.0.47"], latest: "1.0.47" });
+  assert.deepEqual(registry, {
+    versions: ["1.0.43", "1.0.47"],
+    latest: "1.0.47",
+    deprecated: false,
+  });
   assert.equal(urls.length, 2);
   assert.match(urls[0], /^https:\/\/registry\.npmjs\.org\/specwithcode\?_release_npm=\d+$/);
 
   // A 404 for a package that exists, or another package's document, is a failed read.
   await assert.rejects(
-    readRegistry({ fetchImpl: async () => ({ ok: false, status: 404 }), sleep: async () => {} }),
+    readRegistry({
+      packageName: "specwithcode",
+      fetchImpl: async () => ({ ok: false, status: 404 }),
+      sleep: async () => {},
+    }),
     /Cannot read specwithcode from npm: HTTP 404/,
   );
   await assert.rejects(
     readRegistry({
       fetchImpl: async () => ({ ok: true, json: async () => ({ name: "other", versions: {} }) }),
       sleep: async () => {},
+    }),
+    /unexpected registry document/,
+  );
+});
+
+test("only a notice on latest carries forward and a change during the build stops a new publish", async () => {
+  for (const notice of [undefined, false, "  ", "Use persi"]) {
+    const registry = await readRegistry({
+      packageName: "specwithcode",
+      attempts: 1,
+      fetchImpl: async () => ({
+        ok: true,
+        json: async () => ({
+          name: "specwithcode",
+          "dist-tags": { latest: "1.3.13" },
+          versions: { "1.3.12": { deprecated: "old" }, "1.3.13": { deprecated: notice } },
+        }),
+      }),
+    });
+    const marked = notice === "Use persi";
+    assert.equal(registry.deprecated, marked);
+    const plan = (version, legacyDeprecated) =>
+      publishPlan({ version, ...registry, legacyDeprecated });
+    assert.equal(plan("1.3.13", !marked).publish, false);
+    assert.equal(plan("1.3.14", marked).publish, true);
+    assert.throws(() => plan("1.3.14", !marked), /deprecation changed/);
+  }
+});
+
+test("persi accepts only its own bin.mjs and never a legacy command or tarball", () => {
+  const manifest = { name: "persi", version: "1.3.13", bin: { persi: "bin.mjs" } };
+  const entries = ["package/bin.mjs", "package/cli.mjs", "package/node_modules/zod/index.js"];
+  const input = { manifest, version: manifest.version, entries };
+  assert.deepEqual(tarballProblems(input), []);
+  assert.ok(tarballProblems({ ...input, packageName: "specwithcode" }).length);
+  assert.ok(tarballProblems({ ...input, manifest: { ...manifest, name: "specwithcode" } }).length);
+  manifest.bin.persi = "cli.mjs";
+  assert.ok(tarballProblems(input).length);
+  manifest.bin.persi = "bin.mjs";
+  manifest.bin.specwithcode = "bin.mjs";
+  assert.deepEqual(tarballProblems(input), ["unexpected commands: specwithcode"]);
+});
+
+test("a rerun publishes only the missing package, regardless of which succeeded first", async () => {
+  const version = "1.3.13";
+  for (const present of ["specwithcode", "persi"]) {
+    for (const packageName of ["persi", "specwithcode"]) {
+      const latest = present === packageName ? version : "0.0.1";
+      const registry = await readRegistry({
+        packageName,
+        attempts: 1,
+        fetchImpl: async (url) => {
+          assert.equal(new URL(url).pathname, `/${packageName}`);
+          return {
+            ok: true,
+            json: async () => ({
+              name: packageName,
+              versions: { [latest]: {} },
+              "dist-tags": { latest },
+            }),
+          };
+        },
+      });
+      assert.equal(publishPlan({ version, ...registry }).publish, packageName !== present);
+    }
+  }
+  await assert.rejects(readRegistry({ packageName: "other" }), /Unknown npm package/);
+  await assert.rejects(
+    readRegistry({
+      attempts: 1,
+      fetchImpl: async () => ({ ok: true, json: async () => ({ name: "persi", versions: {} }) }),
     }),
     /unexpected registry document/,
   );

@@ -504,6 +504,28 @@ describe("actual callback integration", () => {
     expect(prompt.current).toBe("Keep this project draft");
   });
 
+  it("follows the thread through an implicit fast-mode default and preserves explicit choices", () => {
+    const follow = (pickedModel: boolean) =>
+      executable(viewSource, declaration(viewSource, "followThread").initializer, {
+        pickedModel,
+        isServerThread: true,
+        manualCodexCreditIntent: undefined,
+        baseBranchForWorktree: null,
+        dispatchMode: "auto",
+        shouldQueueBehindActiveRun: false,
+        activeProject: {},
+        threadIdForSend: context.threadId,
+        outgoingMessageText: "New task",
+        activeThread: { modelSelection: context.selection },
+        ctxSelectedModelSelection: {
+          ...context.selection,
+          options: [{ id: "fastMode", value: false }],
+        },
+        modelSelectionsEqual: () => false,
+      });
+    expect(follow(false)).toBe(true);
+    expect(follow(true)).toBe(false);
+  });
   it.each([false, true])(
     "actual outer-await continuation checks current context synchronously (changed=%s)",
     async (invalidate) => {
@@ -551,6 +573,7 @@ describe("actual callback integration", () => {
         whenHostReady: async () => true,
         commandIdForSend: "command",
         sendModelUnnamed: false,
+        pickedModel: false,
         turnAttachmentsPromise: Promise.resolve([]),
         creditIntentStillCurrent: () => {
           checks++;
@@ -614,6 +637,7 @@ describe("actual callback integration", () => {
         setThreadError: error,
       };
       const body = `async function callback() { let failure = null;
+      const ${declaration(viewSource, "followThread").getText(viewSource)};
       ${settings.getText(viewSource)}
       const ${declaration(viewSource, "turnAttachmentsResult").getText(viewSource)};
       ${attachmentFailure.getText(viewSource)}
@@ -642,6 +666,7 @@ describe("actual callback integration", () => {
       } else {
         expect(result).toBeNull();
         expect(send).toHaveBeenCalledOnce();
+        expect(send.mock.calls[0]?.[0]?.input).toMatchObject({ modelSelection: context.selection });
         expect(send.mock.calls[0]?.[0]?.input.manualCodexCreditIntent.type).toBe(
           "human-submit-existing-credits",
         );

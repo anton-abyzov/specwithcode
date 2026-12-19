@@ -142,6 +142,11 @@ function harness(
 ) {
   const state = {
     providers,
+    beforeRefresh: Effect.void,
+    afterSnapshot: null as (() => void) | null,
+    refresh: (id: string) => {
+      void id;
+    },
     threads: [] as ReturnType<typeof stoppedShell>[],
     runs: [] as Run[],
     turnItems: [] as unknown[],
@@ -156,8 +161,18 @@ function harness(
     Layer.mock(Projects.ProjectService)({ getById: () => Effect.succeed(Option.some(project)) }),
     fallbackPolicyTestLayer(preferences),
     Layer.mock(Providers.ProviderRegistry)({
-      getProviders: Effect.sync(() => state.providers),
-      refreshInstance: () => Effect.sync(() => state.providers),
+      getProviders: Effect.sync(() => {
+        const snapshot = state.providers;
+        state.afterSnapshot?.();
+        return snapshot;
+      }),
+      refreshInstance: (id) =>
+        state.beforeRefresh.pipe(
+          Effect.map(() => {
+            state.refresh(id);
+            return state.providers;
+          }),
+        ),
     }),
     Layer.mock(Instances.ProviderInstanceRegistry)({
       getInstance: () => Effect.succeed(undefined),
@@ -469,3 +484,135 @@ describe("the last check before a handoff", () => {
     }),
   );
 });
+
+itEffect.effect.each([true, false])(
+  "tries a stale higher track entry once even with a verified lower entry (prior failure %s)",
+  (failed) =>
+    Effect.gen(function* () {
+      const codex = ProviderInstanceId.make("codex");
+      const next = { instanceId: codex, model: "gpt-6" };
+      const first = { instanceId: copilotId, model: neon };
+      const third = { instanceId: claudeId, model: opus };
+      const { state, sweep } = yield* harness(
+        { ...settings, modelLanes: { routine: [first, next, third], complex: [] } },
+        [
+          withRoom(provider(copilotId, "acpRegistry", stoppedAt), neon, 100),
+          withRoom(provider(codex, "codex", stoppedAt - 301_000), next.model, 25),
+          withRoom(provider(claudeId, "claudeAgent", stoppedAt), opus, 20),
+        ],
+      );
+      if (failed) {
+        const nextSource = state.providers[1]!;
+        state.providers[1] = {
+          ...nextSource,
+          usageLimits: { ...nextSource.usageLimits!, unavailable: { reason: "probeFailed" } },
+        };
+      }
+      const r1 = run("r1", 1, copilotId, neon, "m1", stoppedAt);
+      state.runs = [r1];
+      state.threads = [stoppedShell(r1)];
+      const reads: string[] = [];
+      state.refresh = (id) => {
+        reads.push(id);
+        state.providers[1] = withRoom(provider(codex, "codex", stoppedAt), next.model, 20);
+      };
+      yield* sweep();
+      expect(reads).toEqual([codex]);
+      expect(selection(state.dispatched[0])).toMatchObject(next);
+    }),
+);
+
+itEffect.effect.each([true, false])(
+  "lets a slow higher entry finish before falling through, without blocking the sweep (room %s)",
+  (room) =>
+    Effect.gen(function* () {
+      const codex = ProviderInstanceId.make("codex");
+      const second = { instanceId: codex, model: "gpt-6" };
+      const third = { instanceId: claudeId, model: opus };
+      const first = { instanceId: copilotId, model: neon };
+      const { state, sweep } = yield* harness(
+        { ...settings, modelLanes: { routine: [first, second, third], complex: [] } },
+        [
+          withRoom(provider(copilotId, "acpRegistry", stoppedAt), neon, 100),
+          withRoom(provider(codex, "codex", stoppedAt - 301_000), second.model, 25),
+          withRoom(provider(claudeId, "claudeAgent", stoppedAt), opus, 20),
+        ],
+      );
+      const r1 = run("r1", 1, copilotId, neon, "m1", stoppedAt);
+      state.runs = [r1];
+      state.threads = [stoppedShell(r1)];
+      const reads: string[] = [];
+      state.beforeRefresh = Effect.sleep("8 seconds");
+      state.refresh = (id) => {
+        reads.push(id);
+        if (room)
+          state.providers[1] = withRoom(
+            provider(codex, "codex", stoppedAt + 13_000),
+            second.model,
+            20,
+          );
+      };
+      let ended = false;
+      yield* Effect.forkChild(
+        sweep().pipe(
+          Effect.tap(() =>
+            Effect.sync(() => {
+              ended = true;
+            }),
+          ),
+        ),
+      );
+      yield* TestClock.adjust("4 seconds");
+      expect(ended).toBe(true);
+      expect(state.dispatched).toHaveLength(0);
+      expect(state.considered).toHaveLength(0);
+      // Another thread fails while the same usage check is in flight.
+      yield* sweep.wake;
+      yield* sweep();
+      expect(state.dispatched).toHaveLength(0);
+      yield* TestClock.adjust("5 seconds");
+      yield* sweep();
+      expect(reads).toEqual([codex]);
+      expect(state.dispatched).toHaveLength(1);
+      expect(selection(state.dispatched[0])).toMatchObject(room ? second : third);
+    }),
+);
+
+itEffect.effect(
+  "checks the latest snapshot when a previously probed target becomes ready during a sweep",
+  () =>
+    Effect.gen(function* () {
+      const first = { instanceId: copilotId, model: neon };
+      const second = { instanceId: claudeId, model: opus };
+      const { state, sweep } = yield* harness(
+        { ...settings, modelLanes: { routine: [first, second], complex: [] } },
+        [
+          withRoom(provider(copilotId, "acpRegistry", stoppedAt), neon, 100),
+          withRoom(provider(claudeId, "claudeAgent", stoppedAt - 301_000), opus, 25),
+        ],
+      );
+      const r1 = run("r1", 1, copilotId, neon, "m1", stoppedAt);
+      state.runs = [r1];
+      state.threads = [stoppedShell(r1)];
+      let reads = 0;
+      state.refresh = () => {
+        reads++;
+      };
+      yield* sweep();
+      expect(reads).toBe(1);
+      expect(state.dispatched).toEqual([]);
+      // The registry receives a fresh reading after the next sweep has
+      // captured the stale one, but before its throttled target check.
+      state.afterSnapshot = () => {
+        state.afterSnapshot = null;
+        state.providers = [
+          state.providers[0]!,
+          withRoom(provider(claudeId, "claudeAgent", stoppedAt + 5000), opus, 25),
+        ];
+      };
+      yield* sweep.wake;
+      yield* sweep();
+      expect(reads).toBe(1);
+      expect(selection(state.dispatched[0])).toMatchObject(second);
+    }),
+);

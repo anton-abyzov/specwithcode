@@ -166,6 +166,7 @@ import {
   LIMIT_PRESWITCH_COMMAND_PREFIX,
   launchFallbackAfterMove,
   limitPreswitchAfterMove,
+  sameRunModel,
 } from "@specweave-studio/shared/threadModelIdentity";
 import {
   derivePendingBackgroundWork,
@@ -194,6 +195,7 @@ import {
 import { CheckpointServiceV2 } from "./CheckpointService.ts";
 import { CommandPolicyV2, resolveMessageDispatchIntent } from "./CommandPolicy.ts";
 import { CommandReceiptStoreV2 } from "./CommandReceiptStore.ts";
+import { executedHistory, historyAfter, historyRange } from "./handoffRunHistory.ts";
 import { ContextHandoffServiceV2 } from "./ContextHandoffService.ts";
 import {
   CONTEXT_COMPACT_MESSAGE_PREFIX,
@@ -621,6 +623,11 @@ function limitStopStillHolds(projection: OrchestrationV2ThreadProjection, nowMs:
   return !Number.isFinite(resetMs) || resetMs > nowMs;
 }
 
+// A context-window suffix changes the variant, not the selected model.
+// Re-selecting the exact same fallback is a deliberate choice to keep it.
+const variantOnly = (from: ModelSelection, to: ModelSelection) =>
+  from.model !== to.model && sameRunModel(from, to);
+
 /**
  * The `launchFallbackFrom` and `limitPreswitchFrom` a selection move writes,
  * each present only when the thread stands in for a model, so other thread
@@ -639,7 +646,10 @@ function launchFallbackFields(
   // Only explicit selection commands pass an id. Choosing the current fallback
   // is still a pick; routine sends carry no id and retain their origin.
   const preswitch =
-    commandId !== undefined && !byServer && thread.limitPreswitchFrom != null
+    commandId !== undefined &&
+    !byServer &&
+    thread.limitPreswitchFrom != null &&
+    !variantOnly(thread.modelSelection, to)
       ? null
       : limitPreswitchAfterMove(
           thread.limitPreswitchFrom,
@@ -652,12 +662,18 @@ function launchFallbackFields(
     ...(thread.launchFallbackFrom == null
       ? {}
       : {
-          launchFallbackFrom: launchFallbackAfterMove(
-            thread.launchFallbackFrom,
-            thread.modelSelection,
-            to,
-            byServer,
-          ),
+          launchFallbackFrom:
+            commandId !== undefined &&
+            !byServer &&
+            thread.modelSelection.instanceId === to.instanceId &&
+            thread.modelSelection.model === to.model
+              ? null
+              : launchFallbackAfterMove(
+                  thread.launchFallbackFrom,
+                  thread.modelSelection,
+                  to,
+                  byServer,
+                ),
         }),
     ...(preswitch == null && thread.limitPreswitchFrom == null
       ? {}
@@ -1363,19 +1379,13 @@ function rootProviderThreadsForProvider(
     );
 }
 
-// Failed and interrupted turns still contain conversation the next provider needs.
-// Queued, cancelled, and rolled-back runs must not be replayed as conversation.
-function isHandoffSourceRun(run: OrchestrationV2Run): boolean {
-  return run.status === "completed" || run.status === "failed" || run.status === "interrupted";
-}
-
 function lastDeliveredRunForProviderThread(
+  history: readonly OrchestrationV2Run[],
   projection: Pick<OrchestrationV2ThreadProjection, "runs" | "providerTurns">,
   providerThreadId: OrchestrationV2ProviderThread["id"],
 ): OrchestrationV2Run | undefined {
-  return projection.runs.findLast(
+  return history.findLast(
     (run) =>
-      isHandoffSourceRun(run) &&
       run.providerThreadId === providerThreadId &&
       (run.status === "completed" ||
         projection.providerTurns.some((turn) => turn.runAttemptId === run.activeAttemptId)),
@@ -2350,8 +2360,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ),
       );
       const latestCompletedRun = latestCompletedHistoryRun(projection);
-      const latestHandoffRun = projection.runs.findLast(isHandoffSourceRun);
+      const history = executedHistory(projection.runs);
+      const latestHandoffRun = history.at(-1);
       const targetLastCompletedRun = lastDeliveredRunForProviderThread(
+        history,
         projection,
         queuedProviderThread.id,
       );
@@ -2360,11 +2372,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         latestHandoffRun === undefined ||
         latestHandoffRun.providerInstanceId === queuedRun.providerInstanceId
           ? []
-          : projection.runs.filter(
-              (run) =>
-                isHandoffSourceRun(run) &&
-                run.ordinal > (targetLastCompletedRun?.ordinal ?? 0) &&
-                run.ordinal <= latestHandoffRun.ordinal,
+          : historyAfter(
+              history,
+              deliveryProviderThread.nativeThreadRef === null ? undefined : targetLastCompletedRun,
             );
       const needsFullContext = deliveryProviderThread.nativeThreadRef === null;
       const legacyImportItems =
@@ -2421,10 +2431,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 toProviderThreadId: queuedProviderThread.id,
                 fromProviderInstanceId: latestHandoffRun.providerInstanceId,
                 toProviderInstanceId: queuedRun.providerInstanceId,
-                coveredRunOrdinals: {
-                  from: coveredRuns[0]!.ordinal,
-                  to: coveredRuns.at(-1)!.ordinal,
-                },
+                coveredRunOrdinals: historyRange(coveredRuns),
                 runs: projection.runs,
                 strategy: handoffStrategy,
                 items: [
@@ -3548,6 +3555,28 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         commandType: command.type,
         cause: "The thread's model changed since this move was planned.",
       });
+    if (command.type === "thread.model-selection.set" && command.expectedReturnRunId) {
+      const shell = yield* projectionStore
+        .getThreadShell(thread.id)
+        .pipe(mapDispatchError(command));
+      if (
+        !shell ||
+        shell.latestRunId !== command.expectedReturnRunId ||
+        shell.activeRunId !== null ||
+        shell.activityRunStatus != null ||
+        (command.expectedReturnUpdatedAtMs !== undefined &&
+          DateTime.toEpochMillis(thread.updatedAt) !== command.expectedReturnUpdatedAtMs) ||
+        thread.settledOverride === "settled" ||
+        thread.archivedAt !== null ||
+        (yield* stopHoldsLimitResume(command, { thread }, command.expectedReturnRunId))
+      ) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "The thread changed while checking its original model.",
+        });
+      }
+    }
     // The move before the limit (1089) is judged again here, on the thread as
     // it is when the move lands: the sweep's checks run before this command
     // is applied, and a Stop or a new turn can land in between.
@@ -4508,6 +4537,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ...thread,
             providerInstanceId: command.modelSelection.instanceId,
             modelSelection: command.modelSelection,
+            ...((!isServerSelectionMove(command.commandId) &&
+              !variantOnly(thread.modelSelection, command.modelSelection)) ||
+            isLimitWayBack(command.commandId)
+              ? {
+                  limitSelectionBoundary: {
+                    atMs: DateTime.toEpochMillis(now),
+                    returned: isLimitWayBack(command.commandId),
+                  },
+                }
+              : {}),
             // Neither command carries a creation source; the server's own moves
             // are told by their ids.
             ...launchFallbackFields(
@@ -6752,6 +6791,42 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               payload: { ...sourcePlan, status: "completed" },
             });
 
+      // A busy composer defers its pick until send. Record the choice even
+      // when the person re-selects the stand-in, steers or queues the run.
+      // Inherited model echoes and context-window variants keep their origin.
+      if (
+        command.modelSelectionExplicit &&
+        command.modelSelection &&
+        command.createdBy === "user" &&
+        (command.creationSource === "web" || command.creationSource === "mobile") &&
+        !command.manualCodexCreditIntent &&
+        !isNativeMaintenanceCommand(command) &&
+        !variantOnly(projection.thread.modelSelection, modelSelection)
+      ) {
+        const pickedAt = yield* DateTime.now;
+        // Later option changes in this dispatch also spread the projection.
+        // They must not restore the origin just cancelled by the person.
+        projection = {
+          ...projection,
+          thread: {
+            ...projection.thread,
+            launchFallbackFrom: null,
+            limitPreswitchFrom: null,
+            limitSelectionBoundary: { atMs: DateTime.toEpochMillis(pickedAt), returned: false },
+            updatedAt: pickedAt,
+          },
+        };
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "thread.model-selection-updated",
+          threadId: command.threadId,
+          providerInstanceId: projection.thread.providerInstanceId,
+          occurredAt: pickedAt,
+          payload: projection.thread,
+        });
+      }
       if (dispatchMode.type === "steer_active" || dispatchMode.type === "restart_active") {
         yield* dispatchSteerIntoRun({
           command,
@@ -7222,7 +7297,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const ordinal = nextRunOrdinal(projection);
       const runId = idAllocator.derive.run({ threadId: command.threadId, ordinal });
       const latestCompletedRun = latestCompletedHistoryRun(projection);
-      const latestHandoffRun = projection.runs.findLast(isHandoffSourceRun);
+      const history = executedHistory(projection.runs);
+      const latestHandoffRun = history.at(-1);
       const isProviderSwitch =
         activeProviderThread !== undefined &&
         activeProviderThread.providerInstanceId !== modelSelection.instanceId;
@@ -7806,11 +7882,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 ),
               );
       const requiresFullProviderSwitchContext =
-        isProviderSwitch && pendingMergeBackTransfer !== undefined;
+        isProviderSwitch &&
+        (pendingMergeBackTransfer !== undefined || targetProviderThread?.nativeThreadRef === null);
       const targetLastCompletedRun =
         targetProviderThread === undefined
           ? undefined
-          : lastDeliveredRunForProviderThread(projection, targetProviderThread.id);
+          : lastDeliveredRunForProviderThread(history, projection, targetProviderThread.id);
       // An Advisor retry already supplies the complete brief. Do not replay
       // earlier failed attempts (including raw gateway text) into the prompt.
       const advisorRetry =
@@ -7821,14 +7898,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         canResumeAcrossInstances ||
         latestHandoffRun === undefined
           ? []
-          : projection.runs.filter(
-              (run) =>
-                isHandoffSourceRun(run) &&
-                run.ordinal >
-                  (requiresFullProviderSwitchContext
-                    ? 0
-                    : (targetLastCompletedRun?.ordinal ?? 0)) &&
-                run.ordinal <= latestHandoffRun.ordinal,
+          : historyAfter(
+              history,
+              requiresFullProviderSwitchContext ? undefined : targetLastCompletedRun,
             );
       const providerSwitchItems =
         providerSwitchCoveredRuns.length === 0
@@ -7885,10 +7957,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 toProviderThreadId: ensuredProviderThread.id,
                 fromProviderInstanceId: latestHandoffRun.providerInstanceId,
                 toProviderInstanceId: modelSelection.instanceId,
-                coveredRunOrdinals: {
-                  from: providerSwitchCoveredRuns[0]!.ordinal,
-                  to: providerSwitchCoveredRuns.at(-1)!.ordinal,
-                },
+                coveredRunOrdinals: historyRange(providerSwitchCoveredRuns),
                 strategy:
                   targetProviderThread === undefined || requiresFullProviderSwitchContext
                     ? "full_thread_summary"

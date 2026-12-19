@@ -114,6 +114,18 @@ it.effect("keeps the first origin through a later pre-switch; the way back ends 
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("an idle context-window variant keeps the pre-switch origin and return eligibility", () =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const { threadId, move, preswitchId, origin } = yield* setup("variant");
+    yield* move(preswitchId, fallback);
+    const before = yield* origin;
+    yield* move("variant-only", { ...fallback, model: fallback.model + "[1m]" });
+    assert.deepEqual(yield* origin, before);
+    assert.isUndefined((yield* projections.getThread(threadId)).limitSelectionBoundary);
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("a pick after the pre-switch clears the origin, even a pick of the fallback", () =>
   Effect.gen(function* () {
     const { move, preswitchId, origin } = yield* setup("picked");

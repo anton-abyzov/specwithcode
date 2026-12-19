@@ -3,31 +3,10 @@ name: Release npm
 # A dry run says so in its name and is never counted.
 run-name: "${{ inputs.version && format('Release npm {0}{1}', inputs.version, inputs.dry_run && ' (dry run)' || '') || github.event.release.name || 'Release npm' }}"
 
-# Publishes the `specwithcode` npm package for a SpecWithCode release, so `npm i -g specwithcode`
-# installs the release that was just published. The package is built from the release's own
-# runtime archive (studio-X.Y.Z-<sha12>.tar.gz, the one the fleet installer verifies) by
-# scripts/studio-fleet/npm-package.mjs: nothing is compiled here, and npm gets the same bytes.
-#
-# Runs:
-#   on publish: a published X.Y.Z release in this repository is packaged and published to npm.
-#     A pre-release is left alone.
-#   dry run (workflow_dispatch, the default): downloads, verifies, builds and installs the
-#     package for `version`, then runs `npm publish --dry-run`. Nothing reaches npm.
-#   real (workflow_dispatch from main, dry_run false): the same, and publishes.
-#
-# What a run does:
-#   1. Waits until vX.Y.Z is published with its runtime archive and a SHA256SUMS that lists it,
-#      for up to an hour: a release published before release.sh has attached them is waited
-#      for, not failed. The per-platform CLI archives (studio-X.Y.Z-linux-<arch>-<sha12>.tar.gz,
-#      studio-X.Y.Z-win32-<arch>.zip) and studio-X.Y.Z-deployment-helpers-<sha12>.tar.gz are
-#      never used.
-#   2. Checks the archive against its SHA256SUMS line.
-#   3. Builds specwithcode-X.Y.Z.tgz, checks its name, version and commands, installs it and
-#      runs both commands.
-#   4. Skips, without failing, a version that is already on npm, and refuses a version older
-#      than npm's `latest`: publishing it would move `latest` back.
-#   5. `npm publish <tarball> --access public` (`--dry-run` in a dry run).
-#   6. Waits for `npm view specwithcode@X.Y.Z version` to answer with the version.
+# Build Persi and, for the first 45 days, its compatibility package from one verified
+# runtime archive. The release train supplies the same package list for retries. Each name
+# has its own tarball digest, npm latest guard, publish lock and registry check.
+# Manual runs default to a dry run. Only main may publish by manual dispatch.
 #
 # Authentication is npm trusted publishing (OIDC): no token and no secret. On npmjs.com the
 # package's trusted publisher is this repository and this workflow file name, so the file must
@@ -59,12 +38,9 @@ permissions:
 # No workflow-wide concurrency group: a run waiting an hour for its own release would hold back
 # every other version. Only the publish job is serialized.
 
-env:
-  NPM_PACKAGE: specwithcode
-
 jobs:
   package:
-    name: Build npm package
+    name: Build npm packages
     # The package names this repository as its source, and npm checks that against the run.
     if: >-
       contains(fromJSON('["anton-abyzov/persi","anton-abyzov/specwithcode"]'), github.repository) &&
@@ -75,7 +51,10 @@ jobs:
     outputs:
       version: ${{ steps.plan.outputs.version }}
       dry_run: ${{ steps.plan.outputs.dry_run }}
-      tarball_sha256: ${{ steps.tarball.outputs.tarball_sha256 }}
+      packages: ${{ steps.targets.outputs.packages }}
+      persi_sha256: ${{ steps.tarball.outputs.persi_sha256 }}
+      specwithcode_sha256: ${{ steps.tarball.outputs.specwithcode_sha256 }}
+      legacy_deprecated: ${{ steps.tarball.outputs.legacy_deprecated }}
     steps:
       - name: Resolve version
         id: plan
@@ -115,7 +94,7 @@ jobs:
             echo "dry_run=$dry_run"
           } >> "$GITHUB_OUTPUT"
           {
-            echo "### $NPM_PACKAGE $version for npm"
+            echo "### Persi $version for npm"
             echo ""
             echo "- Mode: $([ "$dry_run" = true ] && echo "dry run, nothing is published" || echo "publish to npm")"
           } >> "$GITHUB_STEP_SUMMARY"
@@ -139,6 +118,8 @@ jobs:
             gh api -H "Accept: application/vnd.github.raw" \
               "repos/$GITHUB_REPOSITORY/contents/scripts/studio-fleet/$file?ref=$GITHUB_SHA" > "$tools/$file"
           done
+          gh api -H "Accept: application/vnd.github.raw" \
+            "repos/$GITHUB_REPOSITORY/contents/scripts/release/release_train.py?ref=$GITHUB_SHA" > "$tools/release_train.py"
           echo "TOOLS=$tools" >> "$GITHUB_ENV"
 
       # Waits for the release to hold both files (npm-release.mjs fetch), then downloads them.
@@ -176,51 +157,66 @@ jobs:
           fi
           echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
 
-      - name: Build the npm tarball
+      - name: Select the packages in the release train
+        id: targets
+        shell: bash
+        run: |
+          set -euo pipefail
+          packages="$(python3 -B "$TOOLS/release_train.py" npm-targets)"
+          echo "packages=$packages" >> "$GITHUB_OUTPUT"
+
+      - name: Build, check and install each tarball in the same prefix
+        id: tarball
         shell: bash
         env:
           ARCHIVE: ${{ steps.fetch.outputs.archive }}
           SHA256: ${{ steps.verify.outputs.sha256 }}
-        run: |
-          set -euo pipefail
-          node "$TOOLS/npm-package.mjs" --archive "$RUNNER_TEMP/release-assets/$ARCHIVE" \
-            --sha256 "$SHA256" --repository "$GITHUB_REPOSITORY" --output-dir "$RUNNER_TEMP/npm"
-
-      - name: Check the tarball
-        id: tarball
-        shell: bash
-        env:
           VERSION: ${{ steps.plan.outputs.version }}
+          PACKAGES: ${{ join(fromJSON(steps.targets.outputs.packages), ' ') }}
         run: |
           set -euo pipefail
-          node "$TOOLS/npm-release.mjs" check-tarball \
-            --tarball "$RUNNER_TEMP/npm/$NPM_PACKAGE-$VERSION.tgz" --version "$VERSION"
-
-      # A published version cannot be replaced, so the tarball is installed and run first.
-      - name: Install the tarball and run both commands
-        shell: bash
-        env:
-          VERSION: ${{ steps.plan.outputs.version }}
-        run: |
-          set -euo pipefail
-          prefix="$RUNNER_TEMP/npm-prefix"
           cd "$RUNNER_TEMP"
-          npm install --global --prefix "$prefix" "$RUNNER_TEMP/npm/$NPM_PACKAGE-$VERSION.tgz"
-          for bin in specwithcode specweave-studio; do
+          mkdir npm
+          prefix="$RUNNER_TEMP/npm-prefix"
+          read -ra packages <<< "$PACKAGES"
+          bins=()
+          for package in "${packages[@]}"; do
+            flags=(--package "$package")
+            if [ "$package" = specwithcode ]; then
+              # A legacy outage must not block Persi. The legacy publish job rechecks
+              # this tarball against the registry and refuses to publish a mismatch.
+              if ! deprecated="$(node "$TOOLS/npm-release.mjs" legacy-deprecated 2> "$RUNNER_TEMP/legacy-deprecated.log")"; then
+                echo "::warning::Could not read legacy deprecation. The publish job will retry the read."
+              elif [ "$deprecated" = true ]; then
+                flags+=(--legacy-deprecated)
+              fi
+            fi
+            node "$TOOLS/npm-package.mjs" "${flags[@]}" --archive "release-assets/$ARCHIVE" \
+              --sha256 "$SHA256" --repository "$GITHUB_REPOSITORY" --output-dir "build-$package"
+            file="$package-$VERSION.tgz"
+            mv "build-$package/$file" npm/
+            node "$TOOLS/npm-release.mjs" check-tarball --package "$package" \
+              --tarball "npm/$file" --version "$VERSION"
+            npm install --global --prefix "$prefix" "$RUNNER_TEMP/npm/$file"
+            bins+=("$package")
+            if [ "$package" = specwithcode ]; then bins+=(specweave-studio); fi
+          done
+          # Verify after both installs, so a conflicting link cannot pass unnoticed.
+          for bin in "${bins[@]}"; do
             seen="$("$prefix/bin/$bin" --version)"
             echo "$seen"
-            if [[ "$seen" != *"v$VERSION" ]]; then
-              echo "::error::$bin --version printed '$seen', not $VERSION."
+            if [ "$seen" != "$bin v$VERSION" ]; then
+              echo "::error::$bin --version printed '$seen', expected '$bin v$VERSION'."
               exit 1
             fi
+            "$prefix/bin/$bin" fleet invite --help > /dev/null
           done
-          "$prefix/bin/specwithcode" fleet invite --help > /dev/null
 
-      - name: Upload the tarball
+      - name: Upload the tarballs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: npm-package-${{ steps.plan.outputs.version }}
-          path: ${{ runner.temp }}/npm/${{ env.NPM_PACKAGE }}-${{ steps.plan.outputs.version }}.tgz
+          path: ${{ runner.temp }}/npm/*.tgz
           if-no-files-found: error
           # Only the publish job reads it; it can be rebuilt from the release at any time.
           retention-days: 3
@@ -228,23 +224,31 @@ jobs:
           compression-level: 0
 
   publish:
-    name: Publish to npm
+    name: Publish ${{ matrix.package }} to npm
     needs: package
+    outputs:
+      persi_ready: ${{ steps.ready.outputs.persi_ready }}
+      specwithcode_ready: ${{ steps.ready.outputs.specwithcode_ready }}
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJSON(needs.package.outputs.packages) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: read
       # npm trusted publishing: the run's OIDC token is the only credential.
       id-token: write
-    # One real publish at a time: the check against npm's `latest` and the publish that moves it
+    # One real publish per package at a time: the check against npm's `latest` and the publish that moves it
     # are then never interleaved with another version's. A dry run publishes nothing and gets a
     # group of its own, so it can neither wait behind a real run nor displace one that waits.
     # GitHub keeps one waiting run per group: a third release published while one publishes and
     # one waits cancels the waiting one, which then needs a manual run.
     concurrency:
-      group: release-npm-publish${{ needs.package.outputs.dry_run == 'true' && format('-dry-run-{0}', github.run_id) || '' }}
+      group: release-npm-publish${{ matrix.package == 'persi' && '-persi' || '' }}${{ needs.package.outputs.dry_run == 'true' && format('-dry-run-{0}', github.run_id) || '' }}
       cancel-in-progress: false
     env:
+      NPM_PACKAGE: ${{ matrix.package }}
       VERSION: ${{ needs.package.outputs.version }}
       DRY_RUN: ${{ needs.package.outputs.dry_run }}
     steps:
@@ -292,7 +296,7 @@ jobs:
       - name: Check the tarball is the one that was built
         shell: bash
         env:
-          TARBALL_SHA256: ${{ needs.package.outputs.tarball_sha256 }}
+          TARBALL_SHA256: ${{ needs.package.outputs[format('{0}_sha256', matrix.package)] }}
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/npm"
@@ -303,11 +307,16 @@ jobs:
       - name: Decide whether to publish
         id: plan
         shell: bash
+        env:
+          LEGACY_DEPRECATED: ${{ needs.package.outputs.legacy_deprecated }}
         run: |
           set -euo pipefail
-          flags=()
-          if [ "$DRY_RUN" = true ]; then flags=(--dry-run); fi
-          node "$TOOLS/npm-release.mjs" plan --version "$VERSION" ${flags[@]+"${flags[@]}"}
+          flags=(--package "$NPM_PACKAGE" --version "$VERSION")
+          if [ "$DRY_RUN" = true ]; then flags+=(--dry-run); fi
+          if [ "$NPM_PACKAGE" = specwithcode ] && [ "$LEGACY_DEPRECATED" = true ]; then
+            flags+=(--legacy-deprecated)
+          fi
+          node "$TOOLS/npm-release.mjs" plan "${flags[@]}"
 
       # No NODE_AUTH_TOKEN and no --provenance: see the top of this file. A dry run names
       # another tag because npm refuses the default one for a version below `latest`.
@@ -323,6 +332,13 @@ jobs:
             npm publish "$RUNNER_TEMP/npm/$NPM_PACKAGE-$VERSION.tgz" --access public
           fi
 
+      # Matrix outputs merge by name. Only mark this package, including an idempotent skip.
+      - name: Mark the package for registry verification
+        id: ready
+        if: env.DRY_RUN == 'false'
+        shell: bash
+        run: echo "${NPM_PACKAGE}_ready=true" >> "$GITHUB_OUTPUT"
+
       - name: Summarize a dry run
         if: env.DRY_RUN == 'true'
         shell: bash
@@ -332,37 +348,67 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$PUBLISH" = true ]; then
-            echo "- Dry run: \`npm publish --dry-run\` accepted the tarball; npm latest is ${LATEST:-unknown}." >> "$GITHUB_STEP_SUMMARY"
+            echo "- Dry run for $NPM_PACKAGE: \`npm publish --dry-run\` accepted the tarball; npm latest is ${LATEST:-unknown}." >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "- Dry run: $VERSION is already on npm, so there was nothing to rehearse." >> "$GITHUB_STEP_SUMMARY"
+            echo "- Dry run for $NPM_PACKAGE: $VERSION is already on npm, so there was nothing to rehearse." >> "$GITHUB_STEP_SUMMARY"
           fi
 
   # Its own job, outside the publish group: npm can take an hour or more to serve a package
   # this size, and holding the group that long would let a third release cancel the one waiting.
   registry:
-    name: Check npm serves the version
+    name: Check npm serves ${{ matrix.package }}
     needs: [package, publish]
-    if: needs.package.outputs.dry_run != 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJSON(needs.package.outputs.packages) }}
+    # A failed sibling must not suppress verification of a successful upload.
+    if: >-
+      !cancelled() && needs.package.result == 'success' && needs.package.outputs.dry_run == 'false' &&
+      (needs.publish.result == 'success' || needs.publish.outputs.persi_ready == 'true' ||
+       needs.publish.outputs.specwithcode_ready == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 135
     permissions:
       contents: read
     env:
+      NPM_PACKAGE: ${{ matrix.package }}
       VERSION: ${{ needs.package.outputs.version }}
     steps:
       # npm can accept an upload while the registry still answers 404 for it. `latest` must not
-      # be older than this version either, or `npm i -g specwithcode` would not install it.
+      # be older than this version either, or a global install would miss it.
       - name: Check the version on npm
+        if: needs.publish.result == 'success' || needs.publish.outputs[format('{0}_ready', matrix.package)] == 'true'
         shell: bash
+        env:
+          LEGACY_DEPRECATED: ${{ needs.package.outputs.legacy_deprecated }}
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
           seen="" latest="" errors="$RUNNER_TEMP/npm-view.log" attempts=240
           for attempt in $(seq 1 "$attempts"); do
-            seen="$(npm view "$NPM_PACKAGE@$VERSION" version 2> "$errors" || true)"
-            latest="$(npm view "$NPM_PACKAGE" dist-tags.latest 2>> "$errors" || true)"
+            seen="$(npm view --prefer-online "$NPM_PACKAGE@$VERSION" version 2> "$errors" || true)"
+            latest="$(npm view --prefer-online "$NPM_PACKAGE" dist-tags.latest 2>> "$errors" || true)"
             if [ "$seen" = "$VERSION" ] && [ -n "$latest" ] &&
               [ "$(printf '%s\n%s\n' "$latest" "$VERSION" | sort -V | tail -n 1)" = "$latest" ]; then
+              if [ "$NPM_PACKAGE" = specwithcode ] && [ "$LEGACY_DEPRECATED" = true ]; then
+                # A lagging replica can still return 404. Only a successful read
+                # with no notice proves the migration warning is missing.
+                if ! notice="$(npm view --prefer-online "$NPM_PACKAGE@$VERSION" deprecated 2>> "$errors")"; then
+                  if [ "$attempt" -eq "$attempts" ]; then
+                    cat "$errors"
+                    echo "::error::Could not read the migration notice for $NPM_PACKAGE@$VERSION after $attempts attempts."
+                    exit 1
+                  fi
+                  echo "Retrying the migration notice for $NPM_PACKAGE@$VERSION (attempt $attempt of $attempts)."
+                  sleep 30
+                  continue
+                fi
+                if [ -z "$notice" ]; then
+                  echo "::error::$NPM_PACKAGE@$VERSION is missing the migration notice on npm."
+                  exit 1
+                fi
+              fi
               echo "$NPM_PACKAGE@$VERSION is on npm; latest is $latest."
               echo "- npm: [$NPM_PACKAGE@$VERSION](https://www.npmjs.com/package/$NPM_PACKAGE/v/$VERSION), latest is $latest" >> "$GITHUB_STEP_SUMMARY"
               exit 0

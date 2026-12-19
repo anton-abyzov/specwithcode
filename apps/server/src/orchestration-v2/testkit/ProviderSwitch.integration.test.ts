@@ -1227,6 +1227,8 @@ describe("orchestration v2 provider switching", () => {
         assert.notEqual(detour, -1);
         // Run 2 came before the detour, so the receiving model reads it first.
         assert.isBelow(missed, detour);
+        assert.equal(delivered.history.lastIndexOf("Missed Claude request"), missed);
+        assert.equal(delivered.history.lastIndexOf("Codex detour request"), detour);
       }),
     ),
   );
@@ -3038,10 +3040,13 @@ describe("orchestration v2 provider switching", () => {
         assert.include(turns[1]?.text ?? "", "Context handoff (full_thread_summary):");
         assert.include(turns[1]?.text ?? "", "codex before switch");
         assert.include(turns[1]?.text ?? "", claudePrompt);
-        // The fresh native thread has none of the earlier Codex turn, so the
-        // portable fallback re-sends it alongside the Claude delta.
-        assert.include(turns[2]?.text ?? "", "Context handoff (full_thread_summary):");
-        assert.include(turns[2]?.text ?? "", "Context handoff (delta_since_target_last_seen):");
+        // The portable summary covers both turns. Settle the delta above
+        // without sending a second header or repeating either request.
+        const replacement = turns[2]?.text ?? "";
+        assert.lengthOf(replacement.match(/Context handoff \(full_thread_summary\):/gu) ?? [], 1);
+        assert.notInclude(replacement, "Context handoff (delta_since_target_last_seen):");
+        assert.lengthOf(replacement.split(firstPrompt), 2);
+        assert.lengthOf(replacement.split(claudePrompt), 2);
         assert.include(turns[2]?.text ?? "", "codex before switch");
         assert.include(turns[2]?.text ?? "", "claude switched response");
         assert.include(turns[2]?.text ?? "", returnPrompt);

@@ -56,3 +56,15 @@ describe("coordinatorIdleRestart", () => {
     expect(idle({ undeliveredNativeOutput: true })).toBe(false);
   });
 });
+
+it("restarts a verified cold Claude return only with measured use and no pending native output", () => {
+  const back = { isCoordinator: false, fallbackReturn: true };
+  expect(idle(back)).toBe(true);
+  expect(idle({ ...back, pendingNativeWork: 1 })).toBe(false);
+  expect(idle({ ...back, undeliveredNativeOutput: true })).toBe(false);
+  expect(idle({ ...back, usage: { usedTokens: Number.NaN, reportedAt: LAST_REQUEST_AT } })).toBe(
+    false,
+  );
+  expect(idle({ ...back, driver: "codex" })).toBe(false);
+  expect(idle({ ...back, nowMs: LAST_REQUEST + 100 })).toBe(false);
+});

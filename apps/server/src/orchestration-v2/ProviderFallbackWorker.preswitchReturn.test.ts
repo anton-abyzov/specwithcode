@@ -143,7 +143,7 @@ interface World {
 
 const world = (claudeUsed: number, overrides: Partial<World> = {}): World => ({
   preswitch: origin,
-  claude: withWindow(provider(claudeId, "claudeAgent", movedAt), opus, claudeUsed),
+  claude: withWindow(provider(claudeId, "claudeAgent", later), opus, claudeUsed),
   settings,
   stopped: false,
   runs: [r1],
@@ -379,7 +379,7 @@ describe("a pre-switch after a limit-fallback continuation", () => {
       // Sonnet, not to Opus, which they had moved off.
       const sonnet = { instanceId: claudeId, model: "claude-sonnet-5" };
       const state = continued({ preswitch: { ...origin, modelSelection: sonnet } });
-      state.claude = withWindow(provider(claudeId, "claudeAgent", movedAt), "claude-sonnet-5", 40);
+      state.claude = withWindow(provider(claudeId, "claudeAgent", later), "claude-sonnet-5", 40);
       expect(yield* sweepAt(state, later)).toEqual([returnId]);
       expect(state.dispatched[0]).toMatchObject({
         type: "thread.model-selection.set",

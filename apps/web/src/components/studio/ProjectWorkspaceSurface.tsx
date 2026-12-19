@@ -1,4 +1,6 @@
 import { ProjectAgent } from "./ProjectAgent";
+import { showProjectAgentFallback } from "./ProjectAgent.logic";
+import { useHandsOnThisMac } from "../sidebar/useHandsOnThisMac";
 import { handsSettingsLocation } from "../settings/settingsScopeNavigation";
 import { ComposerVoiceMenu } from "./ComposerVoiceMenu";
 import { needsYouLabel } from "@specweave-studio/client-runtime/state/projectAttention";
@@ -396,6 +398,12 @@ export function ProjectWorkspaceSurface({
   const machineName = useMachineNickname(project.environmentId, environment?.label);
   const machineIdentity = useMachineIdentity(project.environmentId, environment?.label);
   const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const handsOnThisMac = useHandsOnThisMac();
+  const showProjectAgent = showProjectAgentFallback({
+    handsOnThisMac,
+    projectEnvironmentId: project.environmentId,
+    primaryEnvironmentId,
+  });
   const canOperate = useEnvironmentScope(project.environmentId, AuthOrchestrationOperateScope);
   // "Read-only" only once the host has answered; before that the grant is still loading.
   const operateAccess = useEnvironmentScopeAccess(
@@ -2471,14 +2479,9 @@ export function ProjectWorkspaceSurface({
                             selected: selectedThread?.id ?? null,
                             coordinator: mainCoordinatorId,
                             openThread,
-                            personal:
-                              personalEnabled &&
-                              project.environmentId === primaryEnvironmentId &&
-                              !!window.desktopBridge,
+                            personal: personalEnabled && !showProjectAgent,
                             noteFiles:
-                              canReadNotes &&
-                              project.environmentId === primaryEnvironmentId &&
-                              window.desktopBridge
+                              canReadNotes && !showProjectAgent
                                 ? {
                                     list: async (cwd) => {
                                       const found = await listNotes({
@@ -2531,7 +2534,7 @@ export function ProjectWorkspaceSurface({
                                 });
                             },
                           }}
-                          desktopLocal={project.environmentId === primaryEnvironmentId}
+                          desktopLocal={!showProjectAgent}
                           title={projectTitle}
                           machine={machineName}
                           viewLabel={
@@ -2569,7 +2572,7 @@ export function ProjectWorkspaceSurface({
                             modelsLoading
                               ? "Waiting for project access and model settings."
                               : liveSettings?.paused || liveSettings?.archived
-                                ? "Resume this project to ask Persi."
+                                ? "Resume this project to use Persi Jarvis."
                                 : null)
                           }
                           openThread={openThread}

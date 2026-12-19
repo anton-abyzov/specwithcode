@@ -5,10 +5,8 @@ import {
 } from "@specweave-studio/shared/liveAgent/protocol";
 import { useCallback, useEffect, useId, useRef, useState, type PointerEvent } from "react";
 
-import { isThisMachineTarget } from "../../connection/desktopLocal";
 import { useTx } from "../../i18n";
 import { cn } from "../../lib/utils";
-import { usePrimaryEnvironment } from "../../state/environments";
 import { AskPersiMark, CHEVRON_CENTER } from "../settings/AskPersiMark";
 import { macShortcut } from "../settings/HandsArtwork";
 import { LIVE_AGENT_STARTED, readGuideStage, writeGuideStage } from "../settings/liveAgentGuide";
@@ -28,16 +26,9 @@ import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { FirstCallCoach, FirstCallHint, type ShowBarResult } from "./SidebarHandsGuide";
 import { SidebarHandsMenu } from "./SidebarHandsMenu";
+import { useHandsOnThisMac } from "./useHandsOnThisMac";
 
-/** Only the Mac app showing its own machine can start a session. */
-export function useHandsOnThisMac(): boolean {
-  const primary = usePrimaryEnvironment();
-  return (
-    !!readLiveAgentBridge() &&
-    primary?.entry.target._tag === "PrimaryConnectionTarget" &&
-    isThisMachineTarget(primary.entry)
-  );
-}
+export { useHandsOnThisMac };
 
 /**
  * The pointer of the button's mark leans toward the pointer on a spring, and runs no frame once
@@ -278,7 +269,7 @@ export function SidebarHands() {
   const what = tx("Talk to your Mac and it acts on the screen.");
   const keys = shortcut ? tx("Shortcut: {keys}", { keys: macShortcut(shortcut) }) : null;
   const stop = tx("To stop, press Esc twice.");
-  const more = tx("Right-click to change the model or the safety check.");
+  const more = tx("Right-click to change the model or the action risk check.");
   return (
     <SidebarMenuItem className="ml-auto shrink-0">
       <Tooltip onOpenChange={tooltipOpened}>

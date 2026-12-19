@@ -14512,10 +14512,21 @@ export default function ChatView(props: ChatViewProps) {
     }
     const title = truncate(titleSeed);
     // Read before the send clears the draft: whether anyone picked this model.
-    const sendModelUnnamed =
-      isLocalDraftThread &&
+    const pickedModel =
       useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)
-        ?.modelSelectionExplicit !== true;
+        ?.modelSelectionExplicit === true;
+    const sendModelUnnamed = isLocalDraftThread && !pickedModel;
+    // The server may already have restored the preferred model while this
+    // draft was open. A seeded picker is not an instruction to switch back.
+    const followThread =
+      isServerThread &&
+      !pickedModel &&
+      !manualCodexCreditIntent &&
+      !baseBranchForWorktree &&
+      dispatchMode === "auto" &&
+      !shouldQueueBehindActiveRun &&
+      activeProject.workspaceSettings?.coordinatorThreadId !== threadIdForSend &&
+      !outgoingMessageText.trimStart().startsWith("/");
     const threadCreateModelSelection = createModelSelection(
       ctxSelectedModelSelection.instanceId,
       ctxSelectedModel || activeProjectDefaultModelSelection?.model || DEFAULT_MODEL,
@@ -14639,7 +14650,8 @@ export default function ChatView(props: ChatViewProps) {
                       return { context };
                     })(),
                   },
-                  modelSelection: ctxSelectedModelSelection,
+                  ...(followThread ? {} : { modelSelection: ctxSelectedModelSelection }),
+                  ...(pickedModel && isServerThread ? { modelSelectionExplicit: true } : {}),
                   titleSeed: title,
                   runtimeMode,
                   interactionMode: sendInteractionMode,
@@ -15583,15 +15595,16 @@ export default function ChatView(props: ChatViewProps) {
       setStickyComposerModelSelection(nextModelSelection);
       if (
         options?.saveToThread === true &&
-        shouldSaveComposerPick({
-          isServerThread,
-          isWorking,
-          current:
-            pendingThreadModelRef.current?.threadId === activeThread.id
-              ? pendingThreadModelRef.current.selection
-              : activeThread.modelSelection,
-          next: nextModelSelection,
-        })
+        ((isServerThread && !isWorking && activeThreadShell?.modelIdentity?.kind === "fallback") ||
+          shouldSaveComposerPick({
+            isServerThread,
+            isWorking,
+            current:
+              pendingThreadModelRef.current?.threadId === activeThread.id
+                ? pendingThreadModelRef.current.selection
+                : activeThread.modelSelection,
+            next: nextModelSelection,
+          }))
       ) {
         const threadId = activeThread.id;
         const threadEnvironmentId = activeThread.environmentId;
@@ -15625,6 +15638,7 @@ export default function ChatView(props: ChatViewProps) {
     [
       projectRouting,
       activeThread,
+      activeThreadShell?.modelIdentity?.kind,
       isServerThread,
       isWorking,
       updateThreadMetadata,

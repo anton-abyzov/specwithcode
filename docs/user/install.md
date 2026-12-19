@@ -153,7 +153,7 @@ It warns if the folder is missing from your `PATH`. Your projects, threads and
 settings are not touched, and it leaves a Mac alone that already runs the desktop app or a managed
 service. Run the same line again to move to a newer release. Add `-s -- --dry-run` after `bash`
 to see what it would do, or `-s -- --no-service` to skip the service. Releases up to 1.0.43 do not
-carry `install.sh`; for those use [npm](#npm) or the desktop app.
+carry `install.sh`. For those releases use the desktop app.
 
 An interrupted download is resumed once from where it stopped, and the archive is checked against
 `SHA256SUMS` afterwards. If the installer fails, it prints a "Report this failure" link that opens a
@@ -198,44 +198,36 @@ join, including over Persi, the optional Tailscale settings and troubleshooting 
 
 ### npm
 
-With Node.js 22.16 or later (23.11+ or 24.10+) on macOS or Linux, install the server and its command from npm:
+On macOS or Linux, install the server and CLI with Node.js 22.16 or later in the 22.x series,
+23.11 or later in the 23.x series, or 24.10 and above.
 
 ```bash
-npm i -g specwithcode
+npm i -g persi
+persi --version
 ```
 
-Then start it with `specwithcode serve`, or make a line for your main machine with
-`specwithcode fleet invite --coordinator '<main-machine-environment-id>'` ([Add a machine](./add-a-machine.md#with-npm)). On a Mac that already
-runs the desktop app, do not start a second server: run only `specwithcode fleet invite --coordinator '<main-machine-environment-id>'`, which
-uses the server the app is running. To keep an npm install running after you close
-Terminal or restart, run `specwithcode service install` (1.0.46 and later): the service pins a
-copy of the installed package under `~/.specwithcode/runtime/versions/<version>` and runs it with
-the Node.js that ran the install.
+If the desktop app is already running on this Mac, use its server. Run
+`persi fleet invite --coordinator '<main-machine-environment-id>'` to
+[add the machine](./add-a-machine.md#with-npm). Otherwise, choose how to run the server.
 
-Once `specwithcode` is on your `PATH` (from the installer, npm, built from source, or the desktop
-app's **Settings > Machines > Command line > Install command-line tool**; see
-[The command line](./command-line.md)), these commands cover the basics.
-Existing scripts can keep using `specwithcode` and `specweave-studio`.
+| Task                                  | Command                                                      |
+| ------------------------------------- | ------------------------------------------------------------ |
+| Start the server and open the web app | `persi`                                                      |
+| Start the server without a browser    | `persi serve`                                                |
+| Keep it running in the background     | `persi service install` ([details](./background-service.md)) |
+| Move to a newer release               | See [Updating](./updating.md)                                |
+| Remove the npm package                | `npm uninstall -g persi`                                     |
 
-| Task                                                      | Command                                                             |
-| --------------------------------------------------------- | ------------------------------------------------------------------- |
-| Start the server and open the web app                     | `specwithcode`                                                      |
-| Start the server without a browser                        | `specwithcode serve`                                                |
-| Keep it running in the background (macOS, Windows, Linux) | `specwithcode service install` ([details](./background-service.md)) |
-| Move to a newer release                                   | Run the installer again, or see [Updating](./updating.md)           |
-| Remove it again                                           | `specwithcode uninstall`                                            |
+The [background service](./background-service.md) pins a copy of the package under
+`~/.specwithcode/runtime/versions/<version>` and uses the Node.js that ran the install.
+Run `persi service uninstall` before removing the package if you also want to stop the service.
 
-Run `specwithcode help` or `specwithcode --help` for the full reference. To start in a new working
-directory, use an explicit path such as `specwithcode ./my-project`. A bare directory name
-is accepted only if it already exists.
+Run `persi --help` for the full reference. Use an explicit path such as `persi ./my-project`
+to start in a new directory. If a server is already running, `persi` opens it in your browser.
+Use `--no-browser` to print its address or `--base-dir` for an independent server.
 
-If Persi already runs on this machine (the desktop app, the service or another terminal),
-`specwithcode` and `specwithcode start` open that server in your browser rather than starting a
-second one; with `--no-browser` they print where it runs. Versions 1.0.43 and 1.0.44 instead stop
-with "A Persi server is already running for …": open the app or run `specwithcode pair`. Use a
-different `--base-dir` for an independent server.
-
-The npm package is `specwithcode`; there is no `specweave-studio` package on npm.
+The npm package installs only the `persi` command. You can leave the legacy package installed
+while you update scripts that call `specwithcode` or `specweave-studio`.
 
 ### Build from source
 

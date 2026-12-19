@@ -325,6 +325,7 @@ describe("V2 environment commands", () => {
 
       yield* startThreadTurn({
         commandId: CommandId.make("implement-plan"),
+        modelSelectionExplicit: true,
         threadId: v2ThreadId,
         message: {
           messageId: MessageId.make("message-implementation"),
@@ -349,6 +350,7 @@ describe("V2 environment commands", () => {
       expect(commands[0]).toMatchObject({
         type: "message.dispatch",
         commandId: "implement-plan",
+        modelSelectionExplicit: true,
         threadId: v2ThreadId,
         titleSeed: "Implement the plan",
         sourcePlanRef: { threadId: "thread-plan", planId: "plan-1" },

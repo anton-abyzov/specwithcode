@@ -463,3 +463,38 @@ it.effect("refuses complex work on a free model it did not seed when the switch 
     assert.isTrue(result.refused?.startsWith("Complex work has no model that can run here"));
   }),
 );
+
+it.effect("records the preferred Complex row only when capacity diverted an unpicked launch", () =>
+  Effect.gen(function* () {
+    const at = "2026-12-18T12:00:00.000Z";
+    yield* TestClock.setTime(Date.parse(at));
+    const home = { instanceId: claude, model: "claude-opus-5-5" };
+    const result = yield* routeUnnamedLaunch({
+      project: { projectId },
+      providers: [
+        {
+          ...providers[0]!,
+          usageLimits: {
+            checkedAt: at,
+            windows: [{ id: "weekly", label: "Weekly", kind: "weekly", usedPercent: 100 }],
+          },
+        },
+        providers[1]!,
+      ],
+      modelSelection: shown,
+      title: "New thread",
+      text: "Design the sync protocol",
+      laneHint: "complex",
+      seededFromTrack: true,
+      settings: Option.some({
+        getSettings: Effect.succeed({
+          ...DEFAULT_SERVER_SETTINGS,
+          threadModelMode: "tracks",
+          modelLanes: { complex: [home, shown], routine: [shown] },
+        }),
+      } as unknown as ServerSettings.ServerSettingsService["Service"]),
+    });
+    assert.strictEqual(result.modelSelection.instanceId, codex);
+    assert.deepEqual(result.launchFallbackFrom, home);
+  }),
+);

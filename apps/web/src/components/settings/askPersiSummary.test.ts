@@ -132,7 +132,7 @@ it("names the plan and the OpenAI Decisions bill apart, and says the check needs
   const plan = { provider: "codex-plan", prices: null, hasKey: false } as const;
   const row = summary({ ...plan, decider: "openai-decisions" });
   expect(row.cost).toContain("Model: shared ChatGPT plan allowance");
-  expect(row.cost).toContain("Safety check: billed to your OpenAI API account.");
+  expect(row.cost).toContain("Action risk check: billed to your OpenAI API account.");
   expect(row.safety).toBe("Needs an API key, not your plan.");
   // Same model on the plan: one bill, no key.
   const same = summary({ ...plan, decider: "planner" });
@@ -293,7 +293,7 @@ it("names the borrowed OpenAI key on the consent page, beside the price outside 
   const plan = { provider: "codex-plan", hasKey: false, speechBackend: "openai-realtime" } as const;
   const checks = summary({ ...plan, hasDecisionsKey: true, speechKeyFrom: "decisions" });
   expect(checks.voice).toContain("GPT-Live Transcribe");
-  expect(checks.voice).toContain("Uses the OpenAI API key saved for safety checks.");
+  expect(checks.voice).toContain("Uses the OpenAI API key saved for action risk checks.");
   expect(checks.cost).toContain("outside the session cap");
   expect(summary({ ...plan, speechKeyFrom: "model" }).voice).toContain(
     "Uses the OpenAI API key saved earlier for an OpenAI model.",
@@ -305,7 +305,7 @@ it("names the borrowed OpenAI key on the consent page, beside the price outside 
     null,
     false,
   );
-  expect(typing.cost).toContain("Uses the OpenAI API key saved for safety checks.");
+  expect(typing.cost).toContain("Uses the OpenAI API key saved for action risk checks.");
   expect(summary(plan, null, false).cost).not.toContain("Uses the OpenAI API key");
 });
 

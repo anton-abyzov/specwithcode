@@ -166,6 +166,16 @@ export const make = Effect.gen(function* () {
       );
     };
     const askProjectClick = feedbackClick("ask-project-persi");
+    const openLiveAgentClick =
+      environment.platform === "darwin" && liveAgent
+        ? () =>
+            void liveAgent.open(() => {
+              runMenuEffect(
+                "open-live-agent-settings",
+                dispatchMenuAction("open-live-agent-settings"),
+              );
+            })
+        : undefined;
     const liveControlClick = () => {
       void openLiveControl(
         environment,
@@ -183,7 +193,7 @@ export const make = Effect.gen(function* () {
             }),
           ),
         connectedSelection?.ask,
-        askProjectClick,
+        openLiveAgentClick ?? askProjectClick,
       );
     };
     const settingsClick = () => {
@@ -267,7 +277,7 @@ export const make = Effect.gen(function* () {
                 { type: "separator" as const },
               ]),
           { label: "Quick Ask", click: quickAskClick },
-          { label: "Ask Persi in Project…", click: askProjectClick },
+          ...(openLiveAgentClick ? [] : [{ label: LIVE_AGENT_MENU_LABEL, click: askProjectClick }]),
           ...(environment.platform === "darwin"
             ? [
                 {
@@ -277,17 +287,11 @@ export const make = Effect.gen(function* () {
                 },
                 // No accelerator: its shortcut is global, from its settings, and a menu chord
                 // would keep the registry from taking it.
-                ...(liveAgent
+                ...(openLiveAgentClick
                   ? [
                       {
                         label: LIVE_AGENT_MENU_LABEL,
-                        click: () =>
-                          void liveAgent.open(() => {
-                            runMenuEffect(
-                              "open-live-agent-settings",
-                              dispatchMenuAction("open-live-agent-settings"),
-                            );
-                          }),
+                        click: openLiveAgentClick,
                       },
                     ]
                   : []),

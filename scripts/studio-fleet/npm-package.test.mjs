@@ -78,7 +78,7 @@ test("the root's version is hoisted and the other one nests under its dependent"
   );
 });
 
-test("a runtime archive becomes one npm tarball with both commands and no links or maps", () => {
+test("one runtime produces disjoint npm commands, with no links or maps", () => {
   const root = mkdtempSync(join(tmpdir(), "npm-package-"));
   try {
     const runtime = join(root, "runtime");
@@ -109,7 +109,24 @@ test("a runtime archive becomes one npm tarball with both commands and no links 
       () => build({ archive, sha256: "0".repeat(64), outputDir: join(root, "bad") }),
       /SHA-256/,
     );
+    const primary = build({ archive, sha256, outputDir: join(root, "primary") });
+    const persi = JSON.parse(readFileSync(join(primary.packageDir, "package.json"), "utf8"));
+    const readme = readFileSync(join(primary.packageDir, "README.md"), "utf8");
+    assert.equal(persi.name, "persi");
+    assert.equal(persi.deprecated, undefined);
+    assert.equal(persi.version, "1.2.3");
+    assert.equal(primary.tarball, join(root, "primary", "persi-1.2.3.tgz"));
+    assert.deepEqual(persi.bin, { persi: "bin.mjs" });
+    assert.doesNotMatch(readme + persi.description, /specwithcode|formerly/i);
+    assert.match(readme, /npm i -g persi\npersi --version/);
+    assert.match(readme, /persi fleet invite/);
+    assert.equal(persi.homepage, "https://persi.dev");
+    assert.throws(
+      () => build({ archive, sha256, outputDir: join(root, "bad-name"), packageName: "../persi" }),
+      /Unknown npm package/,
+    );
     const result = build({
+      packageName: "specwithcode",
       archive,
       sha256,
       outputDir: join(root, "out"),
@@ -118,7 +135,20 @@ test("a runtime archive becomes one npm tarball with both commands and no links 
     assert.equal(result.version, "1.2.3");
     const pkg = JSON.parse(readFileSync(join(result.packageDir, "package.json"), "utf8"));
     assert.equal(pkg.name, "specwithcode");
+    assert.equal(pkg.deprecated, undefined);
+    const next = build({
+      archive,
+      sha256,
+      outputDir: join(root, "next"),
+      packageName: "specwithcode",
+      legacyDeprecated: true,
+    });
+    const nextPkg = JSON.parse(readFileSync(join(next.packageDir, "package.json"), "utf8"));
+    assert.match(nextPkg.deprecated, /npm i -g persi/);
     assert.equal(pkg.license, "MIT");
+    assert.equal(pkg.version, persi.version);
+    assert.equal(result.tarball, join(root, "out", "specwithcode-1.2.3.tgz"));
+    assert.match(readFileSync(join(result.packageDir, "README.md"), "utf8"), /npm i -g persi/);
     assert.equal(pkg.repository.url, "git+https://github.com/anton-abyzov/persi.git");
     assert.throws(
       () => build({ archive, sha256, outputDir: join(root, "bad-repo"), repository: "persi" }),

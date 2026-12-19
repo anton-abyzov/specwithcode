@@ -55,6 +55,8 @@ export const QueuedThreadMessageSchema = Schema.Struct({
   context: Schema.optional(OrchestrationMessageContext),
   attachments: Schema.Array(DraftComposerAttachmentSchema),
   modelSelection: Schema.optional(ModelSelection),
+  modelSelectionExplicit: Schema.optional(Schema.Boolean),
+  queuedDuringRun: Schema.optional(Schema.Boolean),
   dispatchMode: Schema.optional(Schema.Literals(["auto", "queue", "steer", "restart"])),
   runtimeMode: Schema.optional(RuntimeMode),
   interactionMode: Schema.optional(ProviderInteractionMode),
@@ -86,6 +88,10 @@ export interface QueuedThreadMessage {
   readonly context?: OrchestrationMessageContext;
   readonly attachments: ReadonlyArray<DraftComposerAttachment>;
   readonly modelSelection?: ModelSelectionType;
+  /** Legacy rows without an intent flag keep their exact selection. */
+  readonly modelSelectionExplicit?: boolean;
+  /** Even providers without steering support can have a follow-up queued. */
+  readonly queuedDuringRun?: boolean;
   readonly runtimeMode?: RuntimeModeType;
   readonly interactionMode?: ProviderInteractionModeType;
   /**
@@ -103,6 +109,24 @@ export interface ThreadSettingsSnapshot {
   readonly modelSelection: ModelSelectionType;
   readonly runtimeMode: RuntimeModeType;
   readonly interactionMode: ProviderInteractionModeType;
+}
+
+/** Keep the saved model for validation and retries, but never echo a stale
+ * default over a server-side return between an ordinary send and delivery. */
+export function queuedTurnModelFields(
+  message: QueuedThreadMessage,
+  modelSelection: ModelSelectionType,
+) {
+  if (message.creation || message.text.trimStart().startsWith("/")) return { modelSelection };
+  if (message.modelSelectionExplicit === true)
+    return { modelSelection, modelSelectionExplicit: true };
+  if (
+    message.modelSelectionExplicit === false &&
+    !message.queuedDuringRun &&
+    message.dispatchMode === undefined
+  )
+    return {};
+  return { modelSelection };
 }
 
 export function resolveQueuedThreadSettings(
