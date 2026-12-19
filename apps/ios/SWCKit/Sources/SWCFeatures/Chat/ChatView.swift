@@ -226,6 +226,9 @@ private struct ChatScreen: View {
   }
 
   private var transcript: some View {
+    // Capture the task key at render time. A retiring task must not consume
+    // the next snapshot’s initial scan when readiness changes on appearance.
+    let load = EarlierLoad(session: session, request: earlier, detail: model.timelineDetail(for: target))
     let rows = visibleRows
     let typing = showsTyping(in: rows)
     return ScrollView {
@@ -300,8 +303,7 @@ private struct ChatScreen: View {
       earlier = nil
       rowLimit = TranscriptWindow.step
     }
-    .task(id: EarlierLoad(session: session, request: earlier, detail: model.timelineDetail(for: target))) {
-      let load = EarlierLoad(session: session, request: earlier, detail: model.timelineDetail(for: target))
+    .task(id: load) {
       guard load.shouldStart(after: startedLoad) else { return }
       startedLoad = load
       await load.run(session: session, engine: model.engine, rows: { visibleRows }) { id in
