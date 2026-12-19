@@ -5,6 +5,7 @@ import {
   type NativeConnectionsSnapshot,
   type NativeTool,
 } from "@specweave-studio/contracts";
+import type { Availability } from "./ServerAvailability";
 
 /**
  * The MCP servers of one machine as a plain list, one row per server name. The
@@ -22,7 +23,7 @@ export type ServerOrigin =
   /** Declared by the project whose page shows the list. */
   | { readonly kind: "project" };
 
-export interface ServerListEntry {
+export interface ServerListEntry extends Availability {
   readonly tool: NativeTool;
   readonly id: string;
   readonly transport: ServerKind;
@@ -110,7 +111,10 @@ export function serverListRows(snapshot: NativeConnectionsSnapshot): ReadonlyArr
           state: found.state,
           origin: { kind: "own" },
           editable: true,
-          canTurnOn: found.parked === true || tool.tool === "opencode",
+          ...(found.copilotDisabled ? { copilotDisabled: true } : {}),
+          ...(found.geminiTrust ? { geminiTrust: found.geminiTrust } : {}),
+          canTurnOn:
+            found.parked === true || tool.tool === "opencode" || tool.tool === "antigravity",
         });
       }
       return {

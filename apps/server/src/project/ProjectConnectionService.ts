@@ -8,6 +8,7 @@ import { parseJson, stringifyJson } from "../json.ts";
 import * as DateTime from "effect/DateTime";
 import {
   NativeConnectionsError,
+  nativeListedTools,
   type NativeConnectionApplyInput,
   type NativeConnectionsInput,
   type NativeConnectionsSnapshot,
@@ -398,7 +399,11 @@ const make = Effect.gen(function* () {
         let refused = null;
         if (input.action === "add") refused = named(input.name);
         if (input.action === "enable" || input.action === "copy") {
-          const connections = (yield* discovery.read()).connections;
+          const snapshot = yield* discovery.read();
+          const connections = [
+            ...snapshot.connections,
+            ...nativeListedTools(snapshot).flatMap((tool) => tool.connections),
+          ];
           refused = named(connections.find((row) => row.id === input.connectionId)?.name);
         }
         if (input.action === "plugin" && input.enabled === true) refused = named(input.pluginKey);

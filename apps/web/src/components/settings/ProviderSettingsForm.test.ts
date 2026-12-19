@@ -13,6 +13,22 @@ import {
 } from "./ProviderSettingsForm";
 
 describe("ProviderSettingsForm helpers", () => {
+  it("loads Antigravity user servers by default and saves a per-instance opt-out", () => {
+    const antigravity = DRIVER_OPTION_BY_VALUE[ProviderDriverKind.make("antigravity")];
+    const field = deriveProviderSettingsFields(antigravity!).find(
+      (entry) => entry.key === "loadUserMcpServers",
+    );
+    expect(field).toMatchObject({
+      control: "switch",
+      label: "Load my Antigravity MCP servers",
+      defaultBooleanValue: true,
+    });
+    const off = nextProviderConfigWithFieldValue(undefined, field!, false);
+    expect(off).toEqual({ loadUserMcpServers: false });
+    expect(nextProviderConfigWithFieldValue({ ...off, enabled: true }, field!, true)).toEqual({
+      enabled: true,
+    });
+  });
 
   it("shows the local executable without registry identity or authentication fields", () => {
     const acpRegistry = DRIVER_OPTION_BY_VALUE[ProviderDriverKind.make("acpRegistry")];

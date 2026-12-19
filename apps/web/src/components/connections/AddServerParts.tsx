@@ -2,6 +2,7 @@
  * The parts of the guided add that follow the summary: the review of every
  * machine's files and account overlap, then each result with its own Undo.
  */
+import { ServerAvailability } from "./ServerAvailability";
 import { useEffect } from "react";
 import {
   AuthFilesystemReadScope,
@@ -43,6 +44,8 @@ export interface AddMachineFacts extends MachineFacts {
 
 /** What Save did on one machine. */
 export interface ResultRow {
+  readonly copilotId?: string | undefined;
+  readonly geminiTrust?: "conditional" | "untrusted" | undefined;
   readonly environmentId: EnvironmentId;
   readonly machine: string;
   readonly tools: ReadonlyArray<NativeTool>;
@@ -131,6 +134,11 @@ export function AddReview({
             data-testid="add-review-machine"
           >
             <p className="text-sm font-medium">{row.machine}</p>
+            <ServerAvailability
+              machine={row.machine}
+              copilotDisabled={row.change?.copilotDisabled}
+              geminiTrust={row.change?.geminiTrust}
+            />
             {overlap(row) ? (
               <ConnectorOverlap machine={row.machine} />
             ) : account(row) ? (

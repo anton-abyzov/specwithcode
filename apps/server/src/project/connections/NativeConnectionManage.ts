@@ -56,7 +56,7 @@ export const TOOL_LABELS: Record<EditableTool, string> = {
   antigravity: "Antigravity",
 };
 /** Tools with their own off switch; the others park the entry in Persi's state. */
-const NATIVE_SWITCH = new Set<EditableTool>(["codex", "opencode"]);
+const NATIVE_SWITCH = new Set<EditableTool>(["codex", "opencode", "antigravity"]);
 
 /** A configuration file as read: null text when it does not exist yet. */
 export interface FileState {
@@ -70,6 +70,7 @@ export interface FileState {
 export interface ManageContext {
   readonly tools: Readonly<Partial<Record<EditableTool, FileState>>>;
   readonly claudeSettings: FileState;
+  readonly legacyAntigravity?: FileState;
   /** Persi's store of turned-off entries; null when this host has no state folder. */
   readonly parked: FileState | null;
   readonly digest: (name: string) => string;
@@ -211,7 +212,11 @@ export function plan(input: NativeConnectionApplyInput, context: ManageContext):
     return { error: "write_failed" };
   const raw = store ?? [];
   const parked = raw.filter(isParked);
+  const legacy = context.legacyAntigravity;
+  const legacyServers = toolServers("antigravity", legacy?.text ?? null);
   const taken = (tool: EditableTool, name: string) =>
+    (tool === "antigravity" &&
+      (legacy?.unreadable || !legacyServers || Object.hasOwn(legacyServers, name))) ||
     Object.hasOwn(toolServers(tool, context.tools[tool]?.text ?? null) ?? {}, name) ||
     parked.some((e) => e.tool === tool && e.name === name);
   const file = (
@@ -319,6 +324,23 @@ export function plan(input: NativeConnectionApplyInput, context: ManageContext):
   const [prefix, second] = input.connectionId.split(":");
   const idTool = (prefix === "parked" ? second : prefix) as EditableTool;
   if (context.tools[idTool]?.unreadable) return { error: "write_failed" };
+  // A legacy id may never address a newer entry of the same name.
+  if (prefix === "antigravity-legacy" && legacy) {
+    const current = context.tools.antigravity;
+    const currentServers = toolServers("antigravity", current?.text ?? null);
+    if (!currentServers || current?.unreadable || legacy.unreadable)
+      return { error: "write_failed" };
+    if (Object.keys(currentServers).some((name) => context.digest(name) === second))
+      return { error: "changed" };
+    const { legacyAntigravity: _legacy, ...rest } = context;
+    return plan(
+      { ...input, connectionId: "antigravity:" + second },
+      {
+        ...rest,
+        tools: { ...context.tools, antigravity: legacy },
+      },
+    );
+  }
   const found = resolve(input.connectionId, context, parked);
   if (found === null) return { error: "not_found" };
   const { tool, name, value } = found;
@@ -342,6 +364,12 @@ export function plan(input: NativeConnectionApplyInput, context: ManageContext):
           ? { error: "unsupported" }
           : done(file(tool, next, [`Turn on ${name}`]));
       }
+      if (tool === "antigravity" && value.disabled === true)
+        return done(
+          file(tool, setJsonServer(tool, text, name, { ...value, disabled: false }, true), [
+            `Turn on ${name}`,
+          ]),
+        );
       if (tool === "opencode" && value.enabled === false)
         return done(
           file(tool, setJsonServer(tool, text, name, { ...value, enabled: true }, true), [
@@ -356,7 +384,15 @@ export function plan(input: NativeConnectionApplyInput, context: ManageContext):
         const next =
           tool === "codex"
             ? disableCodexServer(text ?? "", name)
-            : setJsonServer(tool, text, name, { ...value, enabled: false }, true);
+            : setJsonServer(
+                tool,
+                text,
+                name,
+                tool === "antigravity"
+                  ? { ...value, disabled: true }
+                  : { ...value, enabled: false },
+                true,
+              );
         return done(file(tool, next, [`Turn off ${name}`]));
       }
       if (!context.parked) return { error: "unsupported" };
@@ -370,9 +406,28 @@ export function plan(input: NativeConnectionApplyInput, context: ManageContext):
     }
     case "remove": {
       if (found.parked) return done(parkedFile(without(raw), `Remove the kept copy of ${name}`));
-      return done(
-        file(tool, removeFrom(tool, text ?? "", name), [`Remove ${name}: ${maskedEntry(value)}`]),
-      );
+      const removal = file(tool, removeFrom(tool, text ?? "", name), [
+        `Remove ${name}: ${maskedEntry(value)}`,
+      ]);
+      // Removing only the current entry could silently start a different legacy command.
+      if (tool === "antigravity" && legacy) {
+        if (legacy.unreadable || !legacyServers) return { error: "write_failed" };
+        if (legacy.text && Object.hasOwn(legacyServers, name)) {
+          const after = removeFrom(tool, legacy.text, name);
+          if (!after) return { error: "write_failed" };
+          return done(
+            {
+              label: TOOL_LABELS.antigravity,
+              path: legacy.path,
+              before: legacy.text,
+              after,
+              lines: [`Remove ${name} from the legacy configuration`],
+            },
+            removal,
+          );
+        }
+      }
+      return done(removal);
     }
     case "copy":
     case "copyAll": {
@@ -396,7 +451,12 @@ export function plan(input: NativeConnectionApplyInput, context: ManageContext):
           continue;
         }
         // Copy everywhere reaches installed tools only; the single copy may create the file.
-        if (!state || (state.text === null && (input.action === "copyAll" || !state.creatable)))
+        if (
+          !state ||
+          (state.text === null &&
+            ((input.action === "copyAll" && !(target === "antigravity" && legacy?.text)) ||
+              !state.creatable))
+        )
           continue;
         const servers = toolServers(target, state.text);
         if (servers === null) {

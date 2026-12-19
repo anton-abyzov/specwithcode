@@ -560,7 +560,7 @@ describe("plugin and other-tool discovery", () => {
       )?.path,
     ).toBe("/x/opencode/opencode.json");
     expect(files.find((f) => f.tool === "antigravity")?.path).toBe(
-      "/h/.gemini/antigravity/mcp_config.json",
+      "/h/.gemini/config/mcp_config.json",
     );
   });
 });

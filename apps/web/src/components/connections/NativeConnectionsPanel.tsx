@@ -406,6 +406,7 @@ export function NativeConnectionsPanel({
               />
             ) : null}
             <ServerList
+              destination={{ environmentId, onChanged: () => query.refresh() }}
               visible={view === "list"}
               key={managed?.request}
               initialQuery={managed?.name ?? ""}
