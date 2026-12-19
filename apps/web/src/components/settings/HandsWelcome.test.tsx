@@ -686,7 +686,7 @@ it("arms the mic for OpenAI speech without Speech Recognition, which is only its
 });
 
 it("keeps Speech Recognition required for OpenAI speech with an older helper (M3-03)", async () => {
-  const { bridge, click, report, toReview } = await mount({
+  const { bridge, click, report, toReview, buttons } = await mount({
     ...chosen,
     speak: true,
     speechBackend: "openai-realtime",
