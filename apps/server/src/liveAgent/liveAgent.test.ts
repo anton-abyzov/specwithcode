@@ -4689,10 +4689,14 @@ it.effect(
     ),
 );
 
-it.effect("a speed cue uses the fastest plan tier for just that task", () => {
+it.effect("a speed cue never asks for a plan tier above the saved one", () => {
+  // The model lists both faster tiers, so the tier asked for is also the one served.
   const stub = planStub({
     "model/list": {
-      data: PLAN_MODELS.data.map((model) => ({ ...model, serviceTiers: [{ id: "ultrafast" }] })),
+      data: PLAN_MODELS.data.map((model) => ({
+        ...model,
+        serviceTiers: [{ id: "priority" }, { id: "ultrafast" }],
+      })),
     },
   });
   const h = harness({ codex: stub.open });
@@ -4707,22 +4711,26 @@ it.effect("a speed cue uses the fastest plan tier for just that task", () => {
         share: LIVE_AGENT_SHARE_SCREEN,
       },
     });
-    const session = yield* startGrant(json, "guide");
-    for (const [task, tier, extra] of [
-      ["quickly show the next move", "ultrafast", {}],
-      ["show the next move", "ultrafast", { boost: true }],
-      ["quickly show the next move", "standard", { speculative: true }],
-      ["show the next move", "standard", {}],
-    ] as const) {
-      const response = yield* Effect.promise(() =>
-        call("POST", LIVE_AGENT_ROUTES.turn, { ...turnBody(session, task), ...extra }, main),
-      );
-      expect(parsePlanTurnHeader(response.headers.get(LIVE_AGENT_PLAN_TURN_HEADER))?.tier).toBe(
-        tier,
-      );
-      expect(yield* Effect.promise(() => response.text())).toContain('"reason":"stop"');
+    for (const saved of ["standard", "faster", "ultrafast"] as const) {
+      yield* json("PUT", LIVE_AGENT_PLAN_CHOICE_ROUTE, { tier: saved });
+      const session = yield* startGrant(json, "guide");
+      for (const [task, extra] of [
+        ["quickly show the next move", {}],
+        ["show the next move", { boost: true }],
+        ["quickly show the next move", { speculative: true }],
+        ["show the next move", {}],
+      ] as const) {
+        const response = yield* Effect.promise(() =>
+          call("POST", LIVE_AGENT_ROUTES.turn, { ...turnBody(session, task), ...extra }, main),
+        );
+        expect(
+          parsePlanTurnHeader(response.headers.get(LIVE_AGENT_PLAN_TURN_HEADER)),
+        ).toMatchObject({ asked: saved, tier: saved });
+        expect(yield* Effect.promise(() => response.text())).toContain('"reason":"stop"');
+      }
+      // A cue never changes the saved speed.
+      expect((yield* json("GET", LIVE_AGENT_PLAN_ROUTE)).body.tier).toBe(saved);
     }
-    expect((yield* json("GET", LIVE_AGENT_PLAN_ROUTE)).body.tier).toBe("standard");
   }).pipe(Effect.provide(h.socket));
 });
 
@@ -5063,43 +5071,46 @@ it.effect("M3-06: an older desktop reads the config without the fields it does n
   }).pipe(Effect.provide(h.socket));
 });
 
-it.effect("M3-06: on the plan the visible key for checks pays before an earlier model's key", () => {
-  const stub = planStub();
-  const h = harness({ codex: stub.open, cloudSpeech: true });
-  return Effect.gen(function* () {
-    const { json } = yield* h.client;
-    const checkKey = `sk-test-SYNTHETIC-${CANARY}-checks`;
-    yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
-    yield* json("PUT", WITH_SOURCES, {
-      ...PLAN_SPEECH,
-      decider: "openai-decisions",
-      decisionsApiKey: checkKey,
-    });
-    const store = yield* restartedStore;
-    const read = yield* store.read;
-    expect(read).toMatchObject({ speechKeyFrom: "decisions", hasEarlierOpenAIKey: true });
-    expect(Redacted.value((yield* store.speechKey(read))!)).toBe(checkKey);
-    // Removing the key for checks moves the bill to the earlier key: consent is asked again.
-    const removed = yield* json("PUT", WITH_SOURCES, { decisionsApiKey: "" });
-    expect(removed.body).toMatchObject({ speechKeyFrom: "model", consent: null });
-    // The earlier key stays visible until removed; removing it leaves nothing that pays.
-    const agreedAgain = yield* json("PUT", WITH_SOURCES, { consent: PLAN_SPEECH.consent });
-    // A Settings window that read an older version removes nothing.
-    const stale = yield* json("PUT", WITH_SOURCES, {
-      apiKey: "",
-      expectedVersion: (agreedAgain.body.version as number) - 1,
-    });
-    expect(stale.status).toBe(400);
-    expect((yield* json("GET", WITH_SOURCES)).body).toMatchObject({ hasEarlierOpenAIKey: true });
-    const gone = yield* json("PUT", WITH_SOURCES, {
-      apiKey: "",
-      expectedVersion: agreedAgain.body.version,
-    });
-    expect(gone.body).not.toHaveProperty("hasEarlierOpenAIKey");
-    expect(gone.body).not.toHaveProperty("speechKeyFrom");
-    expect(gone.body.consent).toBeNull();
-  }).pipe(Effect.provide(h.socket));
-});
+it.effect(
+  "M3-06: on the plan the visible key for checks pays before an earlier model's key",
+  () => {
+    const stub = planStub();
+    const h = harness({ codex: stub.open, cloudSpeech: true });
+    return Effect.gen(function* () {
+      const { json } = yield* h.client;
+      const checkKey = `sk-test-SYNTHETIC-${CANARY}-checks`;
+      yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
+      yield* json("PUT", WITH_SOURCES, {
+        ...PLAN_SPEECH,
+        decider: "openai-decisions",
+        decisionsApiKey: checkKey,
+      });
+      const store = yield* restartedStore;
+      const read = yield* store.read;
+      expect(read).toMatchObject({ speechKeyFrom: "decisions", hasEarlierOpenAIKey: true });
+      expect(Redacted.value((yield* store.speechKey(read))!)).toBe(checkKey);
+      // Removing the key for checks moves the bill to the earlier key: consent is asked again.
+      const removed = yield* json("PUT", WITH_SOURCES, { decisionsApiKey: "" });
+      expect(removed.body).toMatchObject({ speechKeyFrom: "model", consent: null });
+      // The earlier key stays visible until removed; removing it leaves nothing that pays.
+      const agreedAgain = yield* json("PUT", WITH_SOURCES, { consent: PLAN_SPEECH.consent });
+      // A Settings window that read an older version removes nothing.
+      const stale = yield* json("PUT", WITH_SOURCES, {
+        apiKey: "",
+        expectedVersion: (agreedAgain.body.version as number) - 1,
+      });
+      expect(stale.status).toBe(400);
+      expect((yield* json("GET", WITH_SOURCES)).body).toMatchObject({ hasEarlierOpenAIKey: true });
+      const gone = yield* json("PUT", WITH_SOURCES, {
+        apiKey: "",
+        expectedVersion: agreedAgain.body.version,
+      });
+      expect(gone.body).not.toHaveProperty("hasEarlierOpenAIKey");
+      expect(gone.body).not.toHaveProperty("speechKeyFrom");
+      expect(gone.body.consent).toBeNull();
+    }).pipe(Effect.provide(h.socket));
+  },
+);
 
 it.effect("M3-06: a key that does not pay for speech changes, and consent stays", () => {
   const stub = planStub();
@@ -5246,7 +5257,10 @@ it.effect(
           });
           const minted = yield* mintRequest(call, main);
           expect(minted.status, label).toBe(200);
-          expect(h.provider.calls.map((c) => c.auth), label).toEqual([`Bearer ${key}`]);
+          expect(
+            h.provider.calls.map((c) => c.auth),
+            label,
+          ).toEqual([`Bearer ${key}`]);
         }).pipe(Effect.provide(h.socket));
       }
     }),
