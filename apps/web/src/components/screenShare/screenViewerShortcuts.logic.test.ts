@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  screenViewerKeysMenuFocus,
   screenViewerShortcutChipCase,
+  screenViewerShortcutChipToggles,
   screenViewerShortcutChipWords,
   type ScreenViewerShortcutChip,
 } from "./screenViewerShortcuts.logic";
@@ -28,10 +30,27 @@ describe("Mac shortcuts chip (1975)", () => {
 
   it("names the switch when it is off, whatever else holds", () => {
     for (const over of [{}, { keyboardHere: false }, { needsAccess: true }, { captured: true }])
-      expect(
-        screenViewerShortcutChipCase(chip({ ...over, send: false, keyboardHere: false })),
-      ).toBe("off");
+      expect(screenViewerShortcutChipCase(chip({ ...over, send: false }))).toBe("off");
     expect(screenViewerShortcutChipWords(chip({ send: false }))).toContain("Click to send");
+  });
+
+  it("flips the switch on a click, except where it asks for a click on the screen", () => {
+    expect(screenViewerShortcutChipToggles(chip({ keyboardHere: false }))).toBe(false);
+    for (const over of [{}, { captured: true }, { send: false }, { needsAccess: true }])
+      expect(screenViewerShortcutChipToggles(chip(over))).toBe(true);
+    // Turned off with the picture not focused, a click turns it back on.
+    expect(screenViewerShortcutChipToggles(chip({ send: false, keyboardHere: false }))).toBe(true);
+  });
+
+  it("gives the keyboard to the picture after a Keys menu action, and leaves Type text its box", () => {
+    for (const closeType of ["mouse", "keyboard", "touch", undefined]) {
+      expect(screenViewerKeysMenuFocus("action", closeType)).toBe("picture");
+      expect(screenViewerKeysMenuFocus("type_text", closeType)).toBe("stay");
+    }
+    expect(screenViewerKeysMenuFocus("plain", "keyboard")).toBe("trigger");
+    // A pointer close keeps the keyboard where the click put it (a Keys bar button: the picture).
+    expect(screenViewerKeysMenuFocus("plain", "mouse")).toBe("stay");
+    expect(screenViewerKeysMenuFocus("plain", undefined)).toBe("stay");
   });
 
   it("names Accessibility when this Mac has not allowed Persi", () => {

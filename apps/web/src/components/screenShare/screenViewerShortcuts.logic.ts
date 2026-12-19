@@ -30,15 +30,42 @@ export const screenViewerShortcutChipCase = (
 ): ScreenViewerShortcutChipCase =>
   chip.asCharacters
     ? "characters"
-    : chip.captured && chip.keyboardHere
-      ? "sent"
-      : !chip.send
-        ? "off"
+    : // The switch first: turned off, it reads off at once, before the capture has let go.
+      !chip.send
+      ? "off"
+      : chip.captured && chip.keyboardHere
+        ? "sent"
         : chip.needsAccess
           ? "needs_access"
           : !chip.keyboardHere
             ? "click_picture"
             : "starting";
+
+/**
+ * Whether a click on the chip flips the switch. Asking for a click on the screen, it only gives
+ * the picture the keyboard: flipping there would turn off what the person is trying to get.
+ */
+export const screenViewerShortcutChipToggles = (chip: ScreenViewerShortcutChip): boolean =>
+  screenViewerShortcutChipCase(chip) !== "click_picture";
+
+/** What closed the Keys menu: a named action, "Type text…", or anything else. */
+export type ScreenViewerKeysMenuClose = "action" | "type_text" | "plain";
+
+/**
+ * Where the keyboard goes when the Keys menu closes. After a named action, the picture, so the
+ * Mac shortcut capture stays armed. After "Type text…", nowhere: its box already has it. Else the
+ * menu's own button after a keyboard close, and nowhere after a pointer close, which leaves the
+ * keyboard with whatever was clicked (the picture, after a Keys bar button).
+ */
+export const screenViewerKeysMenuFocus = (
+  close: ScreenViewerKeysMenuClose,
+  closeType: string | undefined,
+): "picture" | "trigger" | "stay" =>
+  close === "action"
+    ? "picture"
+    : close === "plain" && closeType === "keyboard"
+      ? "trigger"
+      : "stay";
 
 const WORDS: Readonly<Record<ScreenViewerShortcutChipCase, string>> = {
   characters: "Mac system shortcuts stay on this Mac while keys go as characters",

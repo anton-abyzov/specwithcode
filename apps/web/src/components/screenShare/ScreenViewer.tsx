@@ -39,6 +39,7 @@ import { ScreenViewerTypeText } from "./ScreenViewerTypeText";
 import type { ScreenViewerKeysMode, TypeTextLink } from "./screenViewerText.logic";
 import {
   screenViewerShortcutChipCase,
+  screenViewerShortcutChipToggles,
   screenViewerShortcutChipWords,
 } from "./screenViewerShortcuts.logic";
 import {
@@ -440,7 +441,16 @@ export function ScreenViewerView({
           })}
           aria-description={tx("Toggle Mac shortcut capture")}
           onClick={() => {
-            macShortcuts.toggle();
+            if (
+              screenViewerShortcutChipToggles({
+                asCharacters: macShortcuts.asCharacters === true,
+                captured: macShortcuts.captured,
+                keyboardHere,
+                send: macShortcuts.send,
+                needsAccess: macShortcuts.needsAccess,
+              })
+            )
+              macShortcuts.toggle();
             areaRef?.current?.focus();
           }}
         >

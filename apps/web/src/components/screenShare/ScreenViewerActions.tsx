@@ -32,6 +32,10 @@ import {
   type ScreenViewerModel,
 } from "./screenViewer.logic";
 import {
+  screenViewerKeysMenuFocus,
+  type ScreenViewerKeysMenuClose,
+} from "./screenViewerShortcuts.logic";
+import {
   screenViewerLayoutHint,
   screenViewerLayoutHintText,
   type ScreenViewerKeysMode,
@@ -61,8 +65,9 @@ export function ScreenViewerActions({
   pictureRef?: RefObject<HTMLElement | null>;
 }) {
   const tx = useTx();
-  // Set by a Keys menu action: the menu then closes onto the picture, not onto its own button.
-  const toPicture = useRef(false);
+  // Where the keyboard goes when the Keys menu closes: a named action gives it to the picture,
+  // "Type text…" leaves it with the box it opened, anything else is an ordinary close.
+  const menuClose = useRef<ScreenViewerKeysMenuClose>("plain");
   const actions = model.actions;
   if (actions === undefined) return null;
   const note = screenViewerActionNote(model);
@@ -112,17 +117,17 @@ export function ScreenViewerActions({
           </MenuTrigger>
           <MenuPopup
             align="start"
-            finalFocus={() => {
-              const picture = toPicture.current ? (pictureRef?.current ?? null) : null;
-              toPicture.current = false;
-              return picture ?? true;
+            finalFocus={(closeType) => {
+              const after = screenViewerKeysMenuFocus(menuClose.current, closeType);
+              menuClose.current = "plain";
+              return after === "picture" ? (pictureRef?.current ?? false) : after === "trigger";
             }}
           >
             {items.menu.map((item) => (
               <MenuItem
                 key={item.name}
                 onClick={() => {
-                  toPicture.current = true;
+                  menuClose.current = "action";
                   onAction({ name: item.name });
                 }}
                 data-screen-action={item.name}
@@ -154,7 +159,14 @@ export function ScreenViewerActions({
                     </MenuRadioGroup>
                   ) : null}
                   {onTypeText !== undefined ? (
-                    <MenuItem disabled={!text} onClick={onTypeText} data-screen-type-text-item="">
+                    <MenuItem
+                      disabled={!text}
+                      onClick={() => {
+                        menuClose.current = "type_text";
+                        onTypeText();
+                      }}
+                      data-screen-type-text-item=""
+                    >
                       {tx("Type text…")}
                     </MenuItem>
                   ) : null}

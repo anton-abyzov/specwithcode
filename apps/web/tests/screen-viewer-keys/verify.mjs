@@ -104,6 +104,39 @@ for (const theme of ["light", "dark"]) {
   await page.locator("[role='menu']").waitFor({ state: "detached" });
   await page.waitForTimeout(200);
   check(await pictureFocused(page), `${theme}: App windows did not close onto the picture`);
+  // A press on the bar while the Keys menu is open only closes the menu (it is modal), and the
+  // keyboard does not go back to the Keys button.
+  await page.locator("[data-screen-keys-menu]").click();
+  await page.locator("[role='menuitem']").first().waitFor();
+  await page
+    .locator('[data-screen-actions] > [data-screen-action="show_dock"]')
+    .click({ force: true });
+  await page.locator("[role='menu']").waitFor({ state: "detached" });
+  await page.waitForTimeout(300);
+  check(
+    await pictureFocused(page),
+    `${theme}: a bar click with the Keys menu open lost the picture`,
+  );
+  // Escape closes the menu onto its own button, as before.
+  await page.locator("[data-screen-keys-menu]").click();
+  await page.locator("[role='menuitem']").first().waitFor();
+  await page.keyboard.press("Escape");
+  await page.locator("[role='menu']").waitFor({ state: "detached" });
+  await page.waitForTimeout(300);
+  check(
+    await page.evaluate(() => document.activeElement?.hasAttribute("data-screen-keys-menu")),
+    `${theme}: Escape did not close the Keys menu onto its button`,
+  );
+  // The chip asking for a click on the screen gives the picture the keyboard and flips nothing.
+  check(
+    (await chip(page).getAttribute("data-screen-mac-shortcuts")) === "click_picture",
+    `${theme}: with the keyboard on the Keys button the chip should ask for a click`,
+  );
+  await chip(page).click();
+  check(
+    (await chip(page).getAttribute("data-screen-mac-shortcuts")) === "sent",
+    `${theme}: a click on the asking chip should arm the capture, not turn it off`,
+  );
   // An app icon keeps focus on the picture too.
   await page.locator('[data-screen-app="com.example.notes"]').click();
   check(await pictureFocused(page), `${theme}: an app icon took focus from the picture`);
