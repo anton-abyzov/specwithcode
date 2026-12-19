@@ -259,7 +259,11 @@ test("the registry read bypasses the cache, retries, and fails closed", async ()
     },
     sleep: async () => {},
   });
-  assert.deepEqual(registry, { versions: ["1.0.43", "1.0.47"], latest: "1.0.47" });
+  assert.deepEqual(registry, {
+    versions: ["1.0.43", "1.0.47"],
+    latest: "1.0.47",
+    deprecated: false,
+  });
   assert.equal(urls.length, 2);
   assert.match(urls[0], /^https:\/\/registry\.npmjs\.org\/specwithcode\?_release_npm=\d+$/);
 
@@ -279,6 +283,30 @@ test("the registry read bypasses the cache, retries, and fails closed", async ()
     }),
     /unexpected registry document/,
   );
+});
+
+test("only a notice on latest carries forward and a change during the build stops a new publish", async () => {
+  for (const notice of [undefined, false, "  ", "Use persi"]) {
+    const registry = await readRegistry({
+      packageName: "specwithcode",
+      attempts: 1,
+      fetchImpl: async () => ({
+        ok: true,
+        json: async () => ({
+          name: "specwithcode",
+          "dist-tags": { latest: "1.3.13" },
+          versions: { "1.3.12": { deprecated: "old" }, "1.3.13": { deprecated: notice } },
+        }),
+      }),
+    });
+    const marked = notice === "Use persi";
+    assert.equal(registry.deprecated, marked);
+    const plan = (version, legacyDeprecated) =>
+      publishPlan({ version, ...registry, legacyDeprecated });
+    assert.equal(plan("1.3.13", !marked).publish, false);
+    assert.equal(plan("1.3.14", marked).publish, true);
+    assert.throws(() => plan("1.3.14", !marked), /deprecation changed/);
+  }
 });
 
 test("persi accepts only its own bin.mjs and never a legacy command or tarball", () => {

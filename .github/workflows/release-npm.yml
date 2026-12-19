@@ -54,6 +54,7 @@ jobs:
       packages: ${{ steps.targets.outputs.packages }}
       persi_sha256: ${{ steps.tarball.outputs.persi_sha256 }}
       specwithcode_sha256: ${{ steps.tarball.outputs.specwithcode_sha256 }}
+      legacy_deprecated: ${{ steps.tarball.outputs.legacy_deprecated }}
     steps:
       - name: Resolve version
         id: plan
@@ -182,9 +183,13 @@ jobs:
           for package in "${packages[@]}"; do
             flags=(--package "$package")
             if [ "$package" = specwithcode ]; then
-              # Only carry forward a deprecation already applied to the published version.
-              notice="$(npm view specwithcode@latest deprecated)"
-              if [ -n "$notice" ]; then flags+=(--legacy-deprecated); fi
+              # A legacy outage must not block Persi. The legacy publish job rechecks
+              # this tarball against the registry and refuses to publish a mismatch.
+              if ! deprecated="$(node "$TOOLS/npm-release.mjs" legacy-deprecated 2>&1)"; then
+                echo "::warning::Could not read legacy deprecation. The publish job will retry the read."
+              elif [ "$deprecated" = true ]; then
+                flags+=(--legacy-deprecated)
+              fi
             fi
             node "$TOOLS/npm-package.mjs" "${flags[@]}" --archive "release-assets/$ARCHIVE" \
               --sha256 "$SHA256" --repository "$GITHUB_REPOSITORY" --output-dir "build-$package"
@@ -221,6 +226,9 @@ jobs:
   publish:
     name: Publish ${{ matrix.package }} to npm
     needs: package
+    outputs:
+      persi_ready: ${{ steps.ready.outputs.persi_ready }}
+      specwithcode_ready: ${{ steps.ready.outputs.specwithcode_ready }}
     strategy:
       fail-fast: false
       matrix:
@@ -299,10 +307,15 @@ jobs:
       - name: Decide whether to publish
         id: plan
         shell: bash
+        env:
+          LEGACY_DEPRECATED: ${{ needs.package.outputs.legacy_deprecated }}
         run: |
           set -euo pipefail
           flags=(--package "$NPM_PACKAGE" --version "$VERSION")
           if [ "$DRY_RUN" = true ]; then flags+=(--dry-run); fi
+          if [ "$NPM_PACKAGE" = specwithcode ] && [ "$LEGACY_DEPRECATED" = true ]; then
+            flags+=(--legacy-deprecated)
+          fi
           node "$TOOLS/npm-release.mjs" plan "${flags[@]}"
 
       # No NODE_AUTH_TOKEN and no --provenance: see the top of this file. A dry run names
@@ -318,6 +331,13 @@ jobs:
           else
             npm publish "$RUNNER_TEMP/npm/$NPM_PACKAGE-$VERSION.tgz" --access public
           fi
+
+      # Matrix outputs merge by name. Only mark this package, including an idempotent skip.
+      - name: Mark the package for registry verification
+        id: ready
+        if: env.DRY_RUN == 'false'
+        shell: bash
+        run: echo "${NPM_PACKAGE}_ready=true" >> "$GITHUB_OUTPUT"
 
       - name: Summarize a dry run
         if: env.DRY_RUN == 'true'
@@ -342,7 +362,11 @@ jobs:
       fail-fast: false
       matrix:
         package: ${{ fromJSON(needs.package.outputs.packages) }}
-    if: needs.package.outputs.dry_run != 'true'
+    # A failed sibling must not suppress verification of a successful upload.
+    if: >-
+      !cancelled() && needs.package.result == 'success' && needs.package.outputs.dry_run == 'false' &&
+      (needs.publish.result == 'success' || needs.publish.outputs.persi_ready == 'true' ||
+       needs.publish.outputs.specwithcode_ready == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 135
     permissions:
@@ -354,16 +378,26 @@ jobs:
       # npm can accept an upload while the registry still answers 404 for it. `latest` must not
       # be older than this version either, or a global install would miss it.
       - name: Check the version on npm
+        if: needs.publish.result == 'success' || needs.publish.outputs[format('{0}_ready', matrix.package)] == 'true'
         shell: bash
+        env:
+          LEGACY_DEPRECATED: ${{ needs.package.outputs.legacy_deprecated }}
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
           seen="" latest="" errors="$RUNNER_TEMP/npm-view.log" attempts=240
           for attempt in $(seq 1 "$attempts"); do
-            seen="$(npm view "$NPM_PACKAGE@$VERSION" version 2> "$errors" || true)"
-            latest="$(npm view "$NPM_PACKAGE" dist-tags.latest 2>> "$errors" || true)"
+            seen="$(npm view --prefer-online "$NPM_PACKAGE@$VERSION" version 2> "$errors" || true)"
+            latest="$(npm view --prefer-online "$NPM_PACKAGE" dist-tags.latest 2>> "$errors" || true)"
             if [ "$seen" = "$VERSION" ] && [ -n "$latest" ] &&
               [ "$(printf '%s\n%s\n' "$latest" "$VERSION" | sort -V | tail -n 1)" = "$latest" ]; then
+              if [ "$NPM_PACKAGE" = specwithcode ] && [ "$LEGACY_DEPRECATED" = true ]; then
+                notice="$(npm view --prefer-online "$NPM_PACKAGE@$VERSION" deprecated)"
+                if [ -z "$notice" ]; then
+                  echo "::error::$NPM_PACKAGE@$VERSION is missing the migration notice on npm."
+                  exit 1
+                fi
+              fi
               echo "$NPM_PACKAGE@$VERSION is on npm; latest is $latest."
               echo "- npm: [$NPM_PACKAGE@$VERSION](https://www.npmjs.com/package/$NPM_PACKAGE/v/$VERSION), latest is $latest" >> "$GITHUB_STEP_SUMMARY"
               exit 0

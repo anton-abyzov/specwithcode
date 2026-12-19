@@ -6,7 +6,8 @@
  *
  *   node npm-release.mjs fetch --repo <owner/name> --version <X.Y.Z> --dir <new dir>
  *   node npm-release.mjs check-tarball --package <name> --tarball <tgz> --version <X.Y.Z>
- *   node npm-release.mjs plan --package <name> --version <X.Y.Z> [--dry-run]
+ *   node npm-release.mjs legacy-deprecated
+ *   node npm-release.mjs plan --package <name> --version <X.Y.Z> [--dry-run] [--legacy-deprecated]
  *
  * `fetch` waits (up to an hour) for a published release to hold its runtime archive and a
  * SHA256SUMS that lists it, then downloads both. `fetch`, `check-tarball` and `plan` append
@@ -155,10 +156,21 @@ export function tarballProblems({ manifest, entries, version, packageName = "per
  * `npm publish` would move `latest` back to it. A dry run of one only rehearses, under another
  * tag.
  */
-export function publishPlan({ version, versions, latest, dryRun = false }) {
+export function publishPlan({
+  version,
+  versions,
+  latest,
+  dryRun = false,
+  deprecated,
+  legacyDeprecated,
+}) {
   parseStableVersion(version);
   if (versions.includes(version)) {
     return { publish: false, latest, note: `${version} is already on npm; nothing to publish.` };
+  }
+  // Recheck under the publish lock. A build that straddled cutover must be rebuilt.
+  if (legacyDeprecated !== undefined && legacyDeprecated !== deprecated) {
+    throw new Error("Legacy deprecation changed since packaging. Rebuild the tarball and retry.");
   }
   if (latest !== undefined && compareVersions(version, latest) < 0) {
     const refusal = `${version} is older than npm latest ${latest}; publishing it would move latest back.`;
@@ -195,7 +207,9 @@ export async function readRegistry({
       ) {
         throw new Error("unexpected registry document");
       }
-      return { versions: Object.keys(document.versions), latest };
+      const notice = document.versions[latest].deprecated;
+      const deprecated = typeof notice === "string" && notice.trim().length > 0;
+      return { versions: Object.keys(document.versions), latest, deprecated };
     } catch (error) {
       failure = error;
       if (attempt < attempts) await sleep(5_000);
@@ -278,11 +292,12 @@ function checkTarballCommand({ packageName, tarball, version }) {
     `${manifest.name}@${manifest.version}: ${entries.length} entries, commands ${npmBins(packageName).join(" and ")}`,
   );
   output({ [`${packageName}_sha256`]: sha256 });
+  if (packageName === "specwithcode") output({ legacy_deprecated: Boolean(manifest.deprecated) });
 }
 
-async function planCommand({ packageName, version, dryRun }) {
+async function planCommand({ packageName, version, dryRun, legacyDeprecated }) {
   const registry = await readRegistry({ packageName });
-  const plan = publishPlan({ version, ...registry, dryRun });
+  const plan = publishPlan({ version, ...registry, dryRun, legacyDeprecated });
   console.log(plan.refused ? `::warning::${plan.note}` : plan.note);
   output({ publish: plan.publish, latest: plan.latest ?? "" });
 }
@@ -298,6 +313,7 @@ async function main(argv) {
       dir: { type: "string" },
       tarball: { type: "string" },
       "dry-run": { type: "boolean", default: false },
+      "legacy-deprecated": { type: "boolean", default: false },
     },
   });
   if (command === "fetch" && values.repo && values.version && values.dir) {
@@ -312,17 +328,22 @@ async function main(argv) {
       tarball: values.tarball,
       version: values.version,
     });
+  } else if (command === "legacy-deprecated") {
+    const registry = await readRegistry({ packageName: "specwithcode" });
+    console.log(registry.deprecated);
   } else if (command === "plan" && values.version) {
     await planCommand({
       packageName: values.package,
       version: values.version,
       dryRun: values["dry-run"],
+      legacyDeprecated: values.package === "specwithcode" ? values["legacy-deprecated"] : undefined,
     });
   } else {
     console.error(
       "usage: npm-release.mjs fetch --repo <owner/name> --version <X.Y.Z> --dir <new dir>\n" +
         "       npm-release.mjs check-tarball --package <name> --tarball <tgz> --version <X.Y.Z>\n" +
-        "       npm-release.mjs plan --package <name> --version <X.Y.Z> [--dry-run]",
+        "       npm-release.mjs legacy-deprecated\n" +
+        "       npm-release.mjs plan --package <name> --version <X.Y.Z> [--dry-run] [--legacy-deprecated]",
     );
     process.exitCode = 2;
   }
