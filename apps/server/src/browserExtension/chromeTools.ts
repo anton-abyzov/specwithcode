@@ -208,6 +208,7 @@ async function uploadFiles(paths: ReadonlyArray<string>, check: UploadPathCheck 
 
 export class ChromeTools {
   private readonly hub: BrowserRelayHub;
+  private readonly realFocus = new WeakMap<RelayProfile, Set<number>>();
   private readonly captureQueue = new WeakMap<RelayProfile, Promise<void>>();
   constructor(hub: BrowserRelayHub) {
     this.hub = hub;
@@ -218,7 +219,17 @@ export class ChromeTools {
   }
 
   private async attach(profile: RelayProfile, tabId: number) {
-    if (profile.attachedTabs.has(tabId)) return;
+    // Guide leaves focus real while the cue is visible. Restore automation
+    // only when a regular operation has reclaimed and checked this tab.
+    const paused = this.realFocus.get(profile);
+    if (profile.attachedTabs.has(tabId)) {
+      if (paused?.has(tabId)) {
+        await this.cdp(profile, tabId, "Emulation.setFocusEmulationEnabled", { enabled: true });
+        paused.delete(tabId);
+      }
+      return;
+    }
+    paused?.delete(tabId);
     try {
       await this.hub.call(profile.id, "chrome.debugger.attach", [{ tabId }, "1.3"]);
     } catch (error) {
@@ -505,6 +516,10 @@ export class ChromeTools {
         profile.attachedTabs.add(tabId);
       } else {
         await this.cdp(profile, tabId, "Emulation.setFocusEmulationEnabled", { enabled: false });
+        const paused = this.realFocus.get(profile) ?? new Set<number>();
+        for (const id of paused) if (!profile.attachedTabs.has(id)) paused.delete(id);
+        paused.add(tabId);
+        this.realFocus.set(profile, paused);
       }
       await showGuide(
         async (method, params) => {
@@ -532,7 +547,6 @@ export class ChromeTools {
             guideTarget(profile, threadId, focused[0]) === input.guideTarget
           );
         },
-        attached,
       );
       return { profile: profile.label, tabId, shown: true as const };
     } finally {
@@ -544,10 +558,6 @@ export class ChromeTools {
           .call(profile.id, "chrome.debugger.detach", [{ tabId }], 5000)
           .catch(() => {});
         profile.attachedTabs.delete(tabId);
-      } else if (attached && held() && profile.attachedTabs.has(tabId)) {
-        await this.cdp(profile, tabId, "Emulation.setFocusEmulationEnabled", {
-          enabled: true,
-        }).catch(() => {});
       }
       if (!prior && this.hub.tabOwner(profile, tabId) === threadId)
         this.hub.releaseTab(profile, tabId);

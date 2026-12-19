@@ -548,6 +548,7 @@ const run = <N extends ChromeToolName>(action: N, input: Record<string, unknown>
 const authorizeGuide = (
   scope: McpInvocationContext.McpThreadInvocationScope,
   destination: string,
+  profile: string,
 ) =>
   Effect.gen(function* () {
     const { threadId, providerInstanceId, providerSessionId } = scope.thread;
@@ -570,7 +571,7 @@ const authorizeGuide = (
       )
     )
       return yield* refused;
-    const settle = reserveGuideStep(run, destination);
+    const settle = reserveGuideStep(run, destination, profile);
     if (!settle) return yield* refused;
     return settle;
   });
@@ -601,17 +602,19 @@ const showJarvis = (input: ChromeJarvisShowInput) =>
     const target = yield* route(threadId, input.machine);
     const destination =
       target.kind === "local" ? scope.environmentId : target.machine.environmentId;
-    const settle = yield* authorizeGuide(scope, destination + "\u0000" + input.profile);
+    const settle = yield* authorizeGuide(scope, destination, input.profile);
     const result =
       target.kind === "local"
         ? yield* runLocal(threadId, "chrome_jarvis_show", input)
         : yield* forward(target.machine, threadId, "chrome_jarvis_show", input);
     if (!result.shown) {
-      settle("miss");
+      settle(result.miss === "choose_profile" ? "choose_profile" : "miss");
       return yield* new BrowserExtensionToolError({
         code: result.miss,
         reason:
-          "Jarvis could not verify one safe target. No cue was shown. Confirm the tab and exact control label. Never guess.",
+          result.miss === "choose_profile"
+            ? "Select one exact connected Chrome profile on the same machine for Jarvis."
+            : "Jarvis could not verify one safe target. No cue was shown. Confirm the tab and exact control label. Never guess.",
       });
     }
     settle("shown");

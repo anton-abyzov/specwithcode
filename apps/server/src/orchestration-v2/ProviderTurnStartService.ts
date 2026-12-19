@@ -1602,7 +1602,13 @@ export const layer: Layer.Layer<
       // and the user's original words across the coordinator hop.
       const guide = resolvedRuntimePolicy.isCoordinator
         ? null
-        : yield* prepareGuide(message, run, projection.runs, projectionStore.getThreadRecords);
+        : yield* prepareGuide(
+            message,
+            run,
+            projection.runs,
+            projectionStore.getThreadRecords,
+            projectionStore.getShellSnapshot,
+          );
       const guideRoute = resolvedRuntimePolicy.isCoordinator
         ? coordinatorGuideNote(message, routingNote)
         : routingNote;

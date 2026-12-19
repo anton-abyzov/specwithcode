@@ -85,7 +85,7 @@ describe.runIf(executable)("Jarvis Guide in isolated Chrome", () => {
     }
   });
 
-  it("matches public ARIA controls and waits for dismissal before restoring focus emulation", async () => {
+  it("returns while the public ARIA control is still marked", async () => {
     const address = "https://settings.example.test/kibana/botpress/blog/index/catalog/info";
     const f = await fixture(
       '<div role="switch" id="design-input" name="session_expiry">Public page</div><div role="link">Documentation</div><div role="checkbox">Visible</div>',
@@ -93,15 +93,10 @@ describe.runIf(executable)("Jarvis Guide in isolated Chrome", () => {
     );
     try {
       for (const name of ["Public page", "Documentation", "Visible"]) {
-        let settled = false;
-        const display = showGuide(f.command, address, name, async () => true, true).then(() => {
-          settled = true;
-        });
+        await showGuide(f.command, address, name, async () => true);
         const cue = f.page.locator("[data-persi-guide]");
-        await cue.waitFor({ state: "attached", timeout: 2000 });
-        expect(settled).toBe(false);
+        expect(await cue.count()).toBe(1);
         await f.page.keyboard.press("Escape");
-        await display;
         expect(await cue.count()).toBe(0);
       }
     } finally {

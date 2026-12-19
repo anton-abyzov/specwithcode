@@ -639,6 +639,9 @@ describe("Jarvis on another machine", () => {
           });
         try {
           expect(
+            Exit.isFailure(yield* a.exit(id, "chrome_jarvis_show", { ...input, profile: "Wrok" })),
+          ).toBe(true);
+          expect(
             Exit.isFailure(
               yield* a.exit(id, "chrome_jarvis_show", { ...input, control: "Outdated name" }),
             ),
@@ -650,7 +653,7 @@ describe("Jarvis on another machine", () => {
             shown: true,
           });
           expect(Exit.isFailure(yield* show())).toBe(true);
-          expect(b.calls).toHaveLength(3);
+          expect(b.calls).toHaveLength(4);
           expect(b.chrome.calls.filter((c) => c.params[1] === "Page.bringToFront")).toHaveLength(1);
           expect(b.chrome.calls.filter((c) => c.method === "persi.guideFocus")).toHaveLength(1);
           expect(a.chrome!.calls).toHaveLength(0);

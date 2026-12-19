@@ -45,7 +45,12 @@ it.effect(
           ] as unknown as Parameters<typeof prepareGuide>),
         ),
       ).toBe("first");
-      const settle = reserveGuideStep(first as Parameters<typeof reserveGuideStep>[0], "machine-a");
+      const turn = first as Parameters<typeof reserveGuideStep>[0];
+      const wrong = reserveGuideStep(turn, "machine-a", "Wrok");
+      expect(wrong).not.toBeNull();
+      wrong!("choose_profile");
+      expect(reserveGuideStep(turn, "machine-b", "Work")).toBeNull();
+      const settle = reserveGuideStep(turn, "machine-a", "Work");
       expect(settle).not.toBeNull();
       settle!("miss");
       expect(
@@ -58,12 +63,13 @@ it.effect(
           ] as unknown as Parameters<typeof prepareGuide>),
         ),
       ).toBe("first");
-      expect(
-        reserveGuideStep(second as Parameters<typeof reserveGuideStep>[0], "machine-b"),
-      ).toBeNull();
-      expect(
-        reserveGuideStep(second as Parameters<typeof reserveGuideStep>[0], "machine-a"),
-      ).not.toBeNull();
+      const repeated = second as Parameters<typeof reserveGuideStep>[0];
+      expect(reserveGuideStep(repeated, "machine-b", "Work")).toBeNull();
+      const disconnected = reserveGuideStep(repeated, "machine-a", "Work");
+      expect(disconnected).not.toBeNull();
+      disconnected!("choose_profile");
+      expect(reserveGuideStep(repeated, "machine-a", "Personal")).toBeNull();
+      expect(reserveGuideStep(repeated, "machine-a", "Work")).not.toBeNull();
       expect(
         yield* prepareGuide(
           ...([
@@ -212,6 +218,18 @@ it.effect(
       const earlier = { id: "setup", ordinal: 1, status: "completed" };
       const answer = { ...person("the DNS worker"), id: "answer" };
       const workers = [{ title: "DNS", childThreadId: "dns", origin: "app_owned" }];
+      const shell = {
+        id: "dns",
+        title: "DNS",
+        projectId: "project",
+        createdBy: "agent",
+        creationSource: "mcp",
+        deletedAt: null,
+        archivedAt: null,
+        lineage: { parentThreadId: null },
+      };
+      const threads = [{ ...shell, id: "coordinator", title: "Coordinator" }, shell];
+      const shells = () => Effect.succeed({ threads });
       const prior = { ...earlier, userMessageId: request.id };
       const read = (thread: string) =>
         Effect.succeed(
@@ -228,7 +246,9 @@ it.effect(
         );
       const start = () =>
         prepareGuide(
-          ...([forwarded, turn, [earlier], read] as unknown as Parameters<typeof prepareGuide>),
+          ...([forwarded, turn, [earlier], read, shells] as unknown as Parameters<
+            typeof prepareGuide
+          >),
         );
       expect(yield* start()).toBe("first");
       answer.text = "Don't show me anything";
@@ -238,8 +258,19 @@ it.effect(
       expect(yield* start()).toBeNull();
       answer.createdBy = "user";
       workers.push({ ...workers[0]!, childThreadId: "other" });
+      threads.push({ ...shell, id: "other" });
       expect(yield* start()).toBeNull();
+      threads.pop();
       workers.pop();
+      // A top-level project worker has no coordinator subagent row.
+      workers.pop();
+      expect(yield* start()).toBe("first");
+      threads.push({ ...shell, id: "other" });
+      expect(yield* start()).toBeNull();
+      threads.pop();
+      shell.projectId = "another-project";
+      expect(yield* start()).toBeNull();
+      shell.projectId = "project";
       prior.ordinal = 0;
       expect(yield* start()).toBeNull();
       prior.ordinal = 1;

@@ -5,6 +5,7 @@ import type {
 import { parseJarvisGuideRequest } from "@specweave-studio/shared/liveAgent/jarvisAssistant";
 import * as Effect from "effect/Effect";
 import type { ProjectionStoreV2Shape } from "./ProjectionStore.ts";
+import { topicOwner } from "../project/coordinatorRouting.ts";
 import {
   forwardedRequestKey,
   ownerCheckWords,
@@ -64,32 +65,43 @@ interface Step {
   readonly kind: "first" | "next";
   readonly messageId: string;
   destination: string | undefined;
+  profile: string | undefined;
   state: "ready" | "claimed" | "shown";
 }
 const steps = new Map<string, Step>();
 
 export const guideRun = (threadId: string) => steps.get(threadId)?.runId;
 
-export function reserveGuideStep(run: Turn, destination: string) {
+export function reserveGuideStep(run: Turn, destination: string, profile?: string) {
   const step = steps.get(run.threadId);
   if (
     step?.runId !== run.id ||
     step.messageId !== run.userMessageId ||
     step.state !== "ready" ||
-    (step.destination && step.destination !== destination)
+    (step.destination && step.destination !== destination) ||
+    (step.profile && step.profile !== profile)
   )
     return null;
   // A timeout may have reached Chrome. Never replay it automatically.
   step.state = "claimed";
   step.destination = destination;
-  return (outcome: "shown" | "miss") => {
+  const priorProfile = step.profile;
+  step.profile = profile;
+  return (outcome: "shown" | "miss" | "choose_profile") => {
+    // Correct a label that never resolved, without changing machines or
+    // dropping a profile verified by a prior step.
+    if (outcome === "choose_profile") step.profile = priorProfile;
     step.state = outcome === "shown" ? "shown" : "ready";
   };
 }
 
 // A coordinator can forward a person's words unchanged. Check the actual source
 // turn and selected worker, not an agent's attribution or a quoted old message.
-function forwardedRequest(message: Message, read: ProjectionStoreV2Shape["getThreadRecords"]) {
+function forwardedRequest(
+  message: Message,
+  read: ProjectionStoreV2Shape["getThreadRecords"],
+  shells: ProjectionStoreV2Shape["getShellSnapshot"],
+) {
   const { senderThreadId, senderRunId } = message;
   if (
     message.role !== "user" ||
@@ -147,15 +159,33 @@ function forwardedRequest(message: Message, read: ProjectionStoreV2Shape["getThr
         const prior = history.find((row) => row.ordinal === run.ordinal - 1);
         if (prior?.status !== "completed" || !prior.userMessageId) return null;
         const choice = answer.trim().toLowerCase().replace(/[.!]$/, "");
-        const workers = subagents.filter((row) => {
-          if (row.origin !== "app_owned" || row.purpose || !row.childThreadId || !row.title)
+        // Top-level project workers have a thread shell but no subagent row.
+        // Use live titles so renamed or archived workers cannot claim a choice.
+        const { threads } = yield* shells();
+        const parent = threads.find((row) => row.id === senderThreadId);
+        if (!parent) return null;
+        const delegated = new Set(
+          subagents
+            .filter((row) => row.origin === "app_owned" && !row.purpose)
+            .map((row) => row.childThreadId),
+        );
+        const workers = threads.filter((row) => {
+          if (
+            row.projectId !== parent.projectId ||
+            row.id === parent.id ||
+            row.archivedAt !== null ||
+            row.deletedAt !== null ||
+            row.movedTo ||
+            row.reviewOf ||
+            row.purpose
+          )
             return false;
           const name = row.title.trim().toLowerCase();
-          return (
-            choice === name || choice === "the " + name || choice === "the " + name + " worker"
-          );
+          if (choice !== name && choice !== "the " + name && choice !== "the " + name + " worker")
+            return false;
+          return delegated.has(row.id) || !!topicOwner(parent, row.title, [row]);
         });
-        if (workers.length !== 1 || workers[0]?.childThreadId !== message.threadId) return null;
+        if (workers.length !== 1 || workers[0]?.id !== message.threadId) return null;
         const source = yield* read(senderThreadId, ["messages"], {
           messageIds: [prior.userMessageId],
           messageRoles: ["user"],
@@ -172,10 +202,11 @@ export function prepareGuide(
   run: Turn,
   runs: ReadonlyArray<Turn>,
   read: ProjectionStoreV2Shape["getThreadRecords"],
+  shells: ProjectionStoreV2Shape["getShellSnapshot"],
 ) {
   return Effect.gen(function* () {
     const last = steps.get(run.threadId);
-    const request = guideRequest(message) ?? (yield* forwardedRequest(message, read));
+    const request = guideRequest(message) ?? (yield* forwardedRequest(message, read, shells));
     const prior = runs.findLast((row) => row.ordinal < run.ordinal);
     const priorGuide = prior?.status === "completed" && last?.runId === prior.id ? last : undefined;
     const shown = priorGuide?.state === "shown";
@@ -196,15 +227,15 @@ export function prepareGuide(
     if (last?.runId === run.id && last.messageId === message.id) return step;
     steps.delete(run.threadId);
     if (step) {
+      const previousTarget =
+        step === "next" || retry || (shown && request === "context") ? priorGuide : undefined;
       steps.set(run.threadId, {
         runId: run.id,
         kind: step,
         messageId: message.id,
         state: "ready",
-        destination:
-          step === "next" || retry || (shown && request === "context")
-            ? priorGuide?.destination
-            : undefined,
+        destination: previousTarget?.destination,
+        profile: previousTarget?.profile,
       });
       if (steps.size > 2048) steps.delete(steps.keys().next().value!);
     }

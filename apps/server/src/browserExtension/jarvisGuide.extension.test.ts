@@ -17,6 +17,7 @@ it.runIf(executable)(
   async () => {
     const { extension, token } = setup();
     const calls: string[] = [];
+    const focusEmulation: boolean[] = [];
     const server = new NodeWS.WebSocketServer({ host: "127.0.0.1", port: 0 });
     try {
       if (!server.address())
@@ -26,7 +27,13 @@ it.runIf(executable)(
       server.on("connection", (socket) => {
         const relay = extension.hub.open({
           send(frame) {
-            calls.push(JSON.parse(frame).method);
+            const { method, params } = JSON.parse(frame);
+            calls.push(method);
+            if (
+              method === "chrome.debugger.sendCommand" &&
+              params[1] === "Emulation.setFocusEmulationEnabled"
+            )
+              focusEmulation.push(params[2].enabled);
             socket.send(frame);
           },
           close: (code, reason) => socket.close(code, reason),
@@ -104,6 +111,29 @@ it.runIf(executable)(
         expect(await cue.count()).toBe(1);
         expect(await other.locator("[data-persi-guide]").count()).toBe(0);
         await page.keyboard.press("Escape");
+        expect(await cue.count()).toBe(0);
+
+        // The worker already inspected this tab during setup. It needs to
+        // send the public instruction while the marker is still on screen.
+        const selected = { profile: "Work", tabId: tab.tabId };
+        await tools.snapshot("worker", selected);
+        expect(focusEmulation.at(-1)).toBe(true);
+        const shown = await tools.showJarvis(
+          "worker",
+          {
+            ...selected,
+            machine: "local",
+            guideTarget: (await target()).guideTarget!,
+            control: "Site name",
+          },
+          () => true,
+        );
+        expect(shown.shown).toBe(true);
+        expect(await cue.count()).toBe(1);
+        expect(focusEmulation.at(-1)).toBe(false);
+        await page.keyboard.press("Escape");
+        await tools.snapshot("worker", selected);
+        expect(focusEmulation.at(-1)).toBe(true);
         expect(await cue.count()).toBe(0);
       } finally {
         await context.close();

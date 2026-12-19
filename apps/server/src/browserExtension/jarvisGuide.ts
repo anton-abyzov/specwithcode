@@ -47,7 +47,7 @@ const inspect = String.raw`(url, label) => {
   if (!match) return null;
   const { el, r } = match;
   const entry = el.matches('textarea,input:not([type=radio],[type=checkbox],[type=button],[type=submit]),[role=textbox]');
-  globalThis.persiDraw = (point, cue, waitForDismissal) => {
+  globalThis.persiDraw = (point, cue) => {
     delete globalThis.persiDraw;
     const current = locate();
     if (!document.hasFocus() || document.visibilityState !== "visible") return "not_foreground";
@@ -98,9 +98,7 @@ const inspect = String.raw`(url, label) => {
     const box = host.getBoundingClientRect();
     if (!host.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) || !stable() ||
         Math.abs(box.x-rect.x+5)>1 || Math.abs(box.y-rect.y+5)>1) { clear(); return false; }
-    // On an agent tab, Chrome's normal automation settings emulate focus.
-    // Defer restoring them until the real blur listener is no longer needed.
-    return waitForDismissal ? new Promise(resolve => events.signal.addEventListener("abort", () => resolve(true), {once:true})) : true;
+    return true;
   };
   return { x:r.x, y:r.y, w:r.width, h:r.height, width:innerWidth, height:innerHeight, entry };
 }`;
@@ -117,7 +115,6 @@ export async function showGuide(
   url: string,
   control: string,
   foreground: () => Promise<boolean>,
-  waitForDismissal = false,
 ) {
   if (!control.trim() || control.length > 80 || /[\r\n]/.test(control)) throw unavailable();
   const tree = (await cdp("Page.getFrameTree")) as { frameTree?: { frame?: { id?: string } } };
@@ -133,7 +130,6 @@ export async function showGuide(
     const reply = (await cdp("Runtime.evaluate", {
       expression,
       contextId,
-      awaitPromise: true,
       returnByValue: true,
       userGesture: false,
     })) as { result?: { value?: unknown }; exceptionDetails?: unknown };
@@ -152,7 +148,7 @@ export async function showGuide(
   if (ink?.shape !== "point") throw unavailable();
   await cdp("Page.bringToFront");
   if (!(await foreground())) throw notForeground();
-  const draw = `globalThis.persiDraw(${JSON.stringify(ink.geometry)},${JSON.stringify(ink.label)},${waitForDismissal})`;
+  const draw = `globalThis.persiDraw(${JSON.stringify(ink.geometry)},${JSON.stringify(ink.label)})`;
   const result = await evaluate(draw);
   if (result === "not_foreground") throw notForeground();
   if (result !== true) throw unavailable();
