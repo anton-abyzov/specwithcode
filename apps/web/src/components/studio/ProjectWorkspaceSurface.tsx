@@ -1,4 +1,5 @@
 import { ProjectAgent } from "./ProjectAgent";
+import { handsSettingsLocation } from "../settings/settingsScopeNavigation";
 import { ComposerVoiceMenu } from "./ComposerVoiceMenu";
 import { needsYouLabel } from "@specweave-studio/client-runtime/state/projectAttention";
 import {
@@ -2447,6 +2448,21 @@ export function ProjectWorkspaceSurface({
                           project={project}
                           title={projectTitle}
                           machine={machineName}
+                          viewLabel={
+                            selectedThread
+                              ? `Thread ${selectedThread.title}`
+                              : overviewOpen
+                                ? `Coordinator (${paneTab} pane)`
+                                : "Coordinator"
+                          }
+                          onOpenSettings={(target) => {
+                            if (target === "appearance") {
+                              void navigate({ to: "/settings/appearance" });
+                            } else {
+                              const where = handsSettingsLocation(primaryEnvironmentId);
+                              void navigate({ ...where, search: where.search as never });
+                            }
+                          }}
                           coordinator={mainCoordinatorId}
                           model={
                             threadTrack === undefined

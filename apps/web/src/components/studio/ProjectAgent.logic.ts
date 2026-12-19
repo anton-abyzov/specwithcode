@@ -187,3 +187,34 @@ export function askPersiTip(projectName: string | null | undefined): string {
   const name = projectName?.trim();
   return name ? `Ask Persi about ${name}` : "Ask Persi about this project";
 }
+
+export interface LocalJarvisEntry {
+  readonly id: string;
+  readonly role: "user" | "assistant";
+  readonly text: string;
+  readonly createdAtMs: number;
+}
+
+export function jarvisProviderLabel(provider: string | null | undefined): string | null {
+  switch (provider) {
+    case "codex-plan":
+      return "ChatGPT plan";
+    case "openai":
+      return "OpenAI";
+    case "anthropic":
+      return "Anthropic";
+    case "google":
+      return "Google";
+    case "compatible":
+      return "compatible server";
+    default:
+      return null;
+  }
+}
+
+export function isMacPlatform(): boolean {
+  if (typeof navigator === "undefined") return true;
+  const platform = navigator.platform || navigator.userAgent || "";
+  if (!platform) return true;
+  return /mac/i.test(platform);
+}

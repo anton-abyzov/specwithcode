@@ -1,12 +1,31 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUpIcon, ArrowUpRightIcon, PhoneIcon, SquareIcon } from "lucide-react";
+import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import { ThreadId, type ModelSelection } from "@specweave-studio/contracts";
 import { scopeThreadRef } from "@specweave-studio/client-runtime/environment";
 import type { EnvironmentProject } from "@specweave-studio/client-runtime/state/shell";
 import { squashAtomCommandFailure } from "@specweave-studio/client-runtime/state/runtime";
-
+import {
+  APPEARANCE_SETTINGS_PATH,
+  computeFontSizeTransition,
+  formatFontChangeConfirmation,
+  formatFontHowToReply,
+  formatWindowContextReply,
+  formatZoomHowToReply,
+  parseJarvisAssistantIntent,
+  type JarvisAssistantIntent,
+  type JarvisFontTransition,
+} from "@specweave-studio/shared/liveAgent/jarvisAssistant";
+import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
 import { modelSelectionsEqual } from "@specweave-studio/shared/model";
+
+import { APP_VERSION } from "../../branding";
+import {
+  readStoredClientSetting,
+  updateStoredClientSetting,
+  useClientSettings,
+} from "../../hooks/useSettings";
 import { useEnvironmentQuery } from "../../state/query";
 import { vcsEnvironment } from "../../state/vcs";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
@@ -16,6 +35,7 @@ import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useThreadProjection, useThreadShell, readThreadShell } from "../../state/entities";
 import { threadEnvironment, environmentThreadDetails } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
+import { readLiveAgentBridge } from "../settings/liveAgentBridge";
 import { PersiGlyph } from "../PersiGlyph";
 import { Dialog, DialogPopup, DialogHeader, DialogTitle, DialogDescription } from "../ui/dialog";
 import { Button } from "../ui/button";
@@ -24,18 +44,23 @@ import { useVoiceCall, VoiceCallBar, VoiceConsentDialog } from "./VoiceCall";
 import {
   askPersiTip,
   belongsToProject,
+  isMacPlatform,
+  jarvisProviderLabel,
   needsDecision,
   openDecision,
   projectAgentKey,
   projectTurn,
   running,
   watchAgentReply,
+  type LocalJarvisEntry,
 } from "./ProjectAgent.logic";
 
 type AgentProps = {
   project: EnvironmentProject;
   title: string;
   machine: string;
+  viewLabel?: string | null;
+  onOpenSettings?: (target: "appearance" | "jarvis") => void;
   coordinator: ThreadId | null;
   model: ModelSelection | null;
   tracks: boolean;
@@ -43,6 +68,11 @@ type AgentProps = {
   fromOrigin: boolean;
   blocked: string | null;
   openThread: (id: ThreadId) => void;
+};
+
+type JarvisModelInfo = {
+  readonly model: string | null;
+  readonly providerLabel: string | null;
 };
 
 export function ProjectAgent(props: AgentProps) {
@@ -81,7 +111,17 @@ const failureText = (error: unknown) =>
   error instanceof Error ? error.message : "Open the thread to check this request.";
 
 function ProjectConversation(props: AgentProps & { close: () => void }) {
-  const { project, title, machine, coordinator, blocked, close, openThread } = props;
+  const {
+    project,
+    title,
+    machine,
+    viewLabel,
+    onOpenSettings,
+    coordinator,
+    blocked,
+    close,
+    openThread,
+  } = props;
   const { environmentId, id: projectId } = project;
   const scope = { projectId, environmentId, coordinator };
   const [stored, remember] = useLocalStorage(projectAgentKey(scope), null, savedThread);
@@ -104,6 +144,9 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
   const view = useThreadProjection(valid ? ref : null)?.projection;
   const detail = view?.thread.projectId === projectId && view.thread.id === id ? view : undefined;
   const model = valid ? shell?.modelSelection : props.model;
+  const fontSizeInterface = useClientSettings((s) => s.fontSizeInterface);
+  const [jarvisInfo, setJarvisInfo] = useState<JarvisModelInfo | null>(null);
+  const [localEntries, setLocalEntries] = useState<readonly LocalJarvisEntry[]>([]);
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
@@ -129,6 +172,26 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
             : working
               ? "Persi is working in this thread."
               : null);
+
+  useEffect(() => {
+    const bridge = readLiveAgentBridge();
+    if (!bridge) return;
+    let active = true;
+    void bridge
+      .getConfig()
+      .then((result) => {
+        if (!active || !result.ok) return;
+        setJarvisInfo({
+          model: result.value.model ?? null,
+          providerLabel: jarvisProviderLabel(result.value.provider),
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const latest = useRef({
     id,
     problem,
@@ -136,6 +199,10 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
     branch,
     workspace: props.workspace,
     fromOrigin: props.fromOrigin,
+    fontSizeInterface,
+    jarvisInfo,
+    viewLabel,
+    onOpenSettings,
   });
   useLayoutEffect(() => {
     latest.current = {
@@ -145,6 +212,10 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
       branch,
       workspace: props.workspace,
       fromOrigin: props.fromOrigin,
+      fontSizeInterface,
+      jarvisInfo,
+      viewLabel,
+      onOpenSettings,
     };
     mounted.current = true;
     return () => {
@@ -157,11 +228,130 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
   useLayoutEffect(() => {
     const el = history.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [detail?.messages]);
+  }, [detail?.messages, localEntries]);
+
+  const appendLocalExchange = useCallback((prompt: string, reply: string) => {
+    if (!mounted.current) return;
+    const now = Date.now();
+    setLocalEntries((prev) => [
+      ...prev.slice(-10),
+      { id: newMessageId(), role: "user", text: prompt, createdAtMs: now },
+      { id: newMessageId(), role: "assistant", text: reply, createdAtMs: now + 1 },
+    ]);
+  }, []);
+
+  const handleLocalIntent = async (
+    request: string,
+    intent: JarvisAssistantIntent,
+    signal?: AbortSignal,
+  ): Promise<string> => {
+    const trimmed = request.trim();
+    const isMac = isMacPlatform();
+    const snap = latest.current;
+    let reply: string;
+    let failedMessage: string | null = null;
+
+    if (intent.kind === "window_info") {
+      reply = formatWindowContextReply({
+        appVersion: APP_VERSION,
+        projectTitle: title,
+        machine,
+        viewLabel: snap.viewLabel ?? null,
+        fontSizeInterface: snap.fontSizeInterface,
+        jarvisModel: snap.jarvisInfo?.model ?? null,
+        jarvisProviderLabel: snap.jarvisInfo?.providerLabel ?? null,
+        canRunProjectWork: !snap.problem,
+      });
+    } else if (intent.kind === "font_how_to") {
+      reply = formatFontHowToReply({
+        fontSizeInterface: snap.fontSizeInterface,
+        isMac,
+        direction: intent.direction,
+      });
+    } else if (intent.kind === "open_appearance") {
+      if (snap.onOpenSettings) {
+        reply = `Opening ${APPEARANCE_SETTINGS_PATH}.`;
+        appendLocalExchange(trimmed, reply);
+        if (!signal && mounted.current) setText("");
+        snap.onOpenSettings("appearance");
+        close();
+        return reply;
+      }
+      reply = `Open ${APPEARANCE_SETTINGS_PATH} to change interface font size.`;
+    } else if (intent.kind === "open_jarvis_settings") {
+      if (snap.onOpenSettings) {
+        reply = `Opening Settings > ${LIVE_AGENT_NAME}.`;
+        appendLocalExchange(trimmed, reply);
+        if (!signal && mounted.current) setText("");
+        snap.onOpenSettings("jarvis");
+        close();
+        return reply;
+      }
+      reply = `Open Settings > ${LIVE_AGENT_NAME} to review ${LIVE_AGENT_NAME} preferences.`;
+    } else if (intent.kind === "zoom_change") {
+      reply = formatZoomHowToReply(isMac);
+    } else {
+      // font_change or font_set: read stored setting first, write through serialized device lock,
+      // and verify the effective value before confirming.
+      try {
+        const current = await readStoredClientSetting("fontSizeInterface");
+        signal?.throwIfAborted();
+        const preview = computeFontSizeTransition(current, intent);
+        if (preview.status !== "changed") {
+          const confirmation = formatFontChangeConfirmation({ transition: preview, isMac });
+          reply = confirmation.text;
+        } else {
+          let applied: JarvisFontTransition = preview;
+          const effective = await updateStoredClientSetting(
+            "fontSizeInterface",
+            (storedCurrent) => {
+              applied = computeFontSizeTransition(storedCurrent, intent);
+              return applied.status === "changed" ? applied.next : storedCurrent;
+            },
+          );
+          signal?.throwIfAborted();
+          const confirmation = formatFontChangeConfirmation({
+            transition: applied,
+            effectiveSize: effective,
+            isMac,
+          });
+          reply = confirmation.text;
+          if (confirmation.failed) failedMessage = confirmation.text;
+        }
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") throw err;
+        reply = `I couldn't save Persi's interface font size. Check ${APPEARANCE_SETTINGS_PATH}.`;
+        failedMessage = reply;
+      }
+    }
+
+    appendLocalExchange(trimmed, reply);
+    if (mounted.current) {
+      if (!signal) setText("");
+      setError(failedMessage);
+    }
+    return reply;
+  };
 
   const submit = async (request: string, signal?: AbortSignal) => {
+    const trimmed = request.trim();
+    if (!trimmed || pending.current) throw new Error("Wait for the current request to finish.");
+
+    const localIntent = parseJarvisAssistantIntent(trimmed);
+    if (localIntent !== null) {
+      pending.current = true;
+      setSending(true);
+      setError(null);
+      try {
+        return await handleLocalIntent(trimmed, localIntent, signal);
+      } finally {
+        pending.current = false;
+        if (mounted.current) setSending(false);
+      }
+    }
+
     const before = latest.current;
-    if (!request.trim() || pending.current || before.problem || !before.model)
+    if (before.problem || !before.model)
       throw new Error(before.problem ?? "Wait for the current request to finish.");
     const threadId = before.id ?? newThreadId();
     const target = scopeThreadRef(environmentId, threadId);
@@ -202,7 +392,7 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
         projectId,
         threadId,
         messageId,
-        text: request.trim(),
+        text: trimmed,
         model: before.model,
         first: !before.id,
         tracks: props.tracks,
@@ -241,7 +431,8 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
   };
 
   const voiceAsk = async (words: string, signal: AbortSignal) => {
-    if (latest.current.problem) return latest.current.problem;
+    const isLocal = parseJarvisAssistantIntent(words) !== null;
+    if (!isLocal && latest.current.problem) return latest.current.problem;
     setReview(words);
     try {
       await new Promise<void>((resolve, reject) => {
@@ -290,6 +481,7 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
   const reset = useCallback(() => {
     remember(null);
     setId(null);
+    setLocalEntries([]);
     setError(null);
   }, [remember]);
   const visit = () => {
@@ -298,21 +490,30 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
       openThread(id);
     }
   };
+  const trimmedDraft = text.trim();
+  const isLocalDraft = trimmedDraft.length > 0 && parseJarvisAssistantIntent(trimmedDraft) !== null;
+  const canSubmit = !sending && trimmedDraft.length > 0 && (isLocalDraft || !problem);
+  const hasConversation = messages.length > 0 || localEntries.length > 0;
   return (
     <>
       <DialogHeader>
         <DialogTitle className="flex items-center gap-2">
           <PersiGlyph className="size-5" />
-          Ask Persi
+          {LIVE_AGENT_NAME}
         </DialogTitle>
         <DialogDescription className="truncate">
           {title} · {machine}
+          {viewLabel ? ` · ${viewLabel}` : ""}
         </DialogDescription>
       </DialogHeader>
       <div className="flex min-h-0 flex-col gap-3 px-5 pb-5">
         <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-          <span className="truncate">{model?.model ?? "No model"} · Approval required</span>
-          {id && (
+          <span className="truncate">
+            {model?.model
+              ? `Project thread: ${model.model} · Approval required`
+              : "Local help ready · Approval required for project work"}
+          </span>
+          {(id || localEntries.length > 0) && (
             <button
               type="button"
               disabled={sending || call.active}
@@ -329,31 +530,57 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
           aria-label="Project conversation"
           className="flex max-h-[40dvh] min-h-24 flex-col gap-3 overflow-y-auto py-1 text-sm"
         >
-          {!messages.length && !id && (
+          {!hasConversation && !id && (
             <div className="my-auto space-y-2">
-              <p>Ask a question or give me work across this project.</p>
+              <p>
+                Ask about this window, change Persi settings, or request work across this project.
+              </p>
               <p className="text-xs leading-relaxed text-muted-foreground">
-                I can inspect files, work on changes and follow up on tasks. This thread stays in
-                the project, separate from the coordinator and your private chats.
+                Questions about Persi and settings like font size answer right away without opening
+                a project thread. Code and project work runs in an approval-required project thread,
+                separate from the coordinator and your private chats.
               </p>
             </div>
           )}
-          {messages.map((m) => (
-            <p
-              key={m.id}
-              className={
-                m.role === "user"
-                  ? "max-w-[90%] self-end rounded-2xl bg-muted px-3 py-2 whitespace-pre-wrap break-words"
-                  : "whitespace-pre-wrap break-words"
-              }
-            >
-              {m.text}
-            </p>
-          ))}
+          {[
+            ...messages.map((m, i) => {
+              const ms =
+                typeof m.createdAt === "string"
+                  ? Date.parse(m.createdAt)
+                  : DateTime.toEpochMillis(m.createdAt);
+              return {
+                id: m.id,
+                role: m.role,
+                text: m.text,
+                createdAtMs: Number.isFinite(ms) ? ms : 0,
+                order: i,
+              };
+            }),
+            ...localEntries.map((entry, i) => ({
+              id: entry.id,
+              role: entry.role,
+              text: entry.text,
+              createdAtMs: entry.createdAtMs,
+              order: messages.length + i,
+            })),
+          ]
+            .toSorted((a, b) => a.createdAtMs - b.createdAtMs || a.order - b.order)
+            .map((entry) => (
+              <p
+                key={entry.id}
+                className={
+                  entry.role === "user"
+                    ? "max-w-[90%] self-end rounded-2xl bg-muted px-3 py-2 whitespace-pre-wrap break-words"
+                    : "whitespace-pre-wrap break-words"
+                }
+              >
+                {entry.text}
+              </p>
+            ))}
         </div>
         {(error || problem) && (
           <p role="status" className="text-xs text-muted-foreground">
-            {error ?? problem}
+            {error ?? `${problem} Local Persi help and settings still work here.`}
           </p>
         )}
         {valid && (
@@ -385,15 +612,14 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
             className="flex items-end gap-2 rounded-xl border bg-background p-2"
             onSubmit={(event) => {
               event.preventDefault();
-              if (!sending && !problem && text.trim())
-                void submit(text).catch((e) => setError(failureText(e)));
+              if (canSubmit) void submit(text).catch((e) => setError(failureText(e)));
             }}
           >
             <textarea
               rows={2}
               value={text}
               aria-label="Message Persi"
-              placeholder="Ask about this project…"
+              placeholder="Ask about this window, change font size, or request project work…"
               className="min-w-0 flex-1 resize-none bg-transparent p-1 text-sm outline-none"
               onChange={(event) => setText(event.target.value)}
               onKeyDown={(event) => {
@@ -403,12 +629,7 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
                 }
               }}
             />
-            <Button
-              size="icon-sm"
-              type="submit"
-              aria-label="Send to Persi"
-              disabled={!!problem || !text.trim() || sending}
-            >
+            <Button size="icon-sm" type="submit" aria-label="Send to Persi" disabled={!canSubmit}>
               <ArrowUpIcon />
             </Button>
           </form>

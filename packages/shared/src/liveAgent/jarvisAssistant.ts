@@ -50,10 +50,9 @@ export type JarvisFontTransition =
       readonly next: number;
       readonly reason: JarvisFontDirection | "set";
     }
-  | {
-      readonly status: "at_max" | "at_min" | "unchanged";
-      readonly current: number;
-    }
+  | { readonly status: "at_max"; readonly current: number }
+  | { readonly status: "at_min"; readonly current: number }
+  | { readonly status: "unchanged"; readonly current: number }
   | {
       readonly status: "out_of_range";
       readonly requested: number;
