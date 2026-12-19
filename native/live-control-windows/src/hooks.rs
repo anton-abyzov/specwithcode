@@ -10,11 +10,18 @@
 //! - This helper's own events carry a tag in `dwExtraInfo` and never count as the person's.
 //!
 //! On Windows, [`Hooks`] runs `WH_KEYBOARD_LL` and `WH_MOUSE_LL` on a thread of their own with a
-//! message loop, plus a Raw Input keyboard sink as a second channel for Escape, because Windows
-//! removes a slow low level hook silently. Only an Escape that is neither tagged nor injected
-//! counts toward a stop; untagged injected input still pauses work, so another program's input
-//! is never mistaken for silence. The hook also tells `input.rs` when it saw each tagged step,
-//! which is the only proof Windows gives that an injected event was delivered.
+//! message loop, and a Raw Input keyboard sink on a second thread, because Windows removes a slow
+//! low level hook silently, and on some desktops (the hosted CI runner) never calls a keyboard
+//! hook at all while Raw Input still sees every key. Raw Input adds only the key presses the hook
+//! missed, so a press is never counted twice.
+//!
+//! Only an Escape that is neither tagged nor injected counts toward a stop (Raw Input has no
+//! injected flag; an event with no device counts as injected). Untagged injected input still
+//! pauses work, so another program's input is never mistaken for silence.
+//!
+//! Each tagged step is acknowledged when either channel saw all of its events: the hook through
+//! `dwExtraInfo`, Raw Input through `ExtraInformation`, which carries the same value in 32 bits.
+//! That sighting is the only proof Windows gives that an injected event was delivered.
 
 /// The hello capabilities this module serves. dispatch.rs lists only what a module names here.
 pub const CAPABILITIES: &[&str] = &[];
@@ -251,7 +258,10 @@ mod windows_hooks {
     #[derive(Default)]
     struct Ack {
         seq: u32,
-        count: u32,
+        /// Events of step `seq` the hook saw, and those Raw Input saw. Either channel alone
+        /// proves delivery; they are never added, since both see the same keys.
+        hook: u32,
+        raw: u32,
         at: f64,
     }
 
@@ -261,7 +271,8 @@ mod windows_hooks {
         ack_seen: Condvar,
         events: Mutex<Sender<Event>>,
         /// Escape presses each channel saw, so Raw Input adds only what the hook missed.
-        hook_escapes: Mutex<u64>,
+        /// Untagged key presses the keyboard hook saw, so Raw Input adds only what it missed.
+        hook_downs: Mutex<u64>,
         /// Calls of each hook and how many carried a tag: what a missed acknowledgement is
         /// diagnosed with. Counts only, never keys or positions.
         keyboard_calls: AtomicU64,
@@ -298,18 +309,20 @@ mod windows_hooks {
             self.emit(outputs);
         }
 
-        fn saw_tagged(&self, seq: u32) {
+        fn saw_tagged(&self, seq: u32, raw: bool) {
             self.tagged_calls.fetch_add(1, Ordering::Relaxed);
             let t = self.now();
             if let Ok(mut ack) = self.ack.lock() {
-                if ack.seq == seq {
-                    ack.count += 1;
-                } else {
+                if ack.seq != seq {
                     *ack = Ack {
                         seq,
-                        count: 1,
-                        at: t,
+                        ..Ack::default()
                     };
+                }
+                if raw {
+                    ack.raw += 1;
+                } else {
+                    ack.hook += 1;
                 }
                 ack.at = t;
                 self.ack_seen.notify_all();
@@ -320,7 +333,8 @@ mod windows_hooks {
     struct HookThread {
         shared: Arc<Shared>,
         keys_down: HashSet<u32>,
-        raw_escapes: u64,
+        /// Untagged key presses Raw Input saw on the sink thread.
+        raw_downs: u64,
     }
 
     thread_local! {
@@ -351,7 +365,7 @@ mod windows_hooks {
                     .keyboard_calls
                     .fetch_add(1, Ordering::Relaxed);
                 if let Some(seq) = tagged(info.dwExtraInfo) {
-                    current.shared.saw_tagged(seq);
+                    current.shared.saw_tagged(seq, false);
                     current.shared.feed(Input::Tagged { x: None });
                     return;
                 }
@@ -360,7 +374,7 @@ mod windows_hooks {
                         let repeat = !current.keys_down.insert(info.vkCode);
                         let injected = info.flags.0 & LLKHF_INJECTED.0 != 0;
                         let escape = info.vkCode == VK_ESCAPE && !repeat && !injected;
-                        if escape && let Ok(mut n) = current.shared.hook_escapes.lock() {
+                        if !repeat && let Ok(mut n) = current.shared.hook_downs.lock() {
                             *n += 1;
                         }
                         if !repeat || info.vkCode != VK_ESCAPE {
@@ -387,7 +401,7 @@ mod windows_hooks {
             with_current(|current| {
                 current.shared.mouse_calls.fetch_add(1, Ordering::Relaxed);
                 if let Some(seq) = tagged(info.dwExtraInfo) {
-                    current.shared.saw_tagged(seq);
+                    current.shared.saw_tagged(seq, false);
                     let moved = message == WM_MOUSEMOVE;
                     current.shared.feed(Input::Tagged {
                         x: moved.then_some(point),
@@ -462,25 +476,34 @@ mod windows_hooks {
         if read == u32::MAX || data.header.dwType != RIM_TYPEKEYBOARD.0 {
             return;
         }
-        with_current(|current| {
-            current.shared.raw_calls.fetch_add(1, Ordering::Relaxed);
-        });
         // SAFETY: dwType says the union holds a keyboard record.
         let keyboard = unsafe { data.data.keyboard };
         let physical = !data.header.hDevice.is_invalid();
-        if u32::from(keyboard.VKey) != VK_ESCAPE || keyboard.Flags & RI_KEY_BREAK != 0 || !physical
-        {
-            return;
-        }
+        let vk = u32::from(keyboard.VKey);
+        let up = keyboard.Flags & RI_KEY_BREAK != 0;
         with_current(|current| {
-            current.raw_escapes += 1;
-            let hook = current.shared.hook_escapes.lock().map(|n| *n).unwrap_or(0);
-            if current.raw_escapes > hook {
-                // The hook missed this press: it counts, and the hook is no longer trusted.
-                if let Ok(mut n) = current.shared.hook_escapes.lock() {
-                    *n = current.raw_escapes;
+            current.shared.raw_calls.fetch_add(1, Ordering::Relaxed);
+            // SendInput's dwExtraInfo arrives here in 32 bits, which the tag fits.
+            if let Some(seq) = tagged(keyboard.ExtraInformation as usize) {
+                current.shared.saw_tagged(seq, true);
+                return;
+            }
+            if up {
+                current.keys_down.remove(&vk);
+                return;
+            }
+            if !current.keys_down.insert(vk) {
+                return;
+            }
+            current.raw_downs += 1;
+            let hook = current.shared.hook_downs.lock().map(|n| *n).unwrap_or(0);
+            if current.raw_downs > hook {
+                // The hook missed this press (it was removed, or never called): it counts here.
+                if let Ok(mut n) = current.shared.hook_downs.lock() {
+                    *n = current.raw_downs;
                 }
-                current.shared.feed(Input::Key { escape: true });
+                let escape = vk == VK_ESCAPE && physical;
+                current.shared.feed(Input::Key { escape });
             }
         });
     }
@@ -504,7 +527,7 @@ mod windows_hooks {
                 ack: Mutex::new(Ack::default()),
                 ack_seen: Condvar::new(),
                 events: Mutex::new(sender),
-                hook_escapes: Mutex::new(0),
+                hook_downs: Mutex::new(0),
                 keyboard_calls: AtomicU64::new(0),
                 mouse_calls: AtomicU64::new(0),
                 tagged_calls: AtomicU64::new(0),
@@ -570,8 +593,7 @@ mod windows_hooks {
             if let Ok(mut ack) = self.shared.ack.lock() {
                 *ack = Ack {
                     seq,
-                    count: 0,
-                    at: 0.0,
+                    ..Ack::default()
                 };
             }
         }
@@ -582,7 +604,7 @@ mod windows_hooks {
             let deadline = Instant::now() + timeout;
             let mut ack = self.shared.ack.lock().ok()?;
             loop {
-                if ack.seq == seq && ack.count >= count {
+                if ack.seq == seq && ack.hook.max(ack.raw) >= count {
                     return Some(ack.at);
                 }
                 let left = deadline.checked_duration_since(Instant::now())?;
@@ -667,7 +689,7 @@ mod windows_hooks {
             *cell.borrow_mut() = Some(HookThread {
                 shared: shared.clone(),
                 keys_down: HashSet::new(),
-                raw_escapes: 0,
+                raw_downs: 0,
             })
         });
     }
