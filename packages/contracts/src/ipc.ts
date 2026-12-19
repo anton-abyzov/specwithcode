@@ -1275,7 +1275,14 @@ export interface DesktopLiveAgentBridge {
   readonly shareableApps?: () => Promise<DesktopLiveAgentResult>;
   /** Redirect this Mac's talk shortcut to setup for the lifetime of the subscription. */
   readonly testShortcut?: (listener: (shortcut: string, taken: boolean) => void) => () => void;
-  readonly onNotice?: (listener: (error: string) => void) => () => void;
+  /**
+   * `listener` gets an error code. `note` gets a session's own words, already written out; the
+   * page keeps them on screen until the person closes them.
+   */
+  readonly onNotice?: (
+    listener: (error: string) => void,
+    note?: (message: string) => void,
+  ) => () => void;
   readonly visionModels?: (version: number) => Promise<DesktopLiveAgentResult>;
   /** A connection or picture check on the draft. The key is write-only. */
   readonly routeCheck?: (request: {

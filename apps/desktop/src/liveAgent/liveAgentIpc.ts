@@ -36,7 +36,6 @@ import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import { makeLocalPlace } from "../app/DesktopLooseFileGrant.ts";
 import { DesktopLocalEnvironmentAuth } from "../backend/DesktopLocalEnvironmentAuth.ts";
 import * as DesktopLocalService from "../backend/DesktopLocalService.ts";
-import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import {
   LIVE_AGENT_ACTIVATE_CHANNEL,
@@ -152,13 +151,48 @@ async function readRehearsal(path: string): Promise<string | null> {
   }
 }
 
+/** What a note needs of an app window. */
+interface LiveAgentNoteWindow {
+  isDestroyed(): boolean;
+  isFocused(): boolean;
+  readonly webContents: {
+    isDestroyed(): boolean;
+    send(channel: string, ...args: ReadonlyArray<unknown>): void;
+  };
+}
+
+/**
+ * What a session tells the person in words of its own: `{ note }` on the notice channel to the
+ * focused app window, where it stays until closed, plus a notification when no app window is
+ * focused. Never a dialog: a message box with no parent window is app-modal on macOS, so the main
+ * process, its timers and a session start all wait for the click. A preload from before this
+ * shape passes only strings on and drops it.
+ */
+export function makeLiveAgentNote(options: {
+  readonly windows: () => Promise<ReadonlyArray<LiveAgentNoteWindow>>;
+  readonly banner: (body: string) => void;
+}): (message: string) => void {
+  return (message) => {
+    void options.windows().then(
+      (windows) => {
+        const available = windows.filter(
+          (window) => !window.isDestroyed() && !window.webContents.isDestroyed(),
+        );
+        const focused = available.find((window) => window.isFocused());
+        (focused ?? available[0])?.webContents.send(LIVE_AGENT_NOTICE_CHANNEL, { note: message });
+        if (!focused) options.banner(message);
+      },
+      () => options.banner(message),
+    );
+  };
+}
+
 /** @public Service construction is part of the canonical Effect module API. */
 export const make = Effect.gen(function* () {
   const desktop = yield* DesktopWindow;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const ipc = yield* DesktopIpc.DesktopIpc;
   const electronWindow = yield* ElectronWindow.ElectronWindow;
-  const dialog = yield* ElectronDialog.ElectronDialog;
   const place = yield* makeLocalPlace;
   const local = yield* DesktopLocalEnvironmentAuth;
   const localService = yield* DesktopLocalService.DesktopLocalService;
@@ -168,12 +202,13 @@ export const make = Effect.gen(function* () {
     place: () => run(place.pipe(Effect.orElseSucceed(() => null))),
     token: () => run(local.getBearerToken.pipe(Effect.orElseSucceed(() => ""))),
   });
-  const notify = (message: string) =>
-    void run(
-      dialog
-        .showMessageBox({ type: "info", title: LIVE_AGENT_NAME, message, buttons: ["OK"] })
-        .pipe(Effect.ignore),
-    );
+  const notify = makeLiveAgentNote({
+    windows: () => run(electronWindow.appWindows),
+    banner: (body) => {
+      if (Electron.Notification.isSupported())
+        new Electron.Notification({ title: LIVE_AGENT_NAME, body, silent: true }).show();
+    },
+  });
   const rehearsal =
     environment.isDevelopment && !environment.isPackaged && environment.platform === "darwin"
       ? yield* Effect.promise(() =>

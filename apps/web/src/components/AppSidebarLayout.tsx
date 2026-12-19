@@ -307,9 +307,12 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
   }, [isMacosDesktop]);
 
   const [handsOpen, setHandsOpen] = useState(false);
-  useEffect(
-    () =>
-      window.desktopBridge?.liveAgent?.onNotice?.((error) => {
+  useEffect(() => {
+    // A session's own words stay until closed: what they report (a missing key) lasts. The same
+    // words again replace the ones on screen.
+    const notes = new Map<string, string>();
+    return window.desktopBridge?.liveAgent?.onNotice?.(
+      (error) => {
         const id = toastManager.add(
           stackedThreadToast({
             type: "warning",
@@ -328,9 +331,24 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
               : {}),
           }),
         );
-      }),
-    [tx],
-  );
+      },
+      (message) => {
+        const shown = notes.get(message);
+        if (shown !== undefined) toastManager.close(shown);
+        notes.set(
+          message,
+          toastManager.add(
+            stackedThreadToast({
+              type: "warning",
+              title: LIVE_AGENT_NAME,
+              description: message,
+              timeout: 0,
+            }),
+          ),
+        );
+      },
+    );
+  }, [tx]);
   useEffect(() => {
     const welcome = () => setHandsOpen(true);
     window.addEventListener(HANDS_WELCOME, welcome);

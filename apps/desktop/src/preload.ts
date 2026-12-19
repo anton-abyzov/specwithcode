@@ -275,10 +275,15 @@ contextBridge.exposeInMainWorld("desktopBridge", {
               if (--shortcutTests === 0) setShortcutTest(false);
             };
           },
-          onNotice: (listener) => {
+          onNotice: (listener, note) => {
             const channel = IpcChannels.LIVE_AGENT_NOTICE_CHANNEL;
             const notice = (_event: Electron.IpcRendererEvent, error: unknown) => {
               if (typeof error === "string") listener(error);
+              else if (typeof note === "function") {
+                // A session's own words, as `{ note }`. A page from before them passes no `note`.
+                const text = (error as { note?: unknown } | null)?.note;
+                if (typeof text === "string") note(text);
+              }
             };
             ipcRenderer.on(channel, notice);
             return () => {

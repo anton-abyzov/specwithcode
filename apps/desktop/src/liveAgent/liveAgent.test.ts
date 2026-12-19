@@ -81,6 +81,8 @@ const {
   SPEECH_NOTE_MS,
   speechFallbackText,
 } = await import("./liveAgentLoop.ts");
+const { makeLiveAgentNote } = await import("./liveAgentIpc.ts");
+const { LIVE_AGENT_NOTICE_CHANNEL } = await import("../ipc/channels.ts");
 const { makeLiveAgentSettingsBridge } = await import("./liveAgentSettingsBridge.ts");
 const { localSpeechModelFolder } = await import("./localSpeechModel.ts");
 const { makeLiveAgentActivation, makeLiveAgentShortcut, shortcutAfter } =
@@ -7543,6 +7545,46 @@ describe("a session on this Mac", () => {
         cancel.resolve();
       },
     );
+
+    it("sends the note for a refused key to an app window as { note } and never waits for it (M3-10)", async () => {
+      const appWindow = (focused: boolean, gone = false) => {
+        const send = vi.fn();
+        return {
+          send,
+          isDestroyed: () => gone,
+          isFocused: () => focused,
+          webContents: { isDestroyed: () => gone, send },
+        };
+      };
+      const banner = vi.fn();
+      // The app's windows never answer: the note has nothing to show on, and nothing waits for it.
+      notify.mockImplementationOnce(
+        makeLiveAgentNote({ windows: () => new Promise<never>(() => undefined), banner }),
+      );
+      speechSecret.mockResolvedValueOnce({ ok: false, error: "no_speech_key" } as never);
+      const sessions = await begin(true, ["cloudSpeech"]);
+      // Sent with no wait at all, so sooner than SPEECH_KEY_WAIT_MS.
+      expect(wire.ops()).toEqual(["hello", "start"]);
+      expect(speechTimers()).toHaveLength(0);
+      expect(banner).not.toHaveBeenCalled();
+      sessions.stop();
+      cancel.resolve();
+
+      const text = speechUnavailableText("no_speech_key");
+      const [closed, behind, front] = [appWindow(true, true), appWindow(false), appWindow(true)];
+      makeLiveAgentNote({ windows: async () => [closed, behind, front], banner })(text);
+      await flush();
+      // Not a string: a preload from before this shape passes only strings on, so it drops this.
+      expect(front.send.mock.calls).toEqual([[LIVE_AGENT_NOTICE_CHANNEL, { note: text }]]);
+      expect(closed.send).not.toHaveBeenCalled();
+      expect(behind.send).not.toHaveBeenCalled();
+      expect(banner).not.toHaveBeenCalled();
+      // No app window in front: the first one keeps the note, and a notification says it now.
+      makeLiveAgentNote({ windows: async () => [closed, behind], banner })(text);
+      await flush();
+      expect(behind.send.mock.calls).toEqual([[LIVE_AGENT_NOTICE_CHANNEL, { note: text }]]);
+      expect(banner.mock.calls).toEqual([[text]]);
+    });
 
     it("asks for a secret only after the grant", async () => {
       let issued = false;
