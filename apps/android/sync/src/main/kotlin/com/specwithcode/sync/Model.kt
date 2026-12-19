@@ -246,6 +246,8 @@ data class TranscriptRow(
     val receipt: String? = null,
     val receiptFailure: String? = null,
     val agentAttention: String? = null,
+    val workerMessage: Boolean = false,
+    val routedWords: String? = null,
 ) {
     sealed interface Kind {
         data class User(

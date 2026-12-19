@@ -140,6 +140,19 @@ class TranscriptFoldingTest {
         assertEquals(listOf("Results only", "Folded steps", "Everything"), TimelineDetail.entries.map { it.label })
     }
 
+    @Test fun emptyAndMetadataOnlyTurnsDoNotSpendTheConversationWindow() {
+        val turns = (1..40).flatMap {
+            listOf(
+                TranscriptRow("empty$it", Kind.Assistant("  ", true)),
+                TranscriptRow("status$it", Kind.Assistant("View activity", false)),
+                TranscriptRow("note$it", Kind.Notice("From m4's coordinator: Error? Please check.")),
+            )
+        }
+        val source = listOf(reply("first")) + turns + reply("final")
+        assertEquals(listOf("first", "final"), TranscriptFolding.conversation(source, TimelineDetail.Concise, true).map { it.id })
+        assertEquals(source, TranscriptFolding.conversation(source, TimelineDetail.Verbose, false))
+    }
+
     @Test fun conversationLabelsFailedAndStoppedReceiptsAndKeepsWaitingAgents() {
         val back = Kind.Notice("Worker reported back.")
         val rows = listOf(

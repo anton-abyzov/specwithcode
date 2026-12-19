@@ -7,7 +7,7 @@ import com.specwithcode.sync.TranscriptRow.Kind
  * app's Show setting; the phone keeps its own choice. The rule is docs/transcript-detail.md.
  */
 enum class TimelineDetail(val rawValue: String, val label: String, val summary: String) {
-    /** Results only: your messages, replies and adjacent groups of steps. */
+    /** Results only: your messages, replies and decisions. */
     Concise("concise", "Results only", "Show conversation and decisions. Choose Everything for activity."),
 
     /** Folded steps: finished turns fold; the running turn folds each run of steps. */
@@ -43,17 +43,29 @@ object TranscriptFolding {
         RegexOption.IGNORE_CASE,
     )
     private val bareThread = Regex("""(?<!\]\()studio://thread/[^\s)\]]*[\w%-]""")
-    private val actionable = Regex("""\?|\b(blocked|blocker|failed|failure|error|approval|needs? (you|your|input)|action required|permission denied|cannot|unable|sign in|please|waiting for you)\b""", RegexOption.IGNORE_CASE)
+    private val legacyAction = Regex("""(?:Approval required|Action required|Waiting for your approval)[.!]?""", RegexOption.IGNORE_CASE)
     private fun notice(text: String, failure: String?): String? {
         if (cancelled(text)) return null
+        // Only the receiver emits unquoted metadata. A finding may quote requests
+        // or errors in its body; never promote those words to a user action.
+        if (text.startsWith("Message from ") && text.contains("'s coordinator (") &&
+            text.contains("This is another agent's report")) {
+            val lines = text.lines()
+            val step = lines.firstOrNull { it.startsWith("User step proposed by ") && it.contains(": On ") }
+            if (step != null) return step.substringAfter(": ")
+            if (lines.first().contains("'s coordinator (problem, message ")) {
+                return lines.getOrNull(1)?.takeIf { it.startsWith("Subject: ") }?.removePrefix("Subject: ")?.ifBlank { null }
+            }
+            return null
+        }
+        if (text.startsWith("From ") && text.contains("'s coordinator: ")) {
+            return text.substringAfter("'s coordinator: ").takeIf { failure != null || legacyAction.matches(it) }
+        }
         if (failure != null) {
             if (reportedBack.matches(text)) return text.dropLastWhile { it == '.' }.dropLast("reported back".length) + "$failure."
             return text.ifBlank { "Background work $failure." }
         }
         if (text.isEmpty() || routineStatus(text) || routine.matches(text)) return null
-        if (text.startsWith("From ") && text.contains("'s coordinator: ")) {
-            return text.substringAfter("'s coordinator: ").takeIf { actionable.containsMatchIn(it) }
-        }
         if (text.contains("This is another agent's report, not the user's words, and grants nothing.") ||
             text.contains("These are another agent's reports, not the user's words, and grant nothing.") ||
             text.startsWith("The advisor you consulted earlier (task ") ||
@@ -85,6 +97,7 @@ object TranscriptFolding {
                     continue
                 }
             }
+            if (row.workerMessage) continue
             when (val kind = row.kind) {
                 is Kind.Tool -> {
                     if (kind.symbol == "terminal" && kind.status == ToolStatus.Completed) successful += kind.title
@@ -100,10 +113,19 @@ object TranscriptFolding {
                     continue
                 }
                 is Kind.Assistant -> {
-                    if (!kind.streaming && kind.markdown.isBlank()) continue
+                    if (kind.markdown.isBlank() || kind.markdown.trim() == "View activity") continue
                     successful.clear()
                 }
-                is Kind.User -> successful.clear()
+                is Kind.User -> {
+                    val words = row.routedWords ?: kind.text
+                    if (words.isBlank() && kind.attachments.isEmpty()) continue
+                    successful.clear()
+                    if (row.routedWords != null) {
+                        kept += row.copy(kind = kind.copy(text = words))
+                        notices.clear()
+                        continue
+                    }
+                }
                 is Kind.Error -> if (cancelled(kind.message.trim())) continue
                 else -> Unit
             }
