@@ -38,9 +38,7 @@ export const CONTROL_SEND_MS = 33;
  */
 export const CONTROL_RECORDS_PER_SECOND = Math.floor(SCREEN_SHARE_INPUT_PER_SECOND * 0.8);
 const EDGE = 0.05;
-/** 1519: a push past the bottom edge goes at most this often (the machine posts each as three moves, 50 ms apart). */
-export const EDGE_PUSH_MS = 250;
-/** Below the last row: the machine reads it as a push (`actions`); older machines took it as the last row. */
+/** Only a desktop mouse hover may encode a push. Other moves stop at the last row. */
 export const EDGE_PUSH_Y = 1 + EDGE;
 const SCROLL_MAX = 10_000;
 
@@ -49,6 +47,20 @@ export interface PictureRect {
   readonly top: number;
   readonly width: number;
   readonly height: number;
+}
+
+/** The centered object-contain picture in CSS pixels, even with bars inside the canvas. */
+export function pictureRect(box: PictureRect, width: number, height: number): PictureRect {
+  if (!(width > 0 && height > 0)) return { ...box, width: 0, height: 0 };
+  const scale = Math.min(box.width / width, box.height / height);
+  const w = width * scale;
+  const h = height * scale;
+  return {
+    left: box.left + (box.width - w) / 2,
+    top: box.top + (box.height - h) / 2,
+    width: w,
+    height: h,
+  };
 }
 
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
