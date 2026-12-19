@@ -304,6 +304,12 @@ interface Live {
   voice: LiveVoice | null;
   /** The helper's newest utterance, so the voice relay hears when a new one opens. */
   voiceUtterance: number;
+  /**
+   * While the voice holds the helper's final, a `mute` that came after it waits here and follows
+   * it: the helper sends `mute` right after the final of a single press, and a mute first would
+   * retire the utterance, so the held final would start nothing. Null when nothing is held.
+   */
+  afterFinal: HelperEvent[] | null;
   /** The local model folder sent in hello, where a model that failed to load is marked. */
   speechModel: string | null;
   /** Ends the start's short wait for the first speech secret. */
@@ -795,6 +801,7 @@ export class LiveAgentSessions {
       speech: "apple",
       voice: null,
       voiceUtterance: 0,
+      afterFinal: null,
       speechModel: null,
       speechWait: null,
       speechRefresh: null,
@@ -1223,19 +1230,25 @@ export class LiveAgentSessions {
         }
         loop.handle(event);
         return;
-      case "final":
+      case "final": {
         live.voiceUtterance = Math.max(live.voiceUtterance, event.utterance);
+        const later: HelperEvent[] = [];
+        live.afterFinal = later;
         // The case narrows `event` to the final, which the shared type keeps as one union member.
         voice.final(event as FinalEvent, (ready) => {
-          if (!live.halted && live.loop === loop) loop.handle(ready);
+          if (live.afterFinal === later) live.afterFinal = null;
+          for (const next of [ready, ...later.splice(0)])
+            if (!live.halted && live.loop === loop) loop.handle(next);
         });
         return;
+      }
       case "typed":
         voice.typed();
         loop.handle(event);
         return;
       default:
-        loop.handle(event);
+        if (event.event === "mute" && live.afterFinal !== null) live.afterFinal.push(event);
+        else loop.handle(event);
     }
   }
 
