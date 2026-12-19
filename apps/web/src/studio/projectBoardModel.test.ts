@@ -1341,4 +1341,32 @@ describe("Scheduled drawer, Ready to post, wait-state chips, stale Active, and c
     });
     expect(Object.values(counts).reduce((sum, n) => sum + n, 0)).toBe(2);
   });
+
+  it("ignores local expired-receipt unknown tone in boardOutOfReachNote while preserving offline host warnings", () => {
+    const localExpired = {
+      tone: "unknown",
+      thread: { title: "Local worker" },
+      machine: { label: "workstation-a", state: "local" },
+    };
+    expect(boardOutOfReachNote([localExpired])).toBe("");
+
+    const offlineHost = {
+      tone: "unknown",
+      thread: { title: "Remote worker" },
+      machine: { label: "workstation-b", state: "unknown" },
+    };
+    expect(boardOutOfReachNote([localExpired, offlineHost])).toContain(
+      'the thread "Remote worker" on workstation-b cannot be reached now',
+    );
+  });
+
+  it("ranks limited and held thread tones ahead of quiet states on multi-thread cards", () => {
+    const ordered = boardThreadOrder([
+      { tone: "idle", updatedAt: "2026-12-18T12:00:00Z", id: "quiet" },
+      { tone: "held", updatedAt: "2026-12-18T11:00:00Z", id: "held" },
+      { tone: "limited", updatedAt: "2026-12-18T10:00:00Z", id: "limited" },
+      { tone: "waiting", updatedAt: "2026-12-18T09:00:00Z", id: "waiting" },
+    ]);
+    expect(ordered.map((entry) => entry.id)).toEqual(["waiting", "limited", "held", "quiet"]);
+  });
 });

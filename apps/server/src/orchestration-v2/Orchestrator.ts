@@ -2982,7 +2982,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         .getThreadRecords(
           command.parentThreadId,
           ["subagents", "runs", "messages", "nodes", "attempts", "turnItems", "contextTransfers"],
-          { turnItemTypes: [], messageRoles: ["user"] },
+          { turnItemTypes: [], messageRoles: ["user"], subagentOrigin: "app_owned" },
         )
         .pipe(
           Effect.mapError(
@@ -14316,6 +14316,61 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             cause,
           }),
   });
+  /**
+   * When an app-owned subagent thread is archived, dispose any still-pending
+   * completion delivery on its parent so an archived child cannot block
+   * settlement forever. Claimed deliveries keep blocking until observed.
+   */
+  const disposeArchivedChildPendingDeliveries = (
+    parentThreadId: ThreadId,
+    childThreadId: ThreadId,
+    sourceCommandId: CommandId,
+  ) =>
+    threadDispatch
+      .withLock(
+        parentThreadId,
+        Effect.gen(function* () {
+          const { subagents } = yield* projectionStore.getThreadRecords(
+            parentThreadId,
+            ["subagents"],
+            {
+              subagentChildThreadId: childThreadId,
+              subagentOrigin: "app_owned",
+            },
+          );
+          const pendingTasks = subagents.filter(
+            (task) =>
+              task.origin === "app_owned" &&
+              task.childThreadId === childThreadId &&
+              task.completionDelivery?.state === "pending",
+          );
+          let lastSequence = 0;
+          for (const task of pendingTasks) {
+            const disposed = yield* dispatchWithReceiptEffect({
+              type: "delegated_task.completion-delivery.dispose",
+              commandId: CommandId.make(`command:archive-dispose:${sourceCommandId}:${task.id}`),
+              parentThreadId,
+              taskId: task.id,
+            });
+            lastSequence = disposed.sequence;
+          }
+          return { disposedCount: pendingTasks.length, lastSequence };
+        }),
+      )
+      .pipe(
+        Effect.catch((cause) =>
+          isProjectionThreadNotFound(cause)
+            ? Effect.succeed({ disposedCount: 0, lastSequence: 0 })
+            : Effect.fail(
+                new OrchestratorDispatchError({
+                  commandId: sourceCommandId,
+                  commandType: "thread.archive",
+                  cause,
+                }),
+              ),
+        ),
+      );
+
   const dispatchWithoutPermissionGate = (command: OrchestrationV2ServerCommand) => {
     const dispatch = admitCreation(
       command,
@@ -14350,8 +14405,68 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     );
     // Count the command through persistence, including admission and thread-lock waits.
     // A conditional update closes this gate and awaits every previously admitted command.
+    const dispatched =
+      command.type === "thread.archive"
+        ? dispatch.pipe(
+            Effect.flatMap((result) => {
+              const archivedEvent = result.storedEvents.find(
+                (stored) => stored.event.type === "thread.archived",
+              );
+              const archivedThread =
+                archivedEvent?.event.type === "thread.archived"
+                  ? archivedEvent.event.payload
+                  : null;
+              if (
+                archivedThread === null ||
+                archivedThread.lineage.relationshipToParent !== "subagent" ||
+                archivedThread.lineage.parentThreadId === null
+              ) {
+                return Effect.succeed(result);
+              }
+              return disposeArchivedChildPendingDeliveries(
+                archivedThread.lineage.parentThreadId,
+                archivedThread.id,
+                command.commandId,
+              ).pipe(Effect.as(result));
+            }),
+            Effect.catch((error) => {
+              const isAlreadyArchived =
+                error._tag === "OrchestratorDispatchError" &&
+                typeof error.cause === "string" &&
+                error.cause.includes("is already archived");
+              if (!isAlreadyArchived) {
+                return Effect.fail(error);
+              }
+              return Effect.gen(function* () {
+                const existing = yield* projectionStore
+                  .getThread(command.threadId)
+                  .pipe(Effect.catch(() => Effect.succeed(null)));
+                if (
+                  existing === null ||
+                  existing.archivedAt === null ||
+                  existing.lineage.relationshipToParent !== "subagent" ||
+                  existing.lineage.parentThreadId === null
+                ) {
+                  return yield* Effect.fail(error);
+                }
+                const cleanup = yield* disposeArchivedChildPendingDeliveries(
+                  existing.lineage.parentThreadId,
+                  existing.id,
+                  command.commandId,
+                );
+                if (cleanup.disposedCount === 0) {
+                  return yield* Effect.fail(error);
+                }
+                return {
+                  sequence: cleanup.lastSequence,
+                  storedEvents: [],
+                };
+              });
+            }),
+          )
+        : dispatch;
     return ServiceUpdateHold.isHeldCommand(command)
-      ? updateHold.admit(command.type, dispatch).pipe(
+      ? updateHold.admit(command.type, dispatched).pipe(
           Effect.catchTags({
             ServiceUpdateInProgressError: (cause) =>
               Effect.fail(
@@ -14363,7 +14478,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               ),
           }),
         )
-      : dispatch;
+      : dispatched;
   };
 
   // Lock before the per-thread lock. Permission fanout dispatches metadata only,

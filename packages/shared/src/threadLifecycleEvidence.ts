@@ -1,4 +1,14 @@
-import type { OrchestrationV2ThreadProjection } from "@specweave-studio/contracts";
+import {
+  LIFECYCLE_SUMMARY_MAX_IDENTITY,
+  LIFECYCLE_SUMMARY_MAX_OBLIGATIONS,
+  LIFECYCLE_SUMMARY_MAX_TEXT,
+  type LifecycleGateName,
+  type LifecycleGateStatus,
+  type OrchestrationV2ThreadProjection,
+  type ThreadLifecycleObligationSummary,
+  type ThreadLifecyclePendingGateSummary,
+  type ThreadLifecycleSummary,
+} from "@specweave-studio/contracts";
 import * as DateTime from "effect/DateTime";
 import { latestExecutedRun } from "./orchestrationV2ThreadError.ts";
 
@@ -371,4 +381,172 @@ export function lifecycleDeliveryStatus(
       };
     }
   }
+}
+
+function truncateSummaryText(value: string, maxLength: number): string {
+  const normalized = value.replace(/\s+/gu, " ").trim();
+  if (!normalized) return "-";
+  if (normalized.length <= maxLength) return normalized;
+  return `${normalized.slice(0, maxLength - 1).trimEnd()}…`;
+}
+
+function summarizeObligation(obligation: LifecycleObligation): ThreadLifecycleObligationSummary {
+  return {
+    kind: obligation.kind,
+    reason: truncateSummaryText(obligation.reason, LIFECYCLE_SUMMARY_MAX_TEXT),
+    owner: truncateSummaryText(obligation.owner, LIFECYCLE_SUMMARY_MAX_IDENTITY),
+    nextEvent: truncateSummaryText(obligation.nextEvent, LIFECYCLE_SUMMARY_MAX_TEXT),
+    needsUserOutput: obligation.needsUserOutput,
+  };
+}
+
+function sortObligationsByUrgency<T extends LifecycleObligation>(items: readonly T[]): T[] {
+  return items
+    .map((item, index) => ({
+      item,
+      index,
+      rank: WAIT_GROUP_ORDER.indexOf(lifecycleWaitGroup(item)),
+    }))
+    .sort((left, right) => left.rank - right.rank || left.index - right.index)
+    .map((entry) => entry.item);
+}
+
+const GATE_NAMES: readonly LifecycleGateName[] = [
+  "push",
+  "merge",
+  "deployment",
+  "deliverable",
+  "verification",
+];
+
+/**
+ * Deterministic, bounded shell projection of a thread's persisted lifecycleReceipt.
+ * Carries raw currency timestamps so clients evaluate freshness against nowMs and
+ * latestRun without baking a stale server boolean into snapshots.
+ */
+export function summarizeLifecycleReceipt(
+  receipt: LifecycleReceipt | null | undefined,
+  threadLifecycleRevision?: string | undefined,
+): ThreadLifecycleSummary | null {
+  if (receipt == null) return null;
+  const requestedMs = Date.parse(receipt.requestedAt);
+  const recordedMs = Date.parse(receipt.recordedAt);
+  const hasValidWindow = Number.isFinite(requestedMs) && Number.isFinite(recordedMs);
+
+  const gateStatuses: Record<LifecycleGateName, LifecycleGateStatus> = {
+    push: "pending",
+    merge: "pending",
+    deployment: "pending",
+    deliverable: "pending",
+    verification: "pending",
+  };
+  const pendingGates: ThreadLifecyclePendingGateSummary[] = [];
+
+  const receiptMetaComplete = [receipt.scope, receipt.scopeRevision, receipt.reportedBy].every(
+    nonempty,
+  );
+  if (!receiptMetaComplete) {
+    pendingGates.push({
+      gate: "deliverable",
+      reason: "Receipt scope, revision, or reporter metadata is incomplete",
+    });
+  }
+
+  for (const gateName of GATE_NAMES) {
+    const gate = receipt[gateName];
+    const isCodeOnlyGate = gateName === "push" || gateName === "merge" || gateName === "deployment";
+    if (gate.status === "verified") {
+      if (receipt.kind === "no_code" && isCodeOnlyGate) {
+        gateStatuses[gateName] = "pending";
+        pendingGates.push({
+          gate: gateName,
+          reason: "Code gate must be not_applicable for no_code receipts",
+        });
+        continue;
+      }
+      const observedMs = Date.parse(gate.observedAt);
+      const valid =
+        hasValidWindow &&
+        nonempty(gate.reference) &&
+        gate.scopeRevision === receipt.scopeRevision &&
+        Number.isFinite(observedMs) &&
+        observedMs >= requestedMs &&
+        observedMs <= recordedMs;
+      if (valid) {
+        gateStatuses[gateName] = "verified";
+      } else {
+        gateStatuses[gateName] = "pending";
+        pendingGates.push({
+          gate: gateName,
+          reason: "Verification evidence is incomplete or out of range",
+        });
+      }
+    } else if (gate.status === "not_applicable") {
+      if (nonempty(gate.rationale)) {
+        gateStatuses[gateName] = "not_applicable";
+        const notApplicableDisallowed =
+          gateName === "deliverable" ||
+          gateName === "verification" ||
+          (receipt.kind === "code" && (gateName === "push" || gateName === "merge"));
+        if (notApplicableDisallowed) {
+          pendingGates.push({
+            gate: gateName,
+            reason: "Not-applicable is not allowed for this gate",
+          });
+        }
+      } else {
+        gateStatuses[gateName] = "pending";
+        pendingGates.push({
+          gate: gateName,
+          reason: "Not-applicable rationale is missing",
+        });
+      }
+    } else {
+      gateStatuses[gateName] = "pending";
+      pendingGates.push({
+        gate: gateName,
+        reason: truncateSummaryText(gate.reason, LIFECYCLE_SUMMARY_MAX_TEXT),
+      });
+    }
+  }
+
+  const orderedObligations = sortObligationsByUrgency(receipt.obligations);
+  const pendingGoal = pendingLifecycleGoalObligations(receipt.goal, recordedMs, recordedMs);
+  const orderedGoalObligations = sortObligationsByUrgency(pendingGoal);
+
+  const scopedDeploymentExempt =
+    receiptMetaComplete &&
+    pendingGates.length === 0 &&
+    receipt.kind === "code" &&
+    gateStatuses.push === "verified" &&
+    gateStatuses.merge === "verified" &&
+    gateStatuses.deliverable === "verified" &&
+    gateStatuses.verification === "verified" &&
+    gateStatuses.deployment === "not_applicable";
+
+  return {
+    runId: receipt.runId,
+    acceptanceRevision: receipt.acceptanceRevision,
+    requestedAt: receipt.requestedAt,
+    recordedAt: receipt.recordedAt,
+    validUntil: receipt.validUntil,
+    kind: receipt.kind,
+    scope: truncateSummaryText(receipt.scope, LIFECYCLE_SUMMARY_MAX_TEXT),
+    reportedBy: truncateSummaryText(receipt.reportedBy, LIFECYCLE_SUMMARY_MAX_IDENTITY),
+    ...(threadLifecycleRevision !== undefined ? { threadLifecycleRevision } : {}),
+    gates: gateStatuses,
+    pendingGates,
+    obligations: orderedObligations
+      .slice(0, LIFECYCLE_SUMMARY_MAX_OBLIGATIONS)
+      .map(summarizeObligation),
+    obligationCount: receipt.obligations.length,
+    ...(pendingGoal.length > 0 && receipt.goal !== undefined
+      ? { goalScope: truncateSummaryText(receipt.goal.scope, LIFECYCLE_SUMMARY_MAX_TEXT) }
+      : {}),
+    goalObligations: orderedGoalObligations
+      .slice(0, LIFECYCLE_SUMMARY_MAX_OBLIGATIONS)
+      .map(summarizeObligation),
+    goalObligationCount: pendingGoal.length,
+    ...(scopedDeploymentExempt ? { scopedDeploymentExempt: true } : {}),
+  };
 }

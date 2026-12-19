@@ -43,7 +43,7 @@ import {
 
 import { useOpenLink } from "../../../browser/useOpenLink";
 import { useLocalStorage } from "../../../hooks/useLocalStorage";
-import { useNowMinute } from "../../../hooks/useNowMinute";
+import { useLifecycleNow } from "../../../hooks/useLifecycleNow";
 import { useEnvironmentQuery } from "../../../state/query";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import {
@@ -89,7 +89,7 @@ import { useProjects } from "../../../state/entities";
 import { useEnvironments } from "../../../state/environments";
 import { serverEnvironment } from "../../../state/server";
 import { projectThreadGroup } from "../../../studio/projectWorkspaceModel";
-import { nowFromMinute, threadStatusWord, threadTone } from "../../../studio/shellModel";
+import { threadStatusWord, threadTone } from "../../../studio/shellModel";
 import type { ListedDelegation } from "../../../studio/threadSubagents";
 import { Button } from "../../ui/button";
 import { BOARD_EMPTY_ACTION, BOARD_EMPTY_PROMPT, BOARD_EMPTY_TEXT } from "../specweaveSetup.logic";
@@ -388,7 +388,7 @@ function BoardCards({
     (url: string) => void openLink(url).catch(() => undefined),
     [openLink],
   );
-  const now = nowFromMinute(useNowMinute());
+  const now = useLifecycleNow(reviewCandidates ?? threads);
   const board = useMemo(
     () => (data ? boardWithPromotions(data, promotions.ids) : null),
     [data, promotions.ids],

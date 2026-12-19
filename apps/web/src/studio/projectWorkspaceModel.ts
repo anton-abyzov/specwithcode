@@ -88,6 +88,7 @@ export function projectThreadGroup(
     readonly delegation?: ThreadDelegationState | undefined;
     readonly runningSubagents?: number | undefined;
     readonly dependencies?: ThreadDependencySummary | undefined;
+    readonly nowMs?: number | undefined;
   } = {},
 ): ProjectThreadGroup {
   return classifyCanonicalThreadStatus({
@@ -99,6 +100,7 @@ export function projectThreadGroup(
     delegation: context.delegation,
     runningSubagents: context.runningSubagents,
     dependencies: context.dependencies,
+    nowMs: context.nowMs,
   }).group;
 }
 

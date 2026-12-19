@@ -267,6 +267,8 @@ export interface EnvironmentThreadShell {
   readonly settledOverride: "settled" | "active" | null;
   readonly settledAt: string | null;
   readonly unsettledAt: string | null;
+  /** Bounded shell summary of persisted lifecycleReceipt; evaluated against nowMs on the client. */
+  readonly lifecycleSummary?: OrchestrationV2ThreadShell["lifecycleSummary"];
   readonly snoozedUntil: string | null;
   readonly snoozedAt: string | null;
   readonly limitRecovery?:
@@ -484,6 +486,7 @@ export function presentThreadShell(
     settledOverride: thread.settledOverride,
     settledAt: nullableIso(thread.settledAt),
     unsettledAt: nullableIso(thread.unsettledAt ?? null),
+    ...(thread.lifecycleSummary === undefined ? {} : { lifecycleSummary: thread.lifecycleSummary }),
     snoozedUntil: nullableIso(thread.snoozedUntil ?? null),
     snoozedAt: nullableIso(thread.snoozedAt ?? null),
     limitRecovery: thread.limitRecovery ?? null,

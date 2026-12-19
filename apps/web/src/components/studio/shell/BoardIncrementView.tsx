@@ -71,7 +71,7 @@ import { boardCardWaits } from "../../../studio/boardNeedsYou";
 import { projectWorkspace } from "../../../studio/projectWorkspace";
 import { useTx } from "../../../i18n";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
-import { THREAD_TONE_LABELS, compactAge } from "../../../studio/shellModel";
+import { compactAge } from "../../../studio/shellModel";
 import { PullRequestGlyph } from "../../pullRequest/pullRequestIcons";
 import {
   BoardIncrementReports,
@@ -81,7 +81,7 @@ import {
 import { parentPath, pathInside } from "./boardPaths";
 import { BoardNeedsYouBlock } from "./BoardNeedsYouBlock";
 import { BoardIncrementSkills } from "../board/BoardIncrementSkills";
-import { BoardMachineMark, type BoardThread } from "./BoardThreads";
+import { BoardMachineMark, boardThreadStatusLabel, type BoardThread } from "./BoardThreads";
 
 export interface BoardViewFile {
   readonly path: string;
@@ -315,7 +315,7 @@ export function BoardIncrementView(props: BoardIncrementViewProps) {
 
   const threadRow = (entry: BoardThread) => {
     const taskLabel = threadTaskLabel(entry, tasks, threads);
-    const status = entry.status ?? THREAD_TONE_LABELS[entry.tone];
+    const status = boardThreadStatusLabel(entry);
     const from = entry.machine.moved ? entry.machine.label.split(" → ")[0] : null;
     return (
       <li
@@ -327,7 +327,7 @@ export function BoardIncrementView(props: BoardIncrementViewProps) {
           type="button"
           className="sws-board-view-thread-open"
           data-tone={entry.tone}
-          aria-label={`Open thread ${entry.thread.title}, ${THREAD_TONE_LABELS[entry.tone]}`}
+          aria-label={`Open thread ${entry.thread.title}, ${status}`}
           onClick={() => props.onOpenThread(entry.thread)}
         >
           <span className="sws-dot" data-tone={entry.tone} aria-hidden />

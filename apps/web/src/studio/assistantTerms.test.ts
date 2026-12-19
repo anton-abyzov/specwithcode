@@ -25,19 +25,19 @@ describe("withPinnedTopics", () => {
   it("leads with quiet pinned topics and leaves waiting ones in their group", () => {
     const groups = withPinnedTopics([
       { group: "Needs you", threads: [thread("asks", "2026-11-03")] },
-      { group: "Idle", threads: [thread("errand", null), thread("taxes", "2026-11-03")] },
+      { group: "Finished", threads: [thread("errand", null), thread("taxes", "2026-11-03")] },
       { group: "Resolved", threads: [thread("health", "2026-11-03")] },
     ]);
     expect(groups.map((entry) => [entry.group, entry.threads.map(({ id }) => id)])).toEqual([
       ["Pinned", ["taxes", "health"]],
       ["Needs you", ["asks"]],
-      ["Idle", ["errand"]],
+      ["Finished", ["errand"]],
       ["Resolved", []],
     ]);
   });
 
   it("adds no section when nothing is pinned", () => {
-    const groups = withPinnedTopics([{ group: "Idle", threads: [thread("errand", null)] }]);
-    expect(groups.map((entry) => entry.group)).toEqual(["Idle"]);
+    const groups = withPinnedTopics([{ group: "Finished", threads: [thread("errand", null)] }]);
+    expect(groups.map((entry) => entry.group)).toEqual(["Finished"]);
   });
 });

@@ -1468,4 +1468,89 @@ describe("activity detail fields (1011)", () => {
     // An older server answers with the item alone.
     expect(decodeResult({ item: null })).toEqual({ item: null });
   });
+
+  it("decodes OrchestrationV2ThreadShell with optional bounded lifecycleSummary and without it", () => {
+    const baseShell = {
+      createdBy: "user",
+      creationSource: "web",
+      id: "thread-1",
+      projectId: "project-1",
+      title: "Thread",
+      providerInstanceId: "codex",
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5-codex" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: "thread-1" },
+      forkedFrom: null,
+      activeProviderThreadId: "provider-thread-1",
+      latestRunId: "run-1",
+      activeRunId: null,
+      status: "completed",
+      pendingRuntimeRequest: null,
+      latestVisibleMessage: null,
+      latestUserMessageAt: null,
+      hasActionableProposedPlan: false,
+      itemCount: 0,
+      visibleItemCount: 0,
+      createdAt: now,
+      updatedAt: now,
+      archivedAt: null,
+      settledOverride: null,
+      settledAt: null,
+      deletedAt: null,
+    };
+    const withoutSummary = decodeOrchestrationV2ThreadShell(baseShell);
+    expect(withoutSummary.lifecycleSummary).toBeUndefined();
+
+    const summary = {
+      runId: "run-1",
+      acceptanceRevision: "run-1",
+      requestedAt: "2026-10-25T00:00:00.000Z",
+      recordedAt: "2026-10-25T01:00:00.000Z",
+      validUntil: "2026-10-26T00:00:00.000Z",
+      kind: "code" as const,
+      scope: "Ship status alignment",
+      reportedBy: "thread:worker",
+      gates: {
+        push: "verified" as const,
+        merge: "verified" as const,
+        deployment: "pending" as const,
+        deliverable: "verified" as const,
+        verification: "verified" as const,
+      },
+      pendingGates: [{ gate: "deployment" as const, reason: "Waiting for release train" }],
+      obligations: [
+        {
+          kind: "deployment" as const,
+          reason: "Waiting for release window",
+          owner: "thread:release-owner",
+          nextEvent: "Release receipt",
+          needsUserOutput: false,
+        },
+      ],
+      obligationCount: 1,
+      goalObligations: [],
+      goalObligationCount: 0,
+    };
+    const withSummary = decodeOrchestrationV2ThreadShell({
+      ...baseShell,
+      lifecycleSummary: summary,
+    });
+    expect(withSummary.lifecycleSummary).toEqual(summary);
+
+    const codecJson = Schema.toCodecJson(OrchestrationV2ThreadShell);
+    const encoded = Schema.encodeSync(codecJson)(withSummary);
+    const decoded = Schema.decodeUnknownSync(codecJson)(encoded);
+    expect(decoded.lifecycleSummary).toEqual(summary);
+
+    // Simulate a prior client decoder that does not declare lifecycleSummary at all.
+    const priorShellSchema = OrchestrationV2ThreadShell.mapFields(
+      ({ lifecycleSummary: _omitted, ...priorFields }) => priorFields,
+    );
+    const priorDecoded = Schema.decodeUnknownSync(Schema.toCodecJson(priorShellSchema))(encoded);
+    expect(priorDecoded.id).toBe(withSummary.id);
+    expect("lifecycleSummary" in priorDecoded).toBe(false);
+  });
 });

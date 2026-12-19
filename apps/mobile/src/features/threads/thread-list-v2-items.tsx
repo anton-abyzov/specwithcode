@@ -53,6 +53,7 @@ import {
   resolveThreadListV2SnoozeMenuSelection,
   threadHasUnseenCompletion,
   resolveThreadListV2Status,
+  resolveThreadListV2StatusDetail,
   resolveThreadListV2ProviderDrivers,
   resolveThreadListV2SwipeActions,
   type ThreadListV2Status,
@@ -79,6 +80,10 @@ const STATUS_LABEL_BY_STATUS: Partial<
   waiting: { label: "Waiting", className: "text-adaptive-sky-600-400" },
   failed: { label: "Failed", className: "text-danger-foreground" },
   limited: { label: "Limited", className: "text-warning-foreground" },
+  stopped: { label: "Stopped", className: "text-foreground-secondary" },
+  planned: { label: "Planned", className: "text-foreground-secondary" },
+  paused: { label: "Paused", className: "text-foreground-secondary" },
+  unknown: { label: "Unknown", className: "text-foreground-tertiary" },
 };
 
 // Menus keep lifecycle and title regeneration together. Archive keeps its
@@ -477,6 +482,10 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       list's extraData — so the minute tick re-renders only rows whose
       displayed text moved. */
   readonly timeLabel: string;
+  /** Precomputed canonical status from the parent lifecycle clock. */
+  readonly status?: ThreadListV2Status;
+  /** Canonical recorded open-reason detail (reason, owner, next event, pending gate). */
+  readonly statusDetail?: string | null;
   /** Parent minute tick carried on the row's list item, present only when the
       row's menu offers snooze presets, so those menus refresh while mounted
       without invalidating every other row. */
@@ -600,9 +609,17 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const selected = props.selected === true;
   const rowAppearance = getThreadListV2RowAppearance(theme, sidebarPane, selected);
 
-  const status = resolveThreadListV2Status(thread, {
-    hasActiveDelegatedWork: props.hasActiveDelegatedWork,
-  });
+  const status =
+    props.status ??
+    resolveThreadListV2Status(thread, {
+      hasActiveDelegatedWork: props.hasActiveDelegatedWork,
+    });
+  const statusDetail =
+    props.statusDetail !== undefined
+      ? props.statusDetail
+      : resolveThreadListV2StatusDetail(thread, {
+          hasActiveDelegatedWork: props.hasActiveDelegatedWork,
+        });
   // "Done" marks a completion the user has not opened yet — same emerald
   // label as the web sidebar, sourced from the server-side visited watermark
   // so checking a thread on any device clears it everywhere.
@@ -1001,6 +1018,23 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       >
         {thread.title}
       </Text>
+      {statusDetail && status !== "failed" && status !== "limited" ? (
+        <Text
+          className={cn(
+            "mt-0.5 text-xs",
+            selected
+              ? selectedThreadRowColors.mutedForegroundClassName
+              : status === "input"
+                ? "text-adaptive-indigo-600-300"
+                : status === "unknown"
+                  ? "text-warning-foreground"
+                  : rowAppearance.mutedForegroundClassName,
+          )}
+          numberOfLines={1}
+        >
+          {statusDetail}
+        </Text>
+      ) : null}
       {props.searchMatch ? (
         <View className="mt-1">
           <ThreadSearchMatchExcerpt
@@ -1225,8 +1259,10 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
             )}
             style={{ fontFamily: MONO_FONT }}
           >
-            {snoozedRow && props.snoozeWakeLabelText !== undefined
-              ? props.snoozeWakeLabelText
+            {snoozedRow
+              ? props.snoozeWakeLabelText !== undefined
+                ? `Paused · ${props.snoozeWakeLabelText}`
+                : "Paused"
               : timeLabel}
           </Text>
         </View>

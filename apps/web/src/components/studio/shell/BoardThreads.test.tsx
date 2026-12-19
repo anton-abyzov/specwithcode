@@ -47,7 +47,7 @@ vi.mock("../../../studio/machineNickname", () => ({ useMachineNicknames: () => n
 const identity = (id: string) => ({ color: id === "host" ? "violet" : "teal" });
 vi.mock("../../../studio/machineIdentity", () => ({ useMachineIdentities: () => identity }));
 
-const { BOARD_THREAD_PAGES, useBoardThreads } = await import("./BoardThreads");
+const { BOARD_THREAD_PAGES, BoardThreadLines, useBoardThreads } = await import("./BoardThreads");
 
 const thread = (id: string, environmentId: string, extra: object = {}) =>
   ({
@@ -306,5 +306,46 @@ describe("useBoardThreads", () => {
     const prLine = lines.find((line) => line.thread.id === "pr-watch");
     expect(peerLine).toMatchObject({ tone: "background", status: "Waiting on Build pipeline" });
     expect(prLine).toMatchObject({ tone: "background", status: "Waiting on PR #42" });
+  });
+
+  it("renders Planned and Finished labels distinctly on Board cards without falling back to Idle", async () => {
+    runtime.links = new Map([
+      ["host:planned-1", "1957-board-alignment"],
+      ["host:finished-1", "1957-board-alignment"],
+    ]);
+    const threads = [
+      thread("planned-1", "host", {
+        title: "Planned work",
+        latestRun: null,
+        runtime: null,
+      }),
+      thread("finished-1", "host", {
+        title: "Finished unverified work",
+        latestRun: {
+          runId: "run-finished-1",
+          status: "completed",
+          startedAt: "2026-11-14T08:00:00Z",
+          completedAt: "2026-11-14T08:30:00Z",
+        },
+        runtime: { status: "completed", activeRunId: null },
+      }),
+    ];
+    await act(async () => root.render(<Probe threads={threads} />));
+    const entries = seen.byIncrement.get("1957-board-alignment") ?? [];
+    expect(entries).toHaveLength(2);
+    expect(entries.map((entry) => entry.canonicalState).sort()).toEqual(["finished", "planned"]);
+
+    await act(async () =>
+      root.render(<BoardThreadLines threads={entries} showMachine={false} onOpen={() => {}} />),
+    );
+    const statusLabels = [...container.querySelectorAll(".sws-board-thread-status")].map(
+      (node) => node.textContent,
+    );
+    expect(statusLabels.sort()).toEqual(["Finished", "Planned"]);
+    expect(container.textContent).not.toContain("Idle");
+    const ariaLabels = [...container.querySelectorAll("button")].map(
+      (node) => node.getAttribute("aria-label") ?? "",
+    );
+    expect(ariaLabels.join(" ")).not.toContain("Idle");
   });
 });

@@ -11,6 +11,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { ThreadDependencyTimeline } from "./ThreadDependencyTimeline";
+import { displayedDependencyNodes } from "./ThreadsPane";
 
 const NOW = Date.parse("2026-12-18T12:00:00Z");
 
@@ -164,5 +165,110 @@ describe("ThreadDependencyTimeline", () => {
     const overflow = container.querySelector("[data-dependency-timeline-overflow]");
     expect(overflow).not.toBeNull();
     expect(overflow?.textContent).toContain("Showing 40 of 45 threads");
+  });
+});
+
+describe("displayedDependencyNodes", () => {
+  it("surfaces a clickable inactive failed or stopped peer chip with its cause behind an open obligation", () => {
+    const failedPeer = makeThread("peer-fail", "Failed Build Peer", {
+      runtime: { status: "failed", activeRunId: null, lastError: "Provider quota exceeded" },
+      latestRun: {
+        runId: "r-fail",
+        status: "failed",
+        requestedAt: "2026-12-18T11:40:00Z",
+        startedAt: "2026-12-18T11:40:00Z",
+        completedAt: "2026-12-18T11:45:00Z",
+        assistantMessageId: null,
+      },
+    });
+    const stoppedPeer = makeThread("peer-stop", "Held Release Peer", {
+      heldQueuedCount: 2,
+      runtime: { status: "completed", activeRunId: null },
+      latestRun: {
+        runId: "r-stop",
+        status: "completed",
+        requestedAt: "2026-12-18T11:40:00Z",
+        startedAt: "2026-12-18T11:40:00Z",
+        completedAt: "2026-12-18T11:46:00Z",
+        assistantMessageId: null,
+      },
+    });
+
+    const makeSource = (id: string, peerId: string) =>
+      makeThread(id, `Source ${id}`, {
+        runtime: { status: "completed", activeRunId: null },
+        latestRun: {
+          runId: "r-src",
+          status: "completed",
+          requestedAt: "2026-12-18T11:40:00Z",
+          startedAt: "2026-12-18T11:40:00Z",
+          completedAt: "2026-12-18T11:48:00Z",
+          assistantMessageId: null,
+        },
+        lifecycleSummary: {
+          runId: "r-src",
+          acceptanceRevision: "r-src",
+          requestedAt: "2026-12-18T11:40:00Z",
+          recordedAt: "2026-12-18T11:50:00Z",
+          validUntil: "2026-12-18T14:00:00Z",
+          kind: "code",
+          scope: "Build",
+          reportedBy: "worker",
+          gates: {
+            push: "verified",
+            merge: "verified",
+            deployment: "pending",
+            deliverable: "verified",
+            verification: "verified",
+          },
+          pendingGates: [],
+          obligations: [
+            {
+              kind: "dependency",
+              reason: "Awaiting peer output",
+              owner: peerId,
+              nextEvent: `Receive artifact from ${peerId}`,
+              needsUserOutput: false,
+            },
+          ],
+          obligationCount: 1,
+          goalObligations: [],
+          goalObligationCount: 0,
+        },
+      });
+
+    const srcFail = makeSource("src-fail", "peer-fail");
+    const srcStop = makeSource("src-stop", "peer-stop");
+
+    const graph = buildThreadDependencyGraph({
+      roots: [srcFail, srcStop],
+      shells: [srcFail, srcStop, failedPeer, stoppedPeer],
+      nowMs: NOW,
+    });
+
+    const failDisplayed = displayedDependencyNodes(graph.get("host:src-fail"));
+    expect(failDisplayed.chain).toBe(true);
+    expect(failDisplayed.nodes).toHaveLength(2);
+    expect(failDisplayed.nodes[0]).toMatchObject({ kind: "external_wait", status: "waiting" });
+    expect(failDisplayed.nodes[1]).toMatchObject({
+      kind: "thread_wait",
+      status: "failed",
+      threadId: "peer-fail",
+      environmentId: "host",
+      label: "Failed Build Peer",
+    });
+    expect(failDisplayed.nodes[1]?.detail).toContain("Provider quota exceeded");
+
+    const stopDisplayed = displayedDependencyNodes(graph.get("host:src-stop"));
+    expect(stopDisplayed.chain).toBe(true);
+    expect(stopDisplayed.nodes).toHaveLength(2);
+    expect(stopDisplayed.nodes[1]).toMatchObject({
+      kind: "thread_wait",
+      status: "stopped",
+      threadId: "peer-stop",
+      environmentId: "host",
+      label: "Held Release Peer",
+    });
+    expect(stopDisplayed.nodes[1]?.detail).toContain("2 queued messages held");
   });
 });

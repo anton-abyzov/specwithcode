@@ -5,6 +5,34 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { logicalProjectThreads } from "./projectDomain";
 import { projectThreadGroup } from "./projectWorkspaceModel";
+
+type ThreadGroup = ReturnType<typeof projectThreadGroup>;
+
+/**
+ * The shared iOS fixture still uses the legacy 5-group taxonomy where Failed,
+ * Stopped, Planned, and Finished collapse into "Idle". Web classifies those
+ * into the 9 canonical groups; map them back when checking iPhone parity.
+ */
+function legacyIphoneGroup(group: ThreadGroup): string {
+  switch (group) {
+    case "Failed":
+    case "Stopped":
+    case "Planned":
+    case "Finished":
+      return "Idle";
+    case "Unknown":
+      return "Offline";
+    default:
+      return group;
+  }
+}
+
+const CANONICAL_ATTENTION_GROUPS: Readonly<Record<string, ThreadGroup>> = {
+  "provider failure": "Failed",
+  "interrupted with an empty queue": "Stopped",
+  "held after Stop": "Stopped",
+  "handed off after a limit": "Failed",
+};
 import { modelLabel, type ProviderNameSource } from "./shellModel";
 
 // One project's thread list, shared with the iPhone
@@ -86,7 +114,9 @@ describe("thread list, shared cases", () => {
       threads.find((thread) => thread.id === "thr_login")!,
       input,
     );
-    expect(projectThreadGroup(row)).toBe(input.group);
+    const group = projectThreadGroup(row);
+    expect(group).toBe(CANONICAL_ATTENTION_GROUPS[input.name] ?? input.group);
+    expect(legacyIphoneGroup(group)).toBe(input.group);
   });
 
   it("lists the threads the iPhone lists", () => {
@@ -101,7 +131,9 @@ describe("thread list, shared cases", () => {
   it.each(threads.filter((thread) => thread.listed))("groups and labels $name", (thread) => {
     const row = listed.find((candidate) => candidate.id === thread.id);
     expect(row).toBeDefined();
-    expect(projectThreadGroup(row!)).toBe(thread.group);
+    const group = projectThreadGroup(row!);
+    expect(group).toBe(thread.group === "Idle" ? "Planned" : thread.group);
+    expect(legacyIphoneGroup(group)).toBe(thread.group);
     expect(
       modelLabel(providers.get(thread.provider) ?? null, thread.provider, thread.model).full,
     ).toBe(thread.label);

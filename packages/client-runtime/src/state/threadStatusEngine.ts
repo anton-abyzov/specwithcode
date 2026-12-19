@@ -26,17 +26,80 @@ import {
   type AttentionRoot,
 } from "./projectAttention.ts";
 import { threadLostWork, type ThreadDelegationState } from "./threadDelegation.ts";
+import {
+  detectOomFailure,
+  evaluateLifecycleSummary,
+  extractLifecycleThreadRefs,
+  formatObligationDetail,
+  formatObligationWaitLabel,
+  formatRunFailureReason,
+  GATE_LABELS,
+  isThreadPaused,
+} from "./threadLifecycleStatus.ts";
+
+export {
+  detectOomFailure,
+  evaluateLifecycleSummary,
+  extractLifecycleThreadRefs,
+  formatObligationDetail,
+  formatObligationWaitLabel,
+  formatRunFailureReason,
+  GATE_LABELS,
+  isThreadPaused,
+} from "./threadLifecycleStatus.ts";
+
+export const CANONICAL_THREAD_STATES = [
+  "needs_you",
+  "working",
+  "waiting",
+  "failed",
+  "stopped",
+  "planned",
+  "paused",
+  "unknown",
+  "finished",
+  "resolved",
+] as const;
+
+export type CanonicalThreadState = (typeof CANONICAL_THREAD_STATES)[number];
 
 export const CANONICAL_THREAD_GROUPS = [
   "Needs you",
   "Working",
   "Waiting",
-  "Offline",
-  "Idle",
+  "Failed",
+  "Stopped",
+  "Planned",
+  "Unknown",
+  "Finished",
   "Resolved",
 ] as const;
 
 export type CanonicalThreadGroup = (typeof CANONICAL_THREAD_GROUPS)[number];
+
+export function canonicalStateToGroup(state: CanonicalThreadState): CanonicalThreadGroup {
+  switch (state) {
+    case "needs_you":
+      return "Needs you";
+    case "working":
+      return "Working";
+    case "waiting":
+      return "Waiting";
+    case "failed":
+      return "Failed";
+    case "stopped":
+      return "Stopped";
+    case "planned":
+    case "paused":
+      return "Planned";
+    case "unknown":
+      return "Unknown";
+    case "finished":
+      return "Finished";
+    case "resolved":
+      return "Resolved";
+  }
+}
 
 export type IdleReasonKind =
   | "failed"
@@ -44,8 +107,14 @@ export type IdleReasonKind =
   | "stalled"
   | "held"
   | "stopped"
+  | "planned"
+  | "paused"
+  | "unknown"
+  | "expired_receipt"
+  | "superseded_receipt"
   | "ready_to_resolve"
   | "unread_results"
+  | "unverified_finished"
   | "quiet";
 
 export interface IdleReasonDetail {
@@ -73,6 +142,8 @@ export type DependencyNodeStatus =
   | "failed"
   | "stalled"
   | "stopped"
+  | "paused"
+  | "planned"
   | "completed"
   | "unknown";
 
@@ -112,49 +183,34 @@ export interface CanonicalThreadStatusInput {
   readonly delegation?: ThreadDelegationState | undefined;
   readonly runningSubagents?: number | undefined;
   readonly dependencies?: ThreadDependencySummary | undefined;
+  /** Clock timestamp for evaluating snooze and receipt freshness (defaults to Date.now()). */
+  readonly nowMs?: number | undefined;
 }
 
 export interface CanonicalThreadStatus {
+  readonly state: CanonicalThreadState;
   readonly group: CanonicalThreadGroup;
-  /** Non-null when `group === "Idle"`, explaining why the thread sits in Idle. */
+  /** Concise human-readable status label shared across Threads, Board, Sidebar, Overview, and Mobile. */
+  readonly label: string;
+  /** Longer tooltip/hover explanation when available. */
+  readonly detail: string | null;
+  /** Recorded owner for an open obligation or pending gate, if any. */
+  readonly owner: string | null;
+  /** Recorded root cause / reason for an open obligation or pending gate, if any. */
+  readonly rootCause: string | null;
+  /** True when finished with verified/merged/all-done/scoped-exempt evidence ready for explicit Resolve. */
+  readonly readyToResolve: boolean;
+  /** Non-null for non-working states carrying a structured reason/detail badge. */
   readonly idleReason: IdleReasonDetail | null;
-  /** Non-null when `group === "Waiting"`, naming the primary dependency wait. */
+  /** Non-null when waiting (or working with dependencies), naming the primary dependency wait. */
   readonly waitLabel: string | null;
   /** True when the thread's own run is actively generating/executing (not merely waiting). */
   readonly ownWorking: boolean;
-  /** True when the thread waits on another thread, subagent, workflow, CI, or PR watch. */
+  /** True when the thread waits on another thread, subagent, workflow, CI, PR watch, or recorded obligation. */
   readonly waitingOnDependencies: boolean;
 }
 
 const MAX_DEPENDENCY_DEPTH = 8;
-
-const EXPLICIT_OOM_PATTERN =
-  /\b(?:ENOMEM|OOM(?:Killed)?|out of memory|exit(?:ed with)? code 137|heap out of memory|(?:heap|memory|js|v8|wasm)\s+allocation failed|memory limit(?: exceeded)?)\b/iu;
-const SIGKILL_OOM_CONTEXT_PATTERN =
-  /(?:\b(?:oom|memory|ram|heap)\b.*\b(?:SIGKILL|killed by signal 9|signal 9)\b|\b(?:SIGKILL|killed by signal 9|signal 9)\b.*\b(?:oom|memory|ram|heap)\b)/iu;
-const TIMEOUT_ERROR_PATTERN = /\b(?:timeout|timed out|deadline exceeded)\b/iu;
-
-/** True when a provider/runtime error message indicates an out-of-memory / RAM crash. */
-export function detectOomFailure(lastError: string | null | undefined): boolean {
-  if (typeof lastError !== "string") return false;
-  if (EXPLICIT_OOM_PATTERN.test(lastError)) return true;
-  return SIGKILL_OOM_CONTEXT_PATTERN.test(lastError) && !TIMEOUT_ERROR_PATTERN.test(lastError);
-}
-
-/**
- * Concise, human-readable failure reason for tooltips and error cues.
- * Surfaces expired sign-in and out-of-memory crashes clearly.
- */
-export function formatRunFailureReason(lastError: string | null | undefined): string | null {
-  const text = lastError?.replace(/\s+/gu, " ").trim();
-  if (!text) return null;
-  if (/token_expired|token is expired|401 Unauthorized/iu.test(text))
-    return "The provider's sign-in expired. Sign in again on that machine.";
-  if (detectOomFailure(text))
-    return "Out of memory (RAM limit). Close unused sessions or retry on a machine with more memory.";
-  const sentence = text.replace(/^Provider error after \d+\/\d+ retries:\s*/iu, "");
-  return sentence.length > 140 ? `${sentence.slice(0, 139).trimEnd()}…` : sentence;
-}
 
 /** True when the thread's latest run was explicitly stopped/cancelled/interrupted and is not active. */
 export function isThreadStopped(
@@ -162,7 +218,7 @@ export function isThreadStopped(
 ): boolean {
   if (threadRuntimeIsActive(thread.runtime)) return false;
   if (thread.runtime?.status === "failed") return false;
-  const status = thread.latestRun?.status;
+  const status = thread.latestRun?.status ?? thread.runtime?.status;
   return status === "cancelled" || status === "interrupted";
 }
 
@@ -270,6 +326,8 @@ export function hasReportedDependencyWait(thread: {
 export function resolveIdleReason(
   thread: EnvironmentThreadShell,
   delegation?: ThreadDelegationState,
+  // @effect-diagnostics-next-line globalDate:off
+  nowMs: number = Date.now(),
 ): IdleReasonDetail {
   if (thread.runtime?.status === "failed") {
     if (thread.runtime.lastErrorClass === "usage_limit") {
@@ -322,6 +380,20 @@ export function resolveIdleReason(
       detail: "Run was stopped before completion. Continue or resolve when ready.",
     };
   }
+  if (isThreadPaused(thread, nowMs)) {
+    return {
+      kind: "paused",
+      label: "Paused",
+      detail: "Thread is snoozed until its scheduled wake time.",
+    };
+  }
+  if (thread.latestRun === null) {
+    return {
+      kind: "planned",
+      label: "Planned",
+      detail: "Thread has not run yet.",
+    };
+  }
   const unread = delegation?.unread ?? [];
   if (unread.length > 0) {
     return {
@@ -331,6 +403,22 @@ export function resolveIdleReason(
           ? `Result not read: ${unread[0]!.title}`
           : `${unread.length} results not read`,
       detail: unread.map((entry) => entry.title).join(", "),
+    };
+  }
+  const lifecycle = evaluateLifecycleSummary(thread, nowMs);
+  if (lifecycle?.kind === "scoped_ready") {
+    return {
+      kind: "ready_to_resolve",
+      label: "Ready to resolve · deployment N/A",
+      detail:
+        "Push, merge, deliverable, and verification are verified; deployment is marked not applicable for this thread's scope. Resolve when ready.",
+    };
+  }
+  if (lifecycle?.kind === "verified_unsettled") {
+    return {
+      kind: "ready_to_resolve",
+      label: "Ready to resolve",
+      detail: `Delivery verified: ${lifecycle.summary.scope}. Resolve when ready.`,
     };
   }
   if (thread.latestRun?.status === "completed") {
@@ -353,7 +441,11 @@ export function resolveIdleReason(
       };
     }
   }
-  return { kind: "quiet", label: "Idle", detail: null };
+  return {
+    kind: "unverified_finished",
+    label: "Finished, not resolved",
+    detail: "Latest run finished with no recorded delivery receipt. Review or resolve when ready.",
+  };
 }
 
 function firstPrWatchLabel(links: readonly ThreadPullRequestLink[]): string | null {
@@ -363,47 +455,83 @@ function firstPrWatchLabel(links: readonly ThreadPullRequestLink[]): string | nu
   return `Waiting on ${links.length} PRs`;
 }
 
+function makeStatus(
+  state: CanonicalThreadState,
+  fields: {
+    readonly label: string;
+    readonly detail?: string | null;
+    readonly owner?: string | null;
+    readonly rootCause?: string | null;
+    readonly readyToResolve?: boolean;
+    readonly idleReason?: IdleReasonDetail | null;
+    readonly waitLabel?: string | null;
+    readonly ownWorking?: boolean;
+    readonly waitingOnDependencies?: boolean;
+  },
+): CanonicalThreadStatus {
+  return {
+    state,
+    group: canonicalStateToGroup(state),
+    label: fields.label,
+    detail: fields.detail ?? null,
+    owner: fields.owner ?? null,
+    rootCause: fields.rootCause ?? null,
+    readyToResolve: fields.readyToResolve ?? false,
+    idleReason: fields.idleReason ?? null,
+    waitLabel: fields.waitLabel ?? null,
+    ownWorking: fields.ownWorking ?? false,
+    waitingOnDependencies: fields.waitingOnDependencies ?? false,
+  };
+}
+
 /**
  * Single canonical classifier for all Persi surfaces.
  *
  * Precedence:
- * 1. Archived -> Resolved
- * 2. Host unreachable/offline -> Resolved (if settled) else Offline
- * 3. Owner-only attention actions (or lifted subagent person-asks) -> Needs you
- * 4. Settled override -> Resolved
- * 5. Failed run (non-usage_limit) -> Idle (failed)
- * 6. Active own turn (`preparing`/`queued`/`starting`/`running`) -> Working
- *    (note: `runtime.status === "waiting"` is waiting on a dependency, so it goes to Waiting)
- * 7. Active dependency wait (subagents, peer thread, workflow, background work,
- *    reportedWait, watched open PR) -> Waiting
- * 8. Otherwise -> Idle (with specific idleReason: stalled, held, stopped,
- *    unread_results, ready_to_resolve, or quiet)
+ * 1. Archived -> resolved
+ * 2. Host unreachable/offline -> resolved (if settled) else unknown (Offline / Sign-in required)
+ * 3. Live owner-only attention actions (or lifted subagent person-asks) -> needs_you
+ * 4. Settled override -> resolved
+ * 5. Failed run -> failed
+ * 6. Held queue -> stopped
+ * 7. Active own turn -> working
+ * 8. Stopped/interrupted run (without live background/child wait) -> stopped (Stop preserved)
+ * 9. Persisted lifecycleSummary (goal obligations, current receipt obligations/gates,
+ *    expired/superseded receipts) -> needs_you (strictly needsUserOutput === true),
+ *    stopped, unknown, or waiting (with owner, rootCause, waitLabel)
+ * 10. Live dependencies or recorded lifecycle waits -> waiting
+ * 11. Stalled delegation / lost background work -> failed
+ * 12. Snoozed -> paused (group Planned)
+ * 13. Never started (latestRun === null) -> planned (group Planned)
+ * 14. Completed / unread results / ready_to_resolve (incl. scoped deployment N/A) -> finished
  */
 export function classifyCanonicalThreadStatus(
   input: CanonicalThreadStatusInput,
 ): CanonicalThreadStatus {
   const { thread, attentionRoot, delegation, dependencies } = input;
+  // @effect-diagnostics-next-line globalDate:off
+  const nowMs = input.nowMs ?? Date.now();
   if (thread.archivedAt !== null) {
-    return {
-      group: "Resolved",
-      idleReason: null,
-      waitLabel: null,
-      ownWorking: false,
-      waitingOnDependencies: false,
-    };
+    return makeStatus("resolved", { label: "Resolved" });
   }
   const offline =
     input.hostOffline === true ||
     (attentionRoot !== undefined &&
       (attentionRoot.freshness === "offline" || attentionRoot.freshness === "unauthorized"));
   if (offline) {
-    return {
-      group: thread.settledOverride === "settled" ? "Resolved" : "Offline",
-      idleReason: null,
-      waitLabel: null,
-      ownWorking: false,
-      waitingOnDependencies: false,
-    };
+    if (thread.settledOverride === "settled") {
+      return makeStatus("resolved", { label: "Resolved" });
+    }
+    const label = attentionRoot?.freshness === "unauthorized" ? "Sign-in required" : "Offline";
+    const detail =
+      attentionRoot?.freshness === "unauthorized"
+        ? "Host requires sign-in before status can be refreshed."
+        : "Host is currently unreachable.";
+    return makeStatus("unknown", {
+      label,
+      detail,
+      idleReason: { kind: "unknown", label, detail },
+    });
   }
 
   const coordinatorThreadId = input.coordinatorThreadId ?? null;
@@ -413,49 +541,35 @@ export function classifyCanonicalThreadStatus(
       observeProjectThread(thread, "live", question !== null, coordinatorThreadId),
     ).length > 0;
   if (ownNeedsYou || (attentionRoot?.actions.length ?? 0) > 0) {
-    return {
-      group: "Needs you",
-      idleReason: null,
-      waitLabel: null,
-      ownWorking: false,
-      waitingOnDependencies: false,
-    };
+    return makeStatus("needs_you", { label: "Needs you" });
   }
 
   if (thread.settledOverride === "settled") {
-    return {
-      group: "Resolved",
-      idleReason: null,
-      waitLabel: null,
-      ownWorking: false,
-      waitingOnDependencies: false,
-    };
+    return makeStatus("resolved", { label: "Resolved" });
   }
 
-  // Non-usage_limit failures stay out of Working/Waiting/Needs you and carry an explicit failure reason.
   if (thread.runtime?.status === "failed") {
-    return {
-      group: "Idle",
-      idleReason: resolveIdleReason(thread, delegation),
-      waitLabel: null,
-      ownWorking: false,
-      waitingOnDependencies: false,
-    };
+    const reason = resolveIdleReason(thread, delegation, nowMs);
+    return makeStatus("failed", {
+      label: reason.label,
+      detail: reason.detail,
+      idleReason: reason,
+    });
+  }
+
+  if (isThreadHeldIdle(thread)) {
+    const reason = resolveIdleReason(thread, delegation, nowMs);
+    return makeStatus("stopped", {
+      label: reason.label,
+      detail: reason.detail,
+      idleReason: reason,
+    });
   }
 
   const runtimeStatus = thread.runtime?.status ?? null;
   const waitingOnPeerTool = isThreadWaitingOnPeerTool(thread);
   const isWaitingStep = runtimeStatus === "waiting" || waitingOnPeerTool;
   const isOwnActiveRun = threadRuntimeIsActive(thread.runtime) && !isWaitingStep;
-  if (isThreadHeldIdle(thread)) {
-    return {
-      group: "Idle",
-      idleReason: resolveIdleReason(thread, delegation),
-      waitLabel: null,
-      ownWorking: false,
-      waitingOnDependencies: false,
-    };
-  }
   const stopped = isThreadStopped(thread);
   const depWait = stopped ? threadBackgroundWait(thread) : threadDependencyWait(thread);
   const prWatches = activeWatchedPullRequests(thread);
@@ -467,7 +581,7 @@ export function classifyCanonicalThreadStatus(
   const attentionWait =
     !stopped && (attentionRoot?.waits?.length ?? 0) > 0 ? attentionRoot!.waits!.join(" · ") : null;
 
-  const waitingOnDependencies =
+  const liveWaiting =
     isWaitingStep ||
     childWorkingCount > 0 ||
     depWait !== null ||
@@ -476,16 +590,100 @@ export function classifyCanonicalThreadStatus(
     hasActiveDependencyNodes;
 
   if (isOwnActiveRun) {
-    return {
-      group: "Working",
-      idleReason: null,
+    return makeStatus("working", {
+      label: "Working",
       waitLabel: dependencies?.summaryLabel ?? depWait ?? null,
       ownWorking: true,
-      waitingOnDependencies,
-    };
+      waitingOnDependencies: liveWaiting,
+    });
   }
 
-  if (waitingOnDependencies) {
+  // Stop is preserved unless live child/background work is still running.
+  if (stopped && childWorkingCount === 0 && depWait === null) {
+    const reason = resolveIdleReason(thread, delegation, nowMs);
+    return makeStatus("stopped", {
+      label: reason.label,
+      detail: reason.detail,
+      idleReason: reason,
+    });
+  }
+
+  const lifecycle = stopped ? null : evaluateLifecycleSummary(thread, nowMs);
+  if (lifecycle?.kind === "stopped") {
+    const detail = formatObligationDetail(lifecycle.obligation);
+    return makeStatus("stopped", {
+      label: "Stopped",
+      detail,
+      owner: lifecycle.obligation.owner,
+      rootCause: lifecycle.obligation.reason,
+      idleReason: { kind: "stopped", label: "Stopped", detail },
+    });
+  }
+  if (lifecycle?.kind === "needs_you") {
+    return makeStatus("needs_you", {
+      label: "Needs you",
+      detail: formatObligationDetail(lifecycle.obligation),
+      owner: lifecycle.obligation.owner,
+      rootCause: lifecycle.obligation.reason,
+    });
+  }
+  if (lifecycle?.kind === "unknown") {
+    const detail = formatObligationDetail(lifecycle.obligation);
+    return makeStatus("unknown", {
+      label: "Unknown",
+      detail,
+      owner: lifecycle.obligation.owner,
+      rootCause: lifecycle.obligation.reason,
+      idleReason: { kind: "unknown", label: "Unknown", detail },
+    });
+  }
+  if (lifecycle?.kind === "expired") {
+    const detail = `Recorded by ${lifecycle.summary.reportedBy}. Delivery evidence expired and needs a fresh check.`;
+    return makeStatus("unknown", {
+      label: "Receipt expired",
+      detail,
+      owner: lifecycle.summary.reportedBy,
+      idleReason: { kind: "expired_receipt", label: "Receipt expired", detail },
+    });
+  }
+  if (lifecycle?.kind === "superseded") {
+    const detail = `Recorded for an earlier turn by ${lifecycle.summary.reportedBy}. Record fresh evidence or resolve when verified.`;
+    return makeStatus("unknown", {
+      label: "Receipt superseded",
+      detail,
+      owner: lifecycle.summary.reportedBy,
+      idleReason: { kind: "superseded_receipt", label: "Receipt superseded", detail },
+    });
+  }
+
+  const hasRecordedWait =
+    lifecycle?.kind === "waiting_obligation" || lifecycle?.kind === "waiting_gate";
+
+  if (liveWaiting || hasRecordedWait) {
+    const recordedWaitLabel =
+      lifecycle?.kind === "waiting_obligation"
+        ? formatObligationWaitLabel(lifecycle.obligation, lifecycle.count)
+        : lifecycle?.kind === "waiting_gate"
+          ? `Waiting on ${GATE_LABELS[lifecycle.gate.gate]}: ${lifecycle.gate.reason}`
+          : null;
+    const owner =
+      lifecycle?.kind === "waiting_obligation"
+        ? lifecycle.obligation.owner
+        : lifecycle?.kind === "waiting_gate"
+          ? lifecycle.reportedBy
+          : null;
+    const rootCause =
+      lifecycle?.kind === "waiting_obligation"
+        ? lifecycle.obligation.reason
+        : lifecycle?.kind === "waiting_gate"
+          ? lifecycle.gate.reason
+          : null;
+    const detail =
+      lifecycle?.kind === "waiting_obligation"
+        ? formatObligationDetail(lifecycle.obligation)
+        : lifecycle?.kind === "waiting_gate"
+          ? `${GATE_LABELS[lifecycle.gate.gate]} gate pending: ${lifecycle.gate.reason}`
+          : null;
     const waitLabel =
       dependencies?.summaryLabel ??
       (childWorkingCount > 0
@@ -493,29 +691,60 @@ export function classifyCanonicalThreadStatus(
           ? `Waiting on ${delegation?.working[0]?.title ?? "1 thread"}`
           : `Waiting on ${childWorkingCount} threads`
         : null) ??
+      recordedWaitLabel ??
       depWait ??
       attentionWait ??
       firstPrWatchLabel(prWatches) ??
       (waitingOnPeerTool
-        ? (thread.activeWork?.label ?? thread.source?.activeWork?.label ?? "Waiting on thread")
+        ? (thread.activeWork?.label ??
+          thread.source?.activeWork?.label ??
+          "Waiting on another thread")
         : null) ??
       "Waiting for background work";
-    return {
-      group: "Waiting",
-      idleReason: null,
+    return makeStatus("waiting", {
+      label: waitLabel,
+      detail,
+      owner,
+      rootCause,
       waitLabel,
-      ownWorking: false,
       waitingOnDependencies: true,
-    };
+    });
   }
 
-  return {
-    group: "Idle",
-    idleReason: resolveIdleReason(thread, delegation),
-    waitLabel: null,
-    ownWorking: false,
-    waitingOnDependencies: false,
-  };
+  if ((delegation?.stalled.length ?? 0) > 0 || threadLostWork(thread) !== null) {
+    const reason = resolveIdleReason(thread, delegation, nowMs);
+    return makeStatus("failed", {
+      label: reason.label,
+      detail: reason.detail,
+      idleReason: reason,
+    });
+  }
+
+  if (isThreadPaused(thread, nowMs)) {
+    const reason = resolveIdleReason(thread, delegation, nowMs);
+    return makeStatus("paused", {
+      label: reason.label,
+      detail: reason.detail,
+      idleReason: reason,
+    });
+  }
+
+  if (thread.latestRun === null) {
+    const reason = resolveIdleReason(thread, delegation, nowMs);
+    return makeStatus("planned", {
+      label: reason.label,
+      detail: reason.detail,
+      idleReason: reason,
+    });
+  }
+
+  const reason = resolveIdleReason(thread, delegation, nowMs);
+  return makeStatus("finished", {
+    label: reason.label,
+    detail: reason.detail,
+    readyToResolve: reason.kind === "ready_to_resolve",
+    idleReason: reason,
+  });
 }
 
 // ── Multi-hop Dependency Graph ───────────────────────────────────────────────
@@ -557,18 +786,90 @@ function classifyDependencyShellStatus(
       : "working";
   }
   if (threadLostWork(thread) !== null) return "stalled";
-  if (isThreadStopped(thread) || subStatus === "cancelled" || subStatus === "interrupted")
+  if (
+    isThreadStopped(thread) ||
+    (thread.heldQueuedCount ?? 0) > 0 ||
+    subStatus === "cancelled" ||
+    subStatus === "interrupted"
+  )
     return "stopped";
   if (
     !isThreadHeldIdle(thread) &&
     (threadDependencyWait(thread) !== null || activeWatchedPullRequests(thread).length > 0)
   )
     return "waiting";
+  if (!isThreadHeldIdle(thread) && nowMs !== undefined) {
+    const lifecycle = evaluateLifecycleSummary(thread, nowMs);
+    if (lifecycle?.kind === "needs_you") return "needs_you";
+    if (lifecycle?.kind === "stopped") return "stopped";
+    if (
+      lifecycle?.kind === "unknown" ||
+      lifecycle?.kind === "expired" ||
+      lifecycle?.kind === "superseded"
+    )
+      return "unknown";
+    if (lifecycle?.kind === "waiting_obligation" || lifecycle?.kind === "waiting_gate")
+      return "waiting";
+  }
+  if (nowMs !== undefined && isThreadPaused(thread, nowMs)) return "paused";
+  if (
+    thread.latestRun === null &&
+    (thread.runtime === null || thread.runtime.status === "idle") &&
+    thread.source?.nativeSubagentStatus !== "completed"
+  )
+    return "planned";
   return "completed";
 }
 
 function isDependencyStatusActive(status: DependencyNodeStatus): boolean {
   return status === "working" || status === "waiting" || status === "needs_you";
+}
+
+function dependencyTargetDetail(
+  target: EnvironmentThreadShell,
+  rawStatus: DependencyNodeStatus,
+  unreachable: ReadonlySet<string> | undefined,
+  nowMs: number,
+): string | null {
+  if (rawStatus === "failed") {
+    return target.runtime?.lastError
+      ? formatRunFailureReason(target.runtime.lastError)
+      : "Run failed.";
+  }
+  if (rawStatus === "stopped") {
+    const targetLifecycle = evaluateLifecycleSummary(target, nowMs);
+    if (targetLifecycle?.kind === "stopped")
+      return formatObligationDetail(targetLifecycle.obligation);
+    if (target.runtime?.lastError) return formatRunFailureReason(target.runtime.lastError);
+    return resolveIdleReason(target, undefined, nowMs).detail;
+  }
+  if (rawStatus === "paused" || rawStatus === "planned") {
+    return resolveIdleReason(target, undefined, nowMs).detail;
+  }
+  if (rawStatus === "stalled") {
+    const lost = threadLostWork(target);
+    if (lost !== null) return `Background work (${lost}) was interrupted by a restart or update.`;
+    const health = threadRunHealth(target, nowMs);
+    return health?.state === "stalled"
+      ? `No activity for ${Math.max(1, Math.round(health.idleMs / 60_000))}m.`
+      : "Run stalled.";
+  }
+  if (rawStatus === "unknown") {
+    if (unreachable?.has(target.environmentId)) return "Machine offline.";
+    const tl = evaluateLifecycleSummary(target, nowMs);
+    if (tl?.kind === "unknown") return formatObligationDetail(tl.obligation);
+    if (tl?.kind === "expired") return "Delivery evidence expired.";
+    if (tl?.kind === "superseded") return "Delivery evidence superseded by a newer turn.";
+    return "Status unknown.";
+  }
+  if (rawStatus === "completed") {
+    return target.archivedAt !== null
+      ? "Archived."
+      : target.settledOverride === "settled"
+        ? "Resolved."
+        : "Completed.";
+  }
+  return null;
 }
 
 function defaultIsSubagent(
@@ -649,6 +950,7 @@ export function buildThreadDependencyGraph(input: {
 
     const nodes: ThreadDependencyNode[] = [];
     const visitedThreads = new Set<string>([rootKey]);
+    const preserveInactiveNodeKeys = new Set<string>();
 
     const walk = (current: EnvironmentThreadShell, parentNodeKey: string, depth: number) => {
       if (depth > MAX_DEPENDENCY_DEPTH) return;
@@ -804,6 +1106,166 @@ export function buildThreadDependencyGraph(input: {
         });
       }
 
+      // 4b. Recorded lifecycle obligations & pending gates (parsing thread refs into the chain)
+      if (
+        current.archivedAt === null &&
+        current.deletedAt === null &&
+        current.settledOverride !== "settled" &&
+        !isThreadStopped(current) &&
+        !isThreadHeldIdle(current) &&
+        current.runtime?.status !== "failed" &&
+        !threadRuntimeIsActive(current.runtime)
+      ) {
+        const lifecycle = evaluateLifecycleSummary(current, input.nowMs);
+        if (lifecycle?.kind === "waiting_obligation" || lifecycle?.kind === "needs_you") {
+          for (const [idx, obligation] of lifecycle.obligations.entries()) {
+            if (
+              obligation.kind === "stopped" ||
+              obligation.kind === "unknown" ||
+              obligation.needsUserOutput === true
+            ) {
+              continue;
+            }
+            const refs = [
+              ...extractLifecycleThreadRefs(obligation.owner),
+              ...extractLifecycleThreadRefs(obligation.nextEvent),
+            ];
+            const directOwnerTarget = resolvePeerShell(current, obligation.owner.trim());
+            const matchedRef =
+              directOwnerTarget?.id ??
+              refs.find((ref) => resolvePeerShell(current, ref) !== undefined) ??
+              refs[0] ??
+              null;
+            const target =
+              directOwnerTarget ?? (matchedRef ? resolvePeerShell(current, matchedRef) : undefined);
+            if (target) {
+              const targetKey = shellKey(target.environmentId, target.id);
+              const rawStatus = classifyDependencyShellStatus(
+                target,
+                undefined,
+                input.unreachable,
+                input.nowMs,
+              );
+              if (isDependencyStatusActive(rawStatus)) {
+                if (!visitedThreads.has(targetKey)) {
+                  visitedThreads.add(targetKey);
+                  const nodeKey = `obligation-thread:${currentKey}:${idx}:${targetKey}`;
+                  nodes.push({
+                    key: nodeKey,
+                    kind: "thread_wait",
+                    label: target.title || obligation.owner,
+                    status: rawStatus,
+                    depth,
+                    environmentId: target.environmentId,
+                    threadId: target.id,
+                    parentKey: parentNodeKey,
+                    startedAt:
+                      target.latestRun?.startedAt ??
+                      current.latestRun?.completedAt ??
+                      current.updatedAt,
+                    completedAt: null,
+                    detail: formatObligationDetail(obligation),
+                  });
+                  walk(target, nodeKey, depth + 1);
+                }
+              } else {
+                // Keep the source obligation open while preserving the peer's
+                // actual inactive status and root cause instead of rewriting it
+                // to "waiting".
+                const obligationNodeKey = `obligation-ext:${currentKey}:${idx}`;
+                nodes.push({
+                  key: obligationNodeKey,
+                  kind: "external_wait",
+                  label: `${obligation.owner}: ${obligation.reason}`,
+                  status: "waiting",
+                  depth,
+                  environmentId: null,
+                  threadId: null,
+                  parentKey: parentNodeKey,
+                  startedAt: current.latestRun?.completedAt ?? current.updatedAt,
+                  completedAt: null,
+                  detail: formatObligationDetail(obligation),
+                });
+                if (!visitedThreads.has(targetKey)) {
+                  visitedThreads.add(targetKey);
+                  const targetNodeKey = `obligation-thread:${currentKey}:${idx}:${targetKey}`;
+                  preserveInactiveNodeKeys.add(targetNodeKey);
+                  nodes.push({
+                    key: targetNodeKey,
+                    kind: "thread_wait",
+                    label: target.title || obligation.owner,
+                    status: rawStatus,
+                    depth: depth + 1,
+                    environmentId: target.environmentId,
+                    threadId: target.id,
+                    parentKey: obligationNodeKey,
+                    startedAt:
+                      target.latestRun?.startedAt ??
+                      current.latestRun?.completedAt ??
+                      current.updatedAt,
+                    completedAt:
+                      target.latestRun?.completedAt ??
+                      target.settledAt ??
+                      target.archivedAt ??
+                      null,
+                    detail: dependencyTargetDetail(
+                      target,
+                      rawStatus,
+                      input.unreachable,
+                      input.nowMs,
+                    ),
+                  });
+                  walk(target, targetNodeKey, depth + 2);
+                }
+              }
+            } else if (matchedRef) {
+              const nodeKey = `obligation-ref:${currentKey}:${idx}:${matchedRef}`;
+              nodes.push({
+                key: nodeKey,
+                kind: "thread_wait",
+                label: obligation.owner,
+                status: "waiting",
+                depth,
+                environmentId: null,
+                threadId: matchedRef as ThreadId,
+                parentKey: parentNodeKey,
+                startedAt: current.latestRun?.completedAt ?? current.updatedAt,
+                completedAt: null,
+                detail: formatObligationDetail(obligation),
+              });
+            } else {
+              nodes.push({
+                key: `obligation-ext:${currentKey}:${idx}`,
+                kind: "external_wait",
+                label: `${obligation.owner}: ${obligation.reason}`,
+                status: "waiting",
+                depth,
+                environmentId: null,
+                threadId: null,
+                parentKey: parentNodeKey,
+                startedAt: current.latestRun?.completedAt ?? current.updatedAt,
+                completedAt: null,
+                detail: `Owner: ${obligation.owner}. Next: ${obligation.nextEvent}.`,
+              });
+            }
+          }
+        } else if (lifecycle?.kind === "waiting_gate") {
+          nodes.push({
+            key: `gate:${currentKey}:${lifecycle.gate.gate}`,
+            kind: "external_wait",
+            label: `${GATE_LABELS[lifecycle.gate.gate]}: ${lifecycle.gate.reason}`,
+            status: "waiting",
+            depth,
+            environmentId: null,
+            threadId: null,
+            parentKey: parentNodeKey,
+            startedAt: current.latestRun?.completedAt ?? current.updatedAt,
+            completedAt: null,
+            detail: lifecycle.gate.reason,
+          });
+        }
+      }
+
       // 5. Explicit reported wait (only when open, non-held, not stopped/failed/active,
       // not a terminal subagent, and no child/task already explains it)
       const isTerminalSubagent =
@@ -874,7 +1336,9 @@ export function buildThreadDependencyGraph(input: {
       activeParentKeys.size === 0
         ? nodes
         : nodes.map((node) =>
-            node.status === "completed" && activeParentKeys.has(node.key)
+            node.status === "completed" &&
+            activeParentKeys.has(node.key) &&
+            !preserveInactiveNodeKeys.has(node.key)
               ? { ...node, status: "waiting" as const, completedAt: null }
               : node,
           );
@@ -1002,292 +1466,10 @@ export function activeDelegatedParentKeys(
   return activeParents;
 }
 
-// ── Optional Dependency Timeline (Gantt) Data Model ──────────────────────────
-
-export interface DependencyTimelineRow {
-  readonly id: string;
-  readonly kind: "root" | DependencyEdgeKind;
-  readonly title: string;
-  readonly group: CanonicalThreadGroup;
-  readonly statusLabel: string;
-  readonly tone: "waiting" | "working" | "background" | "failed" | "resolved" | "idle" | "unknown";
-  readonly depth: number;
-  readonly parentRowId: string | null;
-  readonly environmentId: EnvironmentId | null;
-  readonly threadId: ThreadId | null;
-  readonly startMs: number;
-  readonly endMs: number;
-  readonly isActive: boolean;
-}
-
-export interface DependencyTimelineEdge {
-  readonly fromRowId: string;
-  readonly toRowId: string;
-  readonly kind: DependencyEdgeKind;
-}
-
-export interface DependencyTimelineTick {
-  readonly ms: number;
-  readonly percent: number;
-  readonly label: string;
-}
-
-export interface DependencyTimelineModel {
-  readonly minMs: number;
-  readonly maxMs: number;
-  readonly totalRoots: number;
-  readonly hiddenRoots: number;
-  readonly rows: readonly DependencyTimelineRow[];
-  readonly edges: readonly DependencyTimelineEdge[];
-  readonly ticks: readonly DependencyTimelineTick[];
-}
-
-function parseMs(iso: string | null | undefined, fallback: number): number {
-  if (!iso) return fallback;
-  const parsed = Date.parse(iso);
-  return Number.isFinite(parsed) ? parsed : fallback;
-}
-
-function nodeTone(status: DependencyNodeStatus): DependencyTimelineRow["tone"] {
-  switch (status) {
-    case "working":
-      return "working";
-    case "waiting":
-      return "background";
-    case "needs_you":
-      return "waiting";
-    case "failed":
-    case "stalled":
-      return "failed";
-    case "completed":
-      return "resolved";
-    case "unknown":
-      return "unknown";
-    case "stopped":
-      return "idle";
-  }
-}
-
-function nodeStatusLabel(node: ThreadDependencyNode): string {
-  switch (node.status) {
-    case "working":
-      return node.kind === "workflow" ? "Workflow running" : "Working";
-    case "waiting":
-      return node.detail ?? "Waiting";
-    case "needs_you":
-      return "Needs you";
-    case "failed":
-      return "Failed";
-    case "stalled":
-      return "Stalled";
-    case "stopped":
-      return "Stopped";
-    case "completed":
-      return "Done";
-    case "unknown":
-      return "Offline";
-  }
-}
-
-function groupTone(status: CanonicalThreadStatus): DependencyTimelineRow["tone"] {
-  switch (status.group) {
-    case "Needs you":
-      return "waiting";
-    case "Working":
-      return "working";
-    case "Waiting":
-      return "background";
-    case "Offline":
-      return "unknown";
-    case "Resolved":
-      return "resolved";
-    case "Idle":
-      return status.idleReason?.kind === "failed" || status.idleReason?.kind === "stalled"
-        ? "failed"
-        : "idle";
-  }
-}
-
-function formatTickOffset(ms: number, nowMs: number): string {
-  const diffSec = Math.max(0, Math.round((nowMs - ms) / 1000));
-  if (diffSec < 45) return "Now";
-  const mins = Math.round(diffSec / 60);
-  if (mins < 60) return `-${mins}m`;
-  const hours = Math.round(mins / 60);
-  if (hours < 24) return `-${hours}h`;
-  return `-${Math.round(hours / 24)}d`;
-}
-
-/**
- * Builds a compact Gantt / dependency timeline model for the opt-in Timeline
- * view in ThreadsPane. Orders active, waiting, and needs-you chains first,
- * keeps nested dependencies attached under their root, and normalizes all bar
- * coordinates into `[minMs, maxMs]`.
- */
-export function buildDependencyTimeline(input: {
-  readonly threads: readonly EnvironmentThreadShell[];
-  readonly statuses: ReadonlyMap<string, CanonicalThreadStatus>;
-  readonly dependencies: ReadonlyMap<string, ThreadDependencySummary>;
-  readonly nowMs: number;
-  readonly maxRoots?: number;
-}): DependencyTimelineModel {
-  const maxRoots = input.maxRoots ?? 40;
-  const groupRank: Record<CanonicalThreadGroup, number> = {
-    "Needs you": 0,
-    Working: 1,
-    Waiting: 2,
-    Offline: 3,
-    Idle: 4,
-    Resolved: 5,
-  };
-
-  const orderedRoots = [...input.threads]
-    .sort((a, b) => {
-      const sa = input.statuses.get(shellKey(a.environmentId, a.id));
-      const sb = input.statuses.get(shellKey(b.environmentId, b.id));
-      const ra = sa ? groupRank[sa.group] : 4;
-      const rb = sb ? groupRank[sb.group] : 4;
-      if (ra !== rb) return ra - rb;
-      const da = input.dependencies.get(shellKey(a.environmentId, a.id))?.activeCount ?? 0;
-      const db = input.dependencies.get(shellKey(b.environmentId, b.id))?.activeCount ?? 0;
-      if (da !== db) return db - da;
-      return parseMs(b.updatedAt, 0) - parseMs(a.updatedAt, 0);
-    })
-    .slice(0, maxRoots);
-
-  const totalRoots = input.threads.length;
-  const hiddenRoots = Math.max(0, totalRoots - orderedRoots.length);
-  const rows: DependencyTimelineRow[] = [];
-  const edges: DependencyTimelineEdge[] = [];
-  const rowIdByNodeKey = new Map<string, string>();
-  let liveMinMs = Number.POSITIVE_INFINITY;
-  let activeMinMs = Number.POSITIVE_INFINITY;
-  let allMinMs = Number.POSITIVE_INFINITY;
-  let maxMs = input.nowMs;
-
-  for (const thread of orderedRoots) {
-    const key = shellKey(thread.environmentId, thread.id);
-    const status = input.statuses.get(key) ?? classifyCanonicalThreadStatus({ thread });
-    const deps = input.dependencies.get(key) ?? EMPTY_DEPENDENCY_SUMMARY;
-    const isActive =
-      status.group === "Working" || status.group === "Waiting" || status.group === "Needs you";
-    const hasLiveExecution =
-      status.group === "Working" ||
-      status.group === "Needs you" ||
-      deps.activeNodes.some(
-        (node) =>
-          node.kind === "subagent" ||
-          node.kind === "thread_wait" ||
-          node.kind === "workflow" ||
-          node.kind === "background_task",
-      );
-    const startMs = parseMs(
-      thread.latestRun?.startedAt ?? thread.latestRun?.requestedAt ?? thread.createdAt,
-      input.nowMs - 5 * 60_000,
-    );
-    const rawEndMs = isActive
-      ? input.nowMs
-      : parseMs(thread.latestRun?.completedAt ?? thread.updatedAt, startMs + 60_000);
-    const endMs = Math.max(startMs + 15_000, Math.min(rawEndMs, input.nowMs));
-
-    if (startMs < allMinMs) allMinMs = startMs;
-    if (isActive && startMs < activeMinMs) activeMinMs = startMs;
-    if (hasLiveExecution && startMs < liveMinMs) liveMinMs = startMs;
-    if (endMs > maxMs) maxMs = endMs;
-
-    const rootRowId = `row:${key}`;
-    rowIdByNodeKey.set(key, rootRowId);
-    rows.push({
-      id: rootRowId,
-      kind: "root",
-      title: thread.title || "Untitled thread",
-      group: status.group,
-      statusLabel: status.waitLabel ?? status.idleReason?.label ?? status.group,
-      tone: groupTone(status),
-      depth: 0,
-      parentRowId: null,
-      environmentId: thread.environmentId,
-      threadId: thread.id,
-      startMs,
-      endMs,
-      isActive,
-    });
-
-    for (const node of deps.nodes) {
-      const nodeRowId = `row:${key}:${node.key}`;
-      const parentRowId = rowIdByNodeKey.get(node.parentKey) ?? rootRowId;
-      rowIdByNodeKey.set(node.key, nodeRowId);
-
-      const nodeActive = isDependencyStatusActive(node.status);
-      const nodeStartMs = parseMs(node.startedAt, startMs);
-      const nodeRawEndMs = nodeActive
-        ? input.nowMs
-        : parseMs(node.completedAt, Math.max(nodeStartMs + 30_000, endMs));
-      const nodeEndMs = Math.max(nodeStartMs + 10_000, Math.min(nodeRawEndMs, input.nowMs));
-
-      if (nodeStartMs < allMinMs) allMinMs = nodeStartMs;
-      if (nodeActive && nodeStartMs < activeMinMs) activeMinMs = nodeStartMs;
-      if (
-        nodeActive &&
-        node.kind !== "pr_watch" &&
-        node.kind !== "external_wait" &&
-        nodeStartMs < liveMinMs
-      ) {
-        liveMinMs = nodeStartMs;
-      }
-      if (nodeEndMs > maxMs) maxMs = nodeEndMs;
-
-      rows.push({
-        id: nodeRowId,
-        kind: node.kind,
-        title: node.label,
-        group: nodeActive
-          ? node.status === "needs_you"
-            ? "Needs you"
-            : node.status === "working"
-              ? "Working"
-              : "Waiting"
-          : node.status === "completed"
-            ? "Resolved"
-            : "Idle",
-        statusLabel: nodeStatusLabel(node),
-        tone: nodeTone(node.status),
-        depth: node.depth,
-        parentRowId,
-        environmentId: node.environmentId,
-        threadId: node.threadId,
-        startMs: nodeStartMs,
-        endMs: nodeEndMs,
-        isActive: nodeActive,
-      });
-
-      edges.push({
-        fromRowId: parentRowId,
-        toRowId: nodeRowId,
-        kind: node.kind,
-      });
-    }
-  }
-
-  let minMs = Number.isFinite(liveMinMs)
-    ? liveMinMs
-    : Number.isFinite(activeMinMs)
-      ? activeMinMs
-      : allMinMs;
-  if (!Number.isFinite(minMs) || minMs >= maxMs) {
-    minMs = input.nowMs - 30 * 60_000;
-    maxMs = input.nowMs;
-  }
-
-  const span = Math.max(60_000, maxMs - minMs);
-  const ticks: DependencyTimelineTick[] = [0, 0.25, 0.5, 0.75, 1].map((fraction) => {
-    const ms = Math.round(minMs + span * fraction);
-    return {
-      ms,
-      percent: Math.round(fraction * 100),
-      label: formatTickOffset(ms, input.nowMs),
-    };
-  });
-
-  return { minMs, maxMs, totalRoots, hiddenRoots, rows, edges, ticks };
-}
+export {
+  buildDependencyTimeline,
+  type DependencyTimelineEdge,
+  type DependencyTimelineModel,
+  type DependencyTimelineRow,
+  type DependencyTimelineTick,
+} from "./threadStatusTimeline.ts";

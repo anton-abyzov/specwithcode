@@ -9,6 +9,7 @@ import {
   evaluateLifecycleEvidence,
   lifecycleDeliveryStatus,
   lifecycleWaitGroup,
+  summarizeLifecycleReceipt,
   type LifecycleReceipt,
   type LifecycleObligation,
 } from "./threadLifecycleEvidence.ts";
@@ -465,4 +466,139 @@ it("future goal evidence cannot mature with time without a new valid report", ()
   expect(lifecycleDeliveryStatus({ ...ready, goal }, request, future)?.title).toBe(
     "Goal still open",
   );
+});
+
+describe("summarizeLifecycleReceipt", () => {
+  it("returns null when no receipt exists", () => {
+    expect(summarizeLifecycleReceipt(null)).toBeNull();
+    expect(summarizeLifecycleReceipt(undefined)).toBeNull();
+  });
+
+  it("bounds obligations and goal obligations, sorts by urgency, and truncates long fields", () => {
+    const longText = "x".repeat(260);
+    const longOwner = "owner-".repeat(30);
+    const makeObligation = (
+      kind: LifecycleObligation["kind"],
+      needsUserOutput: boolean,
+      label: string,
+    ): LifecycleObligation => ({
+      kind,
+      reason: `${label} ${longText}`,
+      owner: `${label}-${longOwner}`,
+      nextEvent: `${label} next ${longText}`,
+      needsUserOutput,
+    });
+    const receipt: LifecycleReceipt = {
+      ...ready,
+      deployment: { status: "pending", reason: `Pending deploy ${longText}` },
+      obligations: [
+        makeObligation("agent_work", false, "agent"),
+        makeObligation("deployment", false, "ops"),
+        makeObligation("unknown", false, "unk"),
+        makeObligation("stopped", false, "stop"),
+        makeObligation("user_action", true, "user"),
+      ],
+      goal: {
+        id: "goal-1",
+        scope: `Goal scope ${longText}`,
+        scopeRevision: "goal-rev-1",
+        obligations: [
+          {
+            id: "g1",
+            ...makeObligation("agent_work", false, "g-agent"),
+            completion: { status: "pending", reason: "open" },
+          },
+          {
+            id: "g2",
+            ...makeObligation("user_action", true, "g-user"),
+            completion: { status: "pending", reason: "open" },
+          },
+          {
+            id: "g3",
+            ...makeObligation("dependency", false, "g-dep"),
+            completion: { status: "pending", reason: "open" },
+          },
+          {
+            id: "g4",
+            ...makeObligation("stopped", false, "g-stop"),
+            completion: { status: "pending", reason: "open" },
+          },
+        ],
+      },
+    };
+    const summary = summarizeLifecycleReceipt(receipt, "rev-2");
+    expect(summary).not.toBeNull();
+    expect(summary!.threadLifecycleRevision).toBe("rev-2");
+    expect(summary!.obligationCount).toBe(5);
+    expect(summary!.obligations).toHaveLength(3);
+    expect(summary!.obligations.map((o) => o.kind)).toEqual(["user_action", "stopped", "unknown"]);
+    expect(summary!.obligations[0]!.reason.length).toBeLessThanOrEqual(200);
+    expect(summary!.obligations[0]!.owner.length).toBeLessThanOrEqual(120);
+    expect(summary!.obligations[0]!.nextEvent.length).toBeLessThanOrEqual(200);
+    expect(summary!.goalObligationCount).toBe(4);
+    expect(summary!.goalObligations).toHaveLength(3);
+    expect(summary!.goalObligations.map((o) => o.kind)).toEqual([
+      "user_action",
+      "stopped",
+      "dependency",
+    ]);
+    expect(summary!.goalScope!.length).toBeLessThanOrEqual(200);
+    expect(summary!.pendingGates).toHaveLength(1);
+    expect(summary!.pendingGates[0]!.gate).toBe("deployment");
+    expect(summary!.pendingGates[0]!.reason.length).toBeLessThanOrEqual(200);
+    expect(summary!.scopedDeploymentExempt).toBeUndefined();
+  });
+
+  it("marks scopedDeploymentExempt only for code receipts with verified push/merge/deliverable/verification and justified deployment N/A", () => {
+    const scoped = summarizeLifecycleReceipt({
+      ...ready,
+      deployment: {
+        status: "not_applicable",
+        rationale: "Worker scope ends at merge; release train ships separately",
+      },
+    });
+    expect(scoped?.scopedDeploymentExempt).toBe(true);
+    expect(scoped?.gates.deployment).toBe("not_applicable");
+    expect(scoped?.pendingGates).toEqual([]);
+
+    const missingRationale = summarizeLifecycleReceipt({
+      ...ready,
+      deployment: { status: "not_applicable", rationale: "   " },
+    });
+    expect(missingRationale?.scopedDeploymentExempt).toBeUndefined();
+    expect(missingRationale?.gates.deployment).toBe("pending");
+    expect(missingRationale?.pendingGates).toHaveLength(1);
+
+    const outOfRangeVerified = summarizeLifecycleReceipt({
+      ...ready,
+      verification: { ...evidence, observedAt: "2026-10-24T23:00:00Z" },
+      deployment: { status: "not_applicable", rationale: "Merge only" },
+    });
+    expect(outOfRangeVerified?.scopedDeploymentExempt).toBeUndefined();
+    expect(outOfRangeVerified?.gates.verification).toBe("pending");
+    expect(outOfRangeVerified?.pendingGates.map((g) => g.gate)).toEqual(["verification"]);
+
+    const disallowedPushNa = summarizeLifecycleReceipt({
+      ...ready,
+      push: { status: "not_applicable", rationale: "Not pushed" },
+    });
+    expect(disallowedPushNa?.pendingGates.map((g) => g.gate)).toEqual(["push"]);
+  });
+
+  it("flags verified code gates on a no_code receipt as pending to match evaluateLifecycleEvidence", () => {
+    const noCodeWithVerifiedPush: LifecycleReceipt = {
+      ...ready,
+      kind: "no_code",
+      push: evidence,
+      merge: { status: "not_applicable", rationale: "No code changes" },
+      deployment: { status: "not_applicable", rationale: "No code changes" },
+    };
+    expect(evaluateLifecycleEvidence(request, noCodeWithVerifiedPush, now)).toBe(
+      "incomplete_evidence",
+    );
+    const summary = summarizeLifecycleReceipt(noCodeWithVerifiedPush);
+    expect(summary?.gates.push).toBe("pending");
+    expect(summary?.pendingGates.map((g) => g.gate)).toEqual(["push"]);
+    expect(summary?.scopedDeploymentExempt).toBeUndefined();
+  });
 });

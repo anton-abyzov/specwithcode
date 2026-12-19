@@ -31,7 +31,8 @@ const isPinned = (thread: EnvironmentThreadShell) => thread.pinnedAt != null;
  * list. One that needs the person or is running stays in that status's group.
  */
 export function withPinnedTopics(groups: readonly ThreadPaneGroup[]): ThreadPaneGroup[] {
-  const quiet = (group: ThreadPaneGroup["group"]) => group === "Idle" || group === "Resolved";
+  const quiet = (group: ThreadPaneGroup["group"]) =>
+    group === "Finished" || group === "Planned" || group === "Resolved";
   const pinned = groups.flatMap((entry) =>
     quiet(entry.group) ? entry.threads.filter(isPinned) : [],
   );
