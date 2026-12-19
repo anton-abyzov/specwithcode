@@ -8,6 +8,12 @@ const unavailable = () =>
     "Jarvis could not verify one visible, nonprivate control in the selected tab. Stop and ask the user which step to show.",
   );
 
+const notForeground = () =>
+  new BrowserRelayError(
+    "not_foreground",
+    "Chrome did not confirm that the selected tab was in front. No cue was shown. Ask the person to bring the window forward and say “Show me” again.",
+  );
+
 // A dedicated world, apart from both page scripts and any approval state. Only the
 // geometry of one matching control leaves it. Never collect values or read the page body.
 const inspect = String.raw`(url, label) => {
@@ -44,7 +50,8 @@ const inspect = String.raw`(url, label) => {
   globalThis.persiDraw = (point, cue, waitForDismissal) => {
     delete globalThis.persiDraw;
     const current = locate();
-    if (current?.el !== el || !document.hasFocus() || document.visibilityState !== "visible") return false;
+    if (!document.hasFocus() || document.visibilityState !== "visible") return "not_foreground";
+    if (current?.el !== el) return false;
     const rect = current.r;
     const stable = () => {
       const now = el.getBoundingClientRect();
@@ -144,7 +151,9 @@ export async function showGuide(
   );
   if (ink?.shape !== "point") throw unavailable();
   await cdp("Page.bringToFront");
-  if (!(await foreground())) throw unavailable();
+  if (!(await foreground())) throw notForeground();
   const draw = `globalThis.persiDraw(${JSON.stringify(ink.geometry)},${JSON.stringify(ink.label)},${waitForDismissal})`;
-  if ((await evaluate(draw)) !== true) throw unavailable();
+  const result = await evaluate(draw);
+  if (result === "not_foreground") throw notForeground();
+  if (result !== true) throw unavailable();
 }

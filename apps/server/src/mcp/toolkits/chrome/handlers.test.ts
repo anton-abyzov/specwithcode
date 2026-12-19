@@ -578,7 +578,7 @@ describe("Jarvis on another machine", () => {
           typeof prepareGuide
         >),
       );
-    return { layer, request, active, start };
+    return { layer, request, active, start, runs };
   }
 
   it.effect(
@@ -659,6 +659,64 @@ describe("Jarvis on another machine", () => {
           spy.mockRestore();
         }
       }),
+  );
+
+  it.effect("a failed focus cannot replay until the person asks to show the same step again", () =>
+    Effect.gen(function* () {
+      const id = "guide-focus";
+      const { layer, request, active, start, runs } = session(id);
+      const b = machineB();
+      const a = machineA(b, true, layer);
+      const target = { machine: "b", profile: "Work" };
+      const { tabs } = yield* a.call(id, "chrome_tabs", target);
+      const input = {
+        ...target,
+        tabId: 1,
+        guideTarget: tabs[0]!.guideTarget,
+        control: "Site name",
+      };
+      const show = () => a.exit(id, "chrome_jarvis_show", input);
+      expect(yield* start()).toBe("first");
+      const original = b.extension.hub.call.bind(b.extension.hub);
+      let inFront = false;
+      let focusRequests = 0;
+      const spy = vi
+        .spyOn(b.extension.hub, "call")
+        .mockImplementation((profile, method, params, ...rest) => {
+          if (method === "persi.guideFocus") {
+            focusRequests++;
+            return Promise.resolve({ focused: inFront });
+          }
+          if (method === "chrome.debugger.sendCommand" && params[1] === "Runtime.evaluate") {
+            const { expression } = params[2] as { expression: string };
+            return Promise.resolve({
+              result: {
+                value: expression.startsWith("globalThis.persiDraw(")
+                  ? true
+                  : { x: 10, y: 10, w: 160, h: 48, width: 900, height: 600, entry: true },
+              },
+            });
+          }
+          return original(profile, method, params, ...rest);
+        });
+      try {
+        const refused = yield* show();
+        expect(Exit.isFailure(refused)).toBe(true);
+        if (Exit.isFailure(refused)) expect(String(refused.cause)).toContain("in front");
+        inFront = true;
+        expect(Exit.isFailure(yield* show())).toBe(true);
+        expect(focusRequests).toBe(1);
+        runs.splice(1, 0, { ...active, status: "completed" });
+        request.text = "Show me";
+        request.id = "retry";
+        Object.assign(active, { id: "retry-run", ordinal: 3, userMessageId: request.id });
+        expect(yield* start()).toBe("first");
+        expect(Exit.isSuccess(yield* show())).toBe(true);
+        expect(focusRequests).toBe(2);
+      } finally {
+        spy.mockRestore();
+      }
+    }),
   );
 
   it.effect("never attaches to a changed, duplicate, private or other worker's tab", () =>

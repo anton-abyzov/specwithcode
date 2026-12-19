@@ -140,8 +140,10 @@ describe.runIf(executable)("Jarvis Guide in isolated Chrome", () => {
           await f.page.evaluate("document.body.innerHTML = document.body.innerHTML");
           return true;
         }),
-      ).rejects.toThrow();
-      await expect(showGuide(f.command, url, "Site name", async () => false)).rejects.toThrow();
+      ).rejects.toMatchObject({ code: "element_not_found" });
+      await expect(showGuide(f.command, url, "Site name", async () => false)).rejects.toMatchObject(
+        { code: "not_foreground" },
+      );
       expect(await f.page.locator("[data-persi-guide]").count()).toBe(0);
     } finally {
       await f.context.close();

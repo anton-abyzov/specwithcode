@@ -97,6 +97,26 @@ describe("handoff to Jarvis Guide", () => {
     expect(guideStep(guideRequest(person("Next")), "", true)).toBe("next");
   });
 
+  it("leaves ordinary UI progress, implementation notes and test descriptions outside Guide", () => {
+    const intent = guideRequest(person("Just show me."));
+    for (const previous of [
+      "I added a Save button to the settings form; click it to save the theme.",
+      "I checked the Chrome tab. The Open button now works.",
+      "Implemented the settings form. The tests click the Submit button.",
+      "The new window can open a screenshot.",
+    ])
+      expect(guideStep(intent, previous, false)).toBeNull();
+    expect(guideStep(intent, "In the Chrome tab, select the Site name field.", false)).toBe(
+      "first",
+    );
+    expect(
+      guideStep(intent, "For the Chrome setup, reply “Show me” and Jarvis can guide you.", false),
+    ).toBe("first");
+    expect(
+      guideStep(intent, "1. Click Site settings.\n2. Enter your public site name.", false),
+    ).toBe("first");
+  });
+
   it("does not turn quotes, tool output or an unrelated request into permission to take focus", () => {
     for (const message of [
       { ...request, creationSource: "mcp" },

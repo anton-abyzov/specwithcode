@@ -45,6 +45,7 @@ export type BrowserRelayErrorCode =
   | "tab_in_use"
   | "needs_approval"
   | "tab_not_found"
+  | "not_foreground"
   | "element_not_found"
   | "page_error"
   | "timeout"

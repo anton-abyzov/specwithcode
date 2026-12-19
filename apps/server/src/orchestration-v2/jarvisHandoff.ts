@@ -33,14 +33,25 @@ export function guideStep(
   if (request === "next") return shown ? "next" : null;
   if (request === "explicit") return "first";
   if (request !== "context") return null;
-  const instructions = previous.slice(-4000);
-  return shown ||
-    (/\b(?:chrome|browser|tab|window|screen|button|field|jarvis|dropdown|menu|settings|form)\b/i.test(
+  if (shown) return "first";
+  const instructions = previous.slice(-4000).replace(/[*_`]/g, "");
+  if (
+    !/\b(?:chrome|browser|tab|window|screen|button|field|jarvis|dropdown|menu|settings|form)\b/i.test(
       instructions,
-    ) &&
-      /\b(?:open|go to|choose|click|type|paste|select|enter|fill|check|turn on|show (?:me|you)|point (?:out|to))\b/i.test(
-        instructions,
-      ))
+    )
+  )
+    return null;
+  // An invitation or an instruction addressed to the person grounds a short
+  // reply. A description of a UI change or a test that clicked a button doesn't.
+  const offered =
+    /\b(?:(?:say|reply|ask|type)\s+(?:with\s+)?["“‘']?show me\b|(?:I|Jarvis) can (?:show you|point out|walk you through)\b)/i;
+  const direction =
+    /^(?:(?:on|in|under|from|at)\s+[^.!?;\n]{1,100}?[,:]\s*)?(?:please |you (?:need to|can|should) )?(?:open|go to|choose|click|type|paste|select|enter|fill|check|turn on)\b/i;
+  if (offered.test(instructions)) return "first";
+  return instructions.split("\n").some((line) => {
+    const step = line.trim().replace(/^(?:[-•]|(?:step\s+)?\d+[.):])\s+/i, "");
+    return direction.test(step);
+  })
     ? "first"
     : null;
 }
@@ -50,6 +61,7 @@ export function guideStep(
 type Turn = Pick<OrchestrationV2Run, "id" | "threadId" | "ordinal" | "status" | "userMessageId">;
 interface Step {
   readonly runId: string;
+  readonly kind: "first" | "next";
   readonly messageId: string;
   destination: string | undefined;
   state: "ready" | "claimed" | "shown";
@@ -167,8 +179,9 @@ export function prepareGuide(
     const prior = runs.findLast((row) => row.ordinal < run.ordinal);
     const priorGuide = prior?.status === "completed" && last?.runId === prior.id ? last : undefined;
     const shown = priorGuide?.state === "shown";
-    const retry =
-      request === "context" && priorGuide?.state === "ready" && !!priorGuide.destination;
+    // Only a fresh user message may retry a step once focus was requested.
+    // Retain its machine and profile even when the last reply was an error.
+    const retry = request === "context" && !shown && !!priorGuide?.destination;
     const previous =
       request === "context" && prior?.status === "completed" && !shown && !retry
         ? yield* read(run.threadId, ["messages"], {
@@ -179,12 +192,13 @@ export function prepareGuide(
             Effect.orElseSucceed(() => ""),
           )
         : "";
-    const step = retry ? "first" : guideStep(request, previous, shown);
+    const step = retry ? priorGuide.kind : guideStep(request, previous, shown);
     if (last?.runId === run.id && last.messageId === message.id) return step;
     steps.delete(run.threadId);
     if (step) {
       steps.set(run.threadId, {
         runId: run.id,
+        kind: step,
         messageId: message.id,
         state: "ready",
         destination:
