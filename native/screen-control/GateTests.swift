@@ -355,13 +355,14 @@ struct GateTests {
     // always at the latest point. An older series must not run after cancellation and re-entry.
     var scheduled: [(Double, () -> Void)] = []
     var pushed: [CGPoint] = []
-    var canPush = true
+    var hostCursor: CGPoint?
     let dock = DockPush(
       schedule: { delay, run in scheduled.append((delay, run)) },
-      allowed: { _ in canPush },
+      permittedCursor: { hostCursor },
       post: { point, delta in
         expect(delta.x == 0 && delta.y > 0, "the edge pushes down")
         pushed.append(point)
+        hostCursor = point
       })
     let edge = CGPoint(x: 640, y: 899)
     let nextEdge = CGPoint(x: 660, y: 899)
@@ -379,9 +380,9 @@ struct GateTests {
     dock.push(edge)
     for step in old { step.1() }
     expect(pushed.count == 4, "a cancelled push cannot pull the pointer back")
-    canPush = false
+    hostCursor = nil
     scheduled.removeFirst().1()
-    canPush = true
+    hostCursor = edge
     for step in scheduled { step.1() }
     expect(pushed.count == 4, "a lock cancels the entire series even after unlock")
     scheduled.removeAll()
@@ -391,6 +392,39 @@ struct GateTests {
     scheduled.removeAll()
     dock.push(edge)
     expect(scheduled.count == count, "another hover starts after the last step")
+
+    // The next 50 ms tick may read a horizontal move from the preceding 33 ms sample.
+    dock.push(nextEdge)
+    let sent = pushed.count
+    hostCursor = edge
+    scheduled.removeFirst().1()
+    expect(pushed.count == sent, "do not move a cursor whose update has not landed yet")
+    hostCursor = nextEdge
+    scheduled.removeFirst().1()
+    expect(pushed.count == sent + 1 && pushed.last == nextEdge, "resume at the new sample")
+    hostCursor = CGPoint(x: 660, y: 860)
+    scheduled.removeFirst().1()
+    hostCursor = nextEdge
+    for step in scheduled { step.1() }
+    expect(pushed.count == sent + 1, "moving off the edge cancels even after returning")
+    scheduled.removeAll()
+    dock.push(edge)
+    dock.push(nextEdge)
+    hostCursor = CGPoint(x: 680, y: 899)
+    scheduled.removeFirst().1()
+    hostCursor = nextEdge
+    for step in scheduled { step.1() }
+    expect(pushed.count == sent + 3, "an unrelated horizontal position also cancels")
+
+    scheduled.removeAll()
+    dock.push(edge)
+    dock.push(nextEdge)
+    hostCursor = edge
+    scheduled.removeFirst().1()
+    scheduled.removeFirst().1()
+    hostCursor = nextEdge
+    for step in scheduled { step.1() }
+    expect(pushed.count == sent + 5, "the prior location is tolerated only once")
 
     // Autorepeat (AC-43): set on a held key's repeat only.
     expect(keyAutorepeat(down: true, repeating: true) == 1, "a repeat says so")

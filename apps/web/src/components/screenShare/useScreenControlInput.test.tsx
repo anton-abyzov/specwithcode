@@ -405,10 +405,15 @@ it("pushes from the last visible row and the lower margin only during desktop mo
       send: (_, events) => sent.push(...events),
     });
     return (
-      <div ref={area} tabIndex={0}>
-        <canvas width={1600} height={900} ref={canvas} />
-        <button type="button">Local</button>
-      </div>
+      <>
+        <div className="viewer-overlay-backdrop" />
+        <div data-screen-viewer-overlay="">
+          <div ref={area} tabIndex={0}>
+            <canvas width={1600} height={900} ref={canvas} />
+            <button type="button">Local</button>
+          </div>
+        </div>
+      </>
     );
   }
   try {
@@ -451,6 +456,14 @@ it("pushes from the last visible row and the lower margin only during desktop mo
     expect(drain()).toEqual([{ t: "move", x: 0.5, y: 1.05 }]);
     move(area, 300, 505);
     expect(drain()).toEqual([{ t: "move", x: 0.25, y: 1.05 }]);
+    // A fast exit crosses the dialog border before the next 33 ms flush.
+    const backdrop = host.querySelector(".viewer-overlay-backdrop")!;
+    move(canvas, 500, 499);
+    leave(area.parentElement);
+    expect(drain()).toEqual([{ t: "move", x: 0.5, y: 1.05 }]);
+    leave(backdrop);
+    move(backdrop, 700, 515);
+    expect(drain()).toEqual([{ t: "move", x: 0.75, y: 1.05 }]);
     move(area, 20, 505);
     move(overlay, 500, 510);
     expect(drain()).toEqual([]);

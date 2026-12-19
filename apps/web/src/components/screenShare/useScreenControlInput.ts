@@ -164,6 +164,14 @@ export function useScreenControlInput(input: {
         },
         except,
       );
+    // In "View in this window" a fast exit can land on the dialog's border or its
+    // sibling backdrop in the same tick. Accept only this viewer's own empty margins.
+    const dialog = area.closest("[data-screen-viewer-overlay]");
+    const marginRoot = dialog?.parentElement ?? area;
+    const backdrop = dialog?.parentElement?.querySelector(":scope > .viewer-overlay-backdrop");
+    const isMargin = (target: EventTarget | null) =>
+      target === area || (target !== null && (target === dialog || target === backdrop));
+
     // A full-height viewer has no row below the frame. Include the last CSS pixel and
     // allow for subpixel layout. Mark each edge move before coalescing so a later sample
     // in the same tick keeps both its current x and the push.
@@ -173,7 +181,7 @@ export function useScreenControlInput(input: {
       if (place === null) return;
       const push =
         edge &&
-        (source !== "leave" || event.relatedTarget === null || event.relatedTarget === area) &&
+        (source !== "leave" || event.relatedTarget === null || isMargin(event.relatedTarget)) &&
         event.pointerType === "mouse" &&
         event.buttons === 0 &&
         !pending.buttonsHeld &&
@@ -193,9 +201,8 @@ export function useScreenControlInput(input: {
     const onPointerLeave = (event: PointerEvent) => {
       move(event, "leave");
     };
-    // Only the picture area's own letterbox, never a local control over or below it.
     const onMarginMove = (event: PointerEvent) => {
-      if (event.target === area) move(event, "margin");
+      if (isMargin(event.target)) move(event, "margin");
     };
     const onPointerDown = (event: PointerEvent) => {
       const button = pointerButton(event.button);
@@ -427,7 +434,7 @@ export function useScreenControlInput(input: {
 
     canvas.addEventListener("pointermove", onPointerMove);
     canvas.addEventListener("pointerleave", onPointerLeave);
-    area.addEventListener("pointermove", onMarginMove);
+    marginRoot.addEventListener("pointermove", onMarginMove);
     canvas.addEventListener("pointerdown", onPointerDown);
     canvas.addEventListener("pointerup", onPointerUp);
     canvas.addEventListener("pointercancel", letGo);
@@ -453,7 +460,7 @@ export function useScreenControlInput(input: {
     return () => {
       canvas.removeEventListener("pointermove", onPointerMove);
       canvas.removeEventListener("pointerleave", onPointerLeave);
-      area.removeEventListener("pointermove", onMarginMove);
+      marginRoot.removeEventListener("pointermove", onMarginMove);
       canvas.removeEventListener("pointerdown", onPointerDown);
       canvas.removeEventListener("pointerup", onPointerUp);
       canvas.removeEventListener("pointercancel", letGo);

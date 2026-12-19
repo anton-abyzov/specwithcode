@@ -221,10 +221,9 @@ func postMove(_ point: CGPoint, delta: CGPoint? = nil) {
 /// Recheck the gate for each deferred step. A local user moving away takes priority too.
 let dockPush = DockPush(
   schedule: { delay, run in DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: run) },
-  allowed: { point in
-    guard !stopping.value, heldButtons.isEmpty, block(fresh: true) == nil,
-      let cursor = CGEvent(source: nil)?.location else { return false }
-    return abs(cursor.x - point.x) < 1 && abs(cursor.y - point.y) < 1
+  permittedCursor: {
+    guard !stopping.value, heldButtons.isEmpty, block(fresh: true) == nil else { return nil }
+    return CGEvent(source: nil)?.location
   },
   post: { point, delta in postMove(point, delta: delta) })
 

@@ -42,31 +42,44 @@ let actionNames: Set<String> = [
 /// bounded series per hover, even when the viewer sends new positions faster than the timer.
 final class DockPush {
   private let schedule: (Double, @escaping () -> Void) -> Void
-  private let allowed: (CGPoint) -> Bool
+  private let permittedCursor: () -> CGPoint?
   private let post: (CGPoint, CGPoint) -> Void
   private let delta = CGPoint(x: 0, y: 8)
   private var target: CGPoint?
+  private var previous: CGPoint?
   private var generation = 0
 
   init(schedule: @escaping (Double, @escaping () -> Void) -> Void,
-       allowed: @escaping (CGPoint) -> Bool, post: @escaping (CGPoint, CGPoint) -> Void) {
+       permittedCursor: @escaping () -> CGPoint?, post: @escaping (CGPoint, CGPoint) -> Void) {
     self.schedule = schedule
-    self.allowed = allowed
+    self.permittedCursor = permittedCursor
     self.post = post
   }
 
   /// The caller already gated this move. Subsequent steps must check again.
   func push(_ point: CGPoint) {
     post(point, delta)
-    let starting = target == nil
+    previous = target
     target = point
-    guard starting else { return }
+    guard previous == nil else { return }
     let mine = generation
     let repeats = 8
     for step in 1...repeats {
       schedule(0.05 * Double(step)) { [weak self] in
         guard let self, self.generation == mine, let latest = self.target else { return }
-        guard self.allowed(latest) else { return self.cancel() }
+        guard let cursor = self.permittedCursor() else { return self.cancel() }
+        func matches(_ point: CGPoint) -> Bool {
+          abs(cursor.x - point.x) < 1 && abs(cursor.y - point.y) < 1
+        }
+        // WindowServer may still show the previous position just after a horizontal
+        // update. Skip one tick without pulling the cursor back. A lock, a move away
+        // or a second miss stops this series outright.
+        let prior = self.previous
+        self.previous = nil
+        guard matches(latest) else {
+          if step < repeats, let prior, prior.y == latest.y, matches(prior) { return }
+          return self.cancel()
+        }
         self.post(latest, self.delta)
         if step == repeats { self.cancel() }
       }
@@ -74,6 +87,7 @@ final class DockPush {
   }
 
   func cancel() {
+    previous = nil
     target = nil
     generation += 1
   }
