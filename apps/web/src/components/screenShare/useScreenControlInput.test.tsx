@@ -313,3 +313,72 @@ it("holds a modifier 10 s with no other input, and keeps C held past Command (AC
     vi.useRealTimers();
   }
 });
+
+it("keeps a local field focused across control and display changes, even with late native key events", () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  let keyFromTap: (id: string, message: ScreenCaptureKeyMessage) => void = () => {};
+  const captureKeys = vi.fn(async (_lease: { focus: string; on: boolean }) => {});
+  vi.stubGlobal("desktopBridge", {
+    screenShare: {
+      captureKeys,
+      onCaptureKey: (fn: typeof keyFromTap) => {
+        keyFromTap = fn;
+        return () => {};
+      },
+    },
+  });
+  const events: ScreenShareInputEvent[] = [];
+  const noop = () => {};
+  function Picture({ id }: { id: string }) {
+    const area = useRef<HTMLDivElement>(null);
+    const canvas = useRef<HTMLCanvasElement>(null);
+    useScreenControlInput({
+      enabled: id !== "",
+      autoFocus: false,
+      sendShortcuts: true,
+      onCapture: noop,
+      onToggleCapture: noop,
+      token: "test-view",
+      focusRef: area,
+      canvasRef: canvas,
+      displayId: id,
+      send: (_, input) => events.push(...input),
+    });
+    return (
+      <>
+        <input type="password" autoComplete="off" />
+        <div ref={area} tabIndex={0}>
+          <canvas ref={canvas} />
+        </div>
+      </>
+    );
+  }
+  try {
+    act(() => root.render(<Picture id="" />));
+    const field = host.querySelector("input")!;
+    const area = host.querySelector("div")!;
+    field.focus();
+    for (const id of ["1", "2"]) {
+      act(() => root.render(<Picture id={id} />));
+      expect(document.activeElement).toBe(field);
+      expect(captureKeys).not.toHaveBeenCalled();
+    }
+    area.focus();
+    const focus = captureKeys.mock.lastCall![0].focus;
+    keyFromTap(focus, { t: "armed" });
+    field.focus();
+    expect(captureKeys.mock.lastCall![0].on).toBe(false);
+    keyFromTap(focus, { t: "key", code: "KeyA", down: true, repeat: false, caps: false });
+    for (const target of [field, area]) {
+      const key = new KeyboardEvent("keydown", { code: "KeyA", bubbles: true, cancelable: true });
+      target.dispatchEvent(key);
+      expect(key.defaultPrevented).toBe(false);
+    }
+    expect(events).toEqual([]);
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
