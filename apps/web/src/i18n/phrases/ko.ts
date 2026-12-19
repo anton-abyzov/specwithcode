@@ -3887,8 +3887,8 @@ export const ko: PhraseCatalog = {
     "구독 중인 클라이언트가 연결되어 있는 동안 범위가 제한된 백그라운드 확인을 허용합니다.",
   "Also pauses background probes when the host or client is on battery.":
     "호스트나 클라이언트가 배터리로 동작할 때도 백그라운드 확인을 일시 중지합니다.",
-  "Hide thinking, tool runs and in-between messages; one line per turn, opened on click":
-    "생각, 도구 실행, 중간 메시지를 숨기고 턴마다 한 줄로 표시하며 클릭하면 엽니다",
+  "Show conversation and decisions. Choose Everything for activity.":
+    "대화와 결정 사항을 표시합니다. 활동을 보려면 ‘Everything’을 선택하세요.",
   "Fold finished turns and tool groups": "완료된 턴과 도구 그룹 접기",
   "Open every turn, tool call and thought": "모든 턴, 도구 호출, 생각 펼치기",
   "In each project, matches recent change descriptions and change request titles.":

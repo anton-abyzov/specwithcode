@@ -3940,8 +3940,8 @@ export const es: PhraseCatalog = {
     "Permite sondeos en segundo plano limitados mientras haya algún cliente suscrito conectado.",
   "Also pauses background probes when the host or client is on battery.":
     "También pausa los sondeos en segundo plano cuando el host o el cliente funcionan con batería.",
-  "Hide thinking, tool runs and in-between messages; one line per turn, opened on click":
-    "Ocultar razonamiento, ejecuciones de herramientas y mensajes intermedios; una línea por turno, se abre al hacer clic",
+  "Show conversation and decisions. Choose Everything for activity.":
+    "Mostrar la conversación y las decisiones. Elige «Everything» para ver la actividad.",
   "Fold finished turns and tool groups":
     "Plegar los turnos terminados y los grupos de herramientas",
   "Open every turn, tool call and thought": "Abrir cada turno, llamada a herramienta y pensamiento",

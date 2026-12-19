@@ -3921,8 +3921,8 @@ export const ja: PhraseCatalog = {
     "購読中のクライアントが接続している間は、範囲を限定したバックグラウンド確認を許可します。",
   "Also pauses background probes when the host or client is on battery.":
     "ホストまたはクライアントがバッテリー駆動のときもバックグラウンド確認を一時停止します。",
-  "Hide thinking, tool runs and in-between messages; one line per turn, opened on click":
-    "思考、ツール実行、途中のメッセージを非表示にし、ターンごとに 1 行にまとめてクリックで開きます",
+  "Show conversation and decisions. Choose Everything for activity.":
+    "会話と決定事項を表示します。アクティビティを表示するには「Everything」を選択してください。",
   "Fold finished turns and tool groups": "完了したターンとツールのグループを折りたたむ",
   "Open every turn, tool call and thought": "すべてのターン、ツール呼び出し、思考を展開する",
   "In each project, matches recent change descriptions and change request titles.":

@@ -3950,8 +3950,8 @@ export const fr: PhraseCatalog = {
     "Autorise des sondages d’arrière-plan limités tant qu’un client abonné reste connecté.",
   "Also pauses background probes when the host or client is on battery.":
     "Met aussi en pause les sondages d’arrière-plan quand l’hôte ou le client est sur batterie.",
-  "Hide thinking, tool runs and in-between messages; one line per turn, opened on click":
-    "Masquer la réflexion, les exécutions d’outils et les messages intermédiaires ; une ligne par tour, ouverte au clic",
+  "Show conversation and decisions. Choose Everything for activity.":
+    "Afficher la conversation et les décisions. Choisissez « Everything » pour voir l’activité.",
   "Fold finished turns and tool groups": "Replier les tours terminés et les groupes d’outils",
   "Open every turn, tool call and thought": "Ouvrir chaque tour, appel d’outil et réflexion",
   "In each project, matches recent change descriptions and change request titles.":
