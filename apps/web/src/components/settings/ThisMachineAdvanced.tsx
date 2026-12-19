@@ -7,6 +7,7 @@
 import { AuthRelayWriteScope } from "@specweave-studio/contracts";
 import { type ReactNode, useState } from "react";
 
+import { LINKED_TO_ANOTHER_ACCOUNT_MESSAGE } from "~/cloud/cloudLinkAccount";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { useCloudLinkController } from "~/cloud/useCloudLinkController";
 import { useRememberConnectChoice } from "~/cloud/useRememberConnectChoice";
@@ -104,6 +105,7 @@ function ConfiguredCloudLinkRow({ canManageRelay }: { readonly canManageRelay: b
   ) : null;
   const {
     isSignedIn,
+    linkedToAnotherAccount,
     linkState: primaryCloudLinkState,
     managedTunnelActive,
     publishAgentActivity,
@@ -116,11 +118,15 @@ function ConfiguredCloudLinkRow({ canManageRelay }: { readonly canManageRelay: b
   const [isUpdating, setIsUpdating] = useState(false);
   const [isUpdatingPreference, setIsUpdatingPreference] = useState(false);
 
+  // Linked to another account, none of the switches can work from this window (1736).
+  const otherAccount = linkedToAnotherAccount === true;
   const disabledReason = !isSignedIn
     ? "Sign in to Persi to change this."
-    : !canManageRelay
-      ? "Your session does not have permission to manage Persi access."
-      : null;
+    : otherAccount
+      ? tx(LINKED_TO_ANOTHER_ACCOUNT_MESSAGE)
+      : !canManageRelay
+        ? "Your session does not have permission to manage Persi access."
+        : null;
   const isBusy = isUpdating || isUpdatingPreference;
 
   const updateManagedTunnel = async (enabled: boolean) => {
@@ -231,6 +237,7 @@ function ConfiguredCloudLinkRow({ canManageRelay }: { readonly canManageRelay: b
                 disabled={
                   !canManageRelay ||
                   !isSignedIn ||
+                  otherAccount ||
                   primaryCloudLinkState.data === null ||
                   primaryCloudLinkState.isPending ||
                   isBusy
@@ -264,6 +271,7 @@ function ConfiguredCloudLinkRow({ canManageRelay }: { readonly canManageRelay: b
               disabled={
                 !canManageRelay ||
                 !isSignedIn ||
+                otherAccount ||
                 primaryCloudLinkState.data === null ||
                 primaryCloudLinkState.isPending ||
                 isBusy
@@ -288,7 +296,11 @@ function ConfiguredCloudLinkRow({ canManageRelay }: { readonly canManageRelay: b
                 ariaLabel="Hold webhook requests while this machine is offline"
                 checked={holdWebhooksWhileOffline}
                 disabled={
-                  !canManageRelay || !isSignedIn || primaryCloudLinkState.isPending || isBusy
+                  !canManageRelay ||
+                  !isSignedIn ||
+                  otherAccount ||
+                  primaryCloudLinkState.isPending ||
+                  isBusy
                 }
                 disabledReason={disabledReason}
                 onCheckedChange={(enabled) => void updateHoldWebhooks(enabled)}

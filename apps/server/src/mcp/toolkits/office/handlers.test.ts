@@ -20,6 +20,7 @@ import * as Threads from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as DocumentSession from "../../../documents/DocumentSession.ts";
 import * as OfficeArtifactService from "../../../project/OfficeArtifactService.ts";
 import {
+  posixSheetLockDirectory,
   resolveSheetLockDbPath,
   resolveSheetLockIdentity,
   writeSheetArtifact,
@@ -435,8 +436,8 @@ it.effect(
       }
 
       // Spawn a real child process holding an exclusive SQLite kernel lock on the sheet
-      // under distinct HOME and TMPDIR values to prove lock coordination uses the shared
-      // host lock path and ignores per-process environment overrides.
+      // under distinct HOME and TMPDIR values to prove lock coordination uses the
+      // per-user lock path and ignores per-process environment overrides.
       const holder = NodeChildProcess.spawn(
         process.execPath,
         [
@@ -585,7 +586,7 @@ it.effect("enforces compare-and-set on viewer saves via writeSheetFileCompareAnd
 );
 
 it.effect(
-  "publishes POSIX lock file with 0666 mode under umask 0077 and repairs 0600 in place",
+  "keeps POSIX sheet locks in a private per-user folder and tightens an old 0666 lock in place",
   () =>
     Effect.gen(function* () {
       if (HostProcessPlatform.defaultValue() === "win32") {
@@ -602,17 +603,20 @@ it.effect(
         const lockIdentity = yield* Effect.promise(() => resolveSheetLockIdentity(targetPath));
         const lockDbPath = resolveSheetLockDbPath(lockIdentity);
         const initialStat = NodeFS.lstatSync(lockDbPath);
-        expect(initialStat.mode & 0o777).toBe(0o666);
-        expect(NodeFS.lstatSync(NodePath.dirname(lockDbPath)).mode & 0o7777).toBe(0o1777);
+        const lockDir = NodePath.dirname(lockDbPath);
+        expect(lockDir).toBe(posixSheetLockDirectory(process.getuid!()));
+        expect(initialStat.mode & 0o777).toBe(0o600);
+        expect(NodeFS.lstatSync(lockDir).mode & 0o7777).toBe(0o700);
 
-        // Simulate a pre-upgrade restrictive 0600 lock file and verify an
-        // upgraded write repairs it in place to 0666 without replacing its inode.
-        NodeFS.chmodSync(lockDbPath, 0o600);
-        expect(NodeFS.lstatSync(lockDbPath).mode & 0o777).toBe(0o600);
+        // A lock file and folder from before the per-user change were world
+        // writable; the next write tightens both without replacing the inode.
+        NodeFS.chmodSync(lockDbPath, 0o666);
+        NodeFS.chmodSync(lockDir, 0o1777);
         yield* call("sheet_write", { ...BUDGET, name: sheetName });
         const repairedStat = NodeFS.lstatSync(lockDbPath);
-        expect(repairedStat.mode & 0o777).toBe(0o666);
+        expect(repairedStat.mode & 0o777).toBe(0o600);
         expect(repairedStat.ino).toBe(initialStat.ino);
+        expect(NodeFS.lstatSync(lockDir).mode & 0o7777).toBe(0o700);
       } finally {
         process.umask(previousMask);
       }
@@ -751,3 +755,23 @@ it.effect("refuses an over-deep formula, new or merged, and stores nothing of it
     expect(NodeFS.readFileSync(file, "utf8")).toBe(saved);
   }).pipe(Effect.provide(layerFor(scope, caller, deepRoot))),
 );
+
+it("keeps sheet locks in the user's own runtime folder when it has one", () => {
+  if (HostProcessPlatform.defaultValue() === "win32") return;
+  const uid = process.getuid!();
+  const runtimeRoot = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "sheet-lock-runtime-"));
+  try {
+    expect(posixSheetLockDirectory(uid, runtimeRoot)).toBe(`/tmp/specwithcode-sheet-locks-${uid}`);
+    NodeFS.mkdirSync(NodePath.join(runtimeRoot, String(uid)), { mode: 0o700 });
+    expect(posixSheetLockDirectory(uid, runtimeRoot)).toBe(
+      NodePath.join(runtimeRoot, String(uid), "specwithcode-sheet-locks"),
+    );
+    // A folder of another uid's name is that user's, never this one's.
+    NodeFS.mkdirSync(NodePath.join(runtimeRoot, String(uid + 1)), { mode: 0o700 });
+    expect(posixSheetLockDirectory(uid + 1, runtimeRoot)).toBe(
+      `/tmp/specwithcode-sheet-locks-${uid + 1}`,
+    );
+  } finally {
+    NodeFS.rmSync(runtimeRoot, { recursive: true, force: true });
+  }
+});

@@ -65,7 +65,9 @@ import {
   formatHeadlessServeOutput,
   formatHostForUrl,
   isWildcardHost,
+  formatServiceServeOutput,
   issueHeadlessServeAccessInfo,
+  resolveServeConnectionString,
 } from "./startupAccess.ts";
 
 export class ServerRuntimeStartupError extends Schema.TaggedError<ServerRuntimeStartupError>()(
@@ -268,7 +270,7 @@ const resolveAutoBootstrapWelcomeTargets = Effect.gen(function* () {
 const resolveStartupBrowserTarget = Effect.gen(function* () {
   const serverConfig = yield* ServerConfig.ServerConfig;
   const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
-  const localUrl = `http://localhost:${serverConfig.port}`;
+  const localUrl = `http://127.0.0.1:${serverConfig.port}`;
   const bindUrl =
     serverConfig.host && !isWildcardHost(serverConfig.host)
       ? `http://${formatHostForUrl(serverConfig.host)}:${serverConfig.port}`
@@ -306,6 +308,46 @@ const runStartupPhase = <A, E, R>(phase: string, effect: Effect.Effect<A, E, R>)
     Effect.annotateSpans({ "startup.phase": phase }),
     Effect.withSpan(`server.startup.${phase}`),
   );
+
+/**
+ * What the server prints once it listens. Under the service launcher that
+ * output is the service log, a file another local user may read: no startup
+ * token and no pairing URL, and no startup credential is issued (1736 AC-10);
+ * `pair --owner` gives the owner a one-time link instead.
+ */
+export const presentStartupAccess = Effect.fn("presentStartupAccess")(function* (
+  managedByServiceLauncher: boolean,
+) {
+  const serverConfig = yield* ServerConfig.ServerConfig;
+  if (managedByServiceLauncher) {
+    yield* runStartupPhase(
+      "service.output",
+      resolveServeConnectionString.pipe(
+        Effect.flatMap((connectionString) =>
+          Console.log(formatServiceServeOutput(connectionString)),
+        ),
+      ),
+    );
+  } else if (serverConfig.startupPresentation === "headless") {
+    yield* Effect.logDebug("startup phase: headless access info");
+    const accessInfo = yield* issueHeadlessServeAccessInfo();
+    yield* runStartupPhase("headless.output", Console.log(formatHeadlessServeOutput(accessInfo)));
+  } else {
+    yield* Effect.logDebug("startup phase: browser open check");
+    yield* runBrowserStartupAccess(
+      serverConfig,
+      Effect.gen(function* () {
+        const startupBrowserTarget = yield* resolveStartupBrowserTarget;
+        if (serverConfig.mode !== "desktop") {
+          yield* Effect.logInfo("Authentication required. Open Persi using the pairing URL.").pipe(
+            Effect.annotateLogs({ pairingUrl: startupBrowserTarget }),
+          );
+        }
+        yield* runStartupPhase("browser.open", maybeOpenBrowser(startupBrowserTarget));
+      }),
+    );
+  }
+});
 
 interface StartupOptions {
   readonly activate?: Effect.Effect<void>;
@@ -786,28 +828,7 @@ const make = (options?: StartupOptions) =>
             Effect.withSpan("server.startup.heartbeat.record"),
             Effect.ignoreCause({ log: true }),
           );
-          if (serverConfig.startupPresentation === "headless") {
-            yield* Effect.logDebug("startup phase: headless access info");
-            const accessInfo = yield* issueHeadlessServeAccessInfo();
-            yield* runStartupPhase(
-              "headless.output",
-              Console.log(formatHeadlessServeOutput(accessInfo)),
-            );
-          } else {
-            yield* Effect.logDebug("startup phase: browser open check");
-            yield* runBrowserStartupAccess(
-              serverConfig,
-              Effect.gen(function* () {
-                const startupBrowserTarget = yield* resolveStartupBrowserTarget;
-                if (serverConfig.mode !== "desktop") {
-                  yield* Effect.logInfo(
-                    "Authentication required. Open Persi using the pairing URL.",
-                  ).pipe(Effect.annotateLogs({ pairingUrl: startupBrowserTarget }));
-                }
-                yield* runStartupPhase("browser.open", maybeOpenBrowser(startupBrowserTarget));
-              }),
-            );
-          }
+          yield* presentStartupAccess(launcher.managed);
         }),
       );
 

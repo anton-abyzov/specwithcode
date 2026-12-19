@@ -8,8 +8,9 @@
  * snapshot commit built with a private index, so the branch, the index and the
  * working tree here stay as they are. Nothing is written in the repository:
  * a send works in a private bare repository of its own, in a new folder of
- * Sync's marked staging folder (`swc-sync-staging` in the system's temporary
- * folder), that reads the repository's objects through
+ * Sync's marked staging folder (`swc-sync-staging-<uid>` in the system's
+ * temporary folder, one per OS user, or a random-named one when another user
+ * holds that name), that reads the repository's objects through
  * `objects/info/alternates`. A snapshot's new objects and the send's one
  * temporary ref are written there, the bundle is made there, and removing
  * that folder, while its marker still holds the token this send wrote, is the
@@ -618,13 +619,45 @@ const STAGING_TEXT =
   "Persi keeps the temporary repositories of a Sync send in this folder, one folder per send.\n" +
   "A folder no Sync is using can be deleted.\n";
 
-/** Sync's staging folder: a real folder (no link) this user owns, carrying its mark. */
-async function stagingRoot(): Promise<string> {
-  const root = NodePath.join(NodeOS.tmpdir(), SYNC_STAGING);
-  await NodeFSP.mkdir(root, { recursive: true, mode: 0o700 });
-  const stat = await NodeFSP.lstat(root);
-  if (!stat.isDirectory() || (process.getuid !== undefined && stat.uid !== process.getuid()))
-    throw new Error("Sync's staging folder could not be used.");
+/**
+ * Where Sync stages for one OS user (1736 AC-03): the system temporary folder
+ * can be shared by every user of the computer, so the folder's name carries
+ * the uid and a second person's Sync never meets the first one's folder.
+ */
+export function stagingRootPath(
+  tmp: string = NodeOS.tmpdir(),
+  uid: number | undefined = process.getuid?.(),
+): string {
+  return NodePath.join(tmp, uid === undefined ? SYNC_STAGING : `${SYNC_STAGING}-${uid}`);
+}
+
+/** Whether `folder` is a real folder (no link) that `uid` owns, tightened to mode 700. */
+async function ownPrivateFolder(folder: string, uid: number | undefined): Promise<boolean> {
+  const stat = await NodeFSP.lstat(folder).catch(() => null);
+  if (stat === null || !stat.isDirectory() || (uid !== undefined && stat.uid !== uid)) return false;
+  if (uid !== undefined && (stat.mode & 0o777) !== 0o700) await NodeFSP.chmod(folder, 0o700);
+  return true;
+}
+
+/**
+ * Sync's staging folder: a real folder (no link) this user owns, mode 700,
+ * carrying its mark. Another user can create the fixed name first in a shared
+ * temporary folder; then this user stages in a new folder with a random name
+ * instead, so that user cannot block Sync (1736 AC-03).
+ */
+export async function stagingRoot(
+  options: { readonly tmp?: string; readonly uid?: number } = {},
+): Promise<string> {
+  const uid = "uid" in options ? options.uid : process.getuid?.();
+  const fixed = stagingRootPath(options.tmp, uid);
+  await NodeFSP.mkdir(fixed, { recursive: true, mode: 0o700 }).catch(() => undefined);
+  let root = fixed;
+  if (!(await ownPrivateFolder(fixed, uid))) {
+    root = await NodeFSP.mkdtemp(`${fixed}-`);
+    if (!(await ownPrivateFolder(root, uid))) {
+      throw new Error("Sync's staging folder could not be used.");
+    }
+  }
   await NodeFSP.writeFile(NodePath.join(root, "README"), STAGING_TEXT, { flag: "wx" }).catch(
     (cause) => {
       if ((cause as { readonly code?: unknown }).code !== "EEXIST") throw cause;

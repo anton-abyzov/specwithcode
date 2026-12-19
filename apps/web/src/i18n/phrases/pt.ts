@@ -28,6 +28,7 @@ import { allowedDevicesPt } from "./allowedDevices/pt";
 import { phoneInstallsPt } from "./phoneInstalls/pt";
 import { featureLoadPt } from "./featureLoad/pt";
 import { connectAdminFiltersPt } from "./connectAdminFilters/pt";
+import { anotherAccountPt } from "./anotherAccount/pt";
 import { serverListPt } from "./serverList/pt";
 import { storageReclaimPt } from "./storageReclaim/pt";
 
@@ -51,6 +52,7 @@ export const pt: PhraseCatalog = {
   ...phoneInstallsPt,
   ...featureLoadPt,
   ...connectAdminFiltersPt,
+  ...anotherAccountPt,
   ...serverListPt,
   ...storageReclaimPt,
   ...handoffPt,

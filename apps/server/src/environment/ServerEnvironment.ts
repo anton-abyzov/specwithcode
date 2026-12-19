@@ -32,6 +32,7 @@ import { resolveServiceLauncherMode } from "../cloud/serviceLauncherClient.ts";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as NativeTelemetryClient from "../resourceTelemetry/NativeTelemetryClient.ts";
+import { INSTANCE_SETTINGS_FILE, readInstanceSettingsFile } from "../serverRuntimeState.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { resolveServerEnvironmentLabel } from "./ServerEnvironmentLabel.ts";
 import { detectServerEnvironmentMachineKind } from "./ServerEnvironmentMachine.ts";
@@ -289,7 +290,11 @@ export const make = Effect.gen(function* () {
   const hostArchitecture = yield* HostProcessArchitecture;
   const environmentId = yield* identity.getEnvironmentId;
   const cwdBaseName = path.basename(serverConfig.cwd).trim();
-  const label = yield* resolveServerEnvironmentLabel({ cwdBaseName });
+  const { name: storedName } = yield* readInstanceSettingsFile(
+    yield* FileSystem.FileSystem,
+    path.join(serverConfig.baseDir, INSTANCE_SETTINGS_FILE),
+  );
+  const label = yield* resolveServerEnvironmentLabel({ cwdBaseName, storedName });
   const machine = yield* detectServerEnvironmentMachineKind();
   const launcher = yield* resolveServiceLauncherMode();
   const serverSourceCommit = yield* readServerReleaseSourceCommit();

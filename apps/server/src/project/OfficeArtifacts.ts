@@ -204,9 +204,10 @@ function resolveWindowsPowerShellCandidates(): readonly string[] {
 let cachedWindowsLockDir: string | null = null;
 
 /**
- * Return the single host-wide lock directory shared by all writers on this
- * machine, independent of `TMPDIR`, `HOME`, `ProgramData`, `PATH`, and OS user
- * profile. On Windows, resolves `FOLDERID_ProgramData` (`CommonApplicationData`)
+ * Return the lock directory shared by every writer of this OS user, independent
+ * of `TMPDIR`, `HOME`, `ProgramData` and `PATH`. On POSIX it is keyed by uid, so
+ * two people's instances on one computer never share or reach each other's
+ * locks. On Windows, resolves `FOLDERID_ProgramData` (`CommonApplicationData`)
  * from the OS shell API once per process and fails explicitly if unavailable.
  */
 function sheetLockDirectory(): string {
@@ -244,23 +245,58 @@ function sheetLockDirectory(): string {
       `Unable to resolve Windows shared lock directory: ${lastError === null ? "No verified Windows PowerShell executable was found." : lastError instanceof Error ? lastError.message : String(lastError)}`,
     );
   }
-  return "/tmp/specwithcode-sheet-locks";
+  return posixSheetLockDirectory(currentUid());
 }
 
 /**
- * Resolve the single host-wide SQLite lock database path for a normalized
- * sheet lock identity. Independent of `TMPDIR`, `HOME`, and OS user profile.
+ * The POSIX lock directory of one OS user. On Linux it lives in the user's
+ * runtime folder (`/run/user/<uid>`, which only that user can write) when it
+ * exists, found by path rather than `XDG_RUNTIME_DIR` so every process of the
+ * user agrees. Elsewhere it is a fixed name in the shared `/tmp`, where
+ * another user who creates it first is refused (and blocks sheet writes until
+ * an administrator removes it), which is why the runtime folder comes first.
+ */
+export function posixSheetLockDirectory(uid: number, runtimeRoot = "/run/user"): string {
+  if (uid >= 0) {
+    const runtimeDir = NodePath.join(runtimeRoot, String(uid));
+    try {
+      const stat = NodeFS.lstatSync(runtimeDir);
+      if (stat.isDirectory() && stat.uid === uid) {
+        return NodePath.join(runtimeDir, "specwithcode-sheet-locks");
+      }
+    } catch {
+      // No runtime folder: macOS, or Linux without a user manager.
+    }
+  }
+  return `/tmp/specwithcode-sheet-locks-${uid}`;
+}
+
+function currentUid(): number {
+  return typeof process.getuid === "function" ? process.getuid() : -1;
+}
+
+/**
+ * Resolve the SQLite lock database path for a normalized sheet lock identity.
+ * Independent of `TMPDIR` and `HOME`; per OS user on POSIX.
  */
 export function resolveSheetLockDbPath(lockIdentity: string): string {
   const lockHash = NodeCrypto.createHash("sha256").update(lockIdentity).digest("hex").slice(0, 32);
   return NodePath.join(sheetLockDirectory(), `${lockHash}.sqlite`);
 }
 
+function requireOwnedByCurrentUser(stat: NodeFS.Stats, what: string, path: string): void {
+  const uid = currentUid();
+  if (uid >= 0 && stat.uid !== uid) {
+    throw invalid(
+      `${what} ${path} belongs to another user (uid ${stat.uid}) and is not used. Remove it as that user or an administrator.`,
+    );
+  }
+}
+
 /**
- * Publish the host-wide lock directory with its final sticky `0o1777` mode
- * before it becomes visible at `lockDir` so even a first-writer crash under a
- * restrictive umask (`0077`) never strands an owner-only `0700` directory.
- * Existing POSIX directories are verified and repaired via a no-follow file
+ * Create the per-user lock directory at mode `0o700` in the shared `/tmp`. A
+ * directory at that path that another user made first is refused rather than
+ * used, and an existing one of this user's is tightened through a no-follow file
  * descriptor so pathname swaps cannot redirect `chmod`.
  */
 async function ensureLockDirectory(lockDir: string): Promise<void> {
@@ -274,93 +310,54 @@ async function ensureLockDirectory(lockDir: string): Promise<void> {
   }
 
   try {
-    const existingHandle = await NodeFSP.open(
+    await NodeFSP.mkdir(lockDir, { mode: 0o700 });
+  } catch (error: unknown) {
+    if ((error as NodeJS.ErrnoException)?.code !== "EEXIST") {
+      throw error;
+    }
+  }
+
+  let handle: NodeFSP.FileHandle;
+  try {
+    handle = await NodeFSP.open(
       lockDir,
       NodeFS.constants.O_RDONLY |
         NodeFS.constants.O_DIRECTORY |
         NodeFS.constants.O_NOFOLLOW |
         NodeFS.constants.O_NONBLOCK,
     );
-    try {
-      const existing = await existingHandle.stat();
-      if (!existing.isDirectory()) {
-        throw invalid(`Sheet lock directory ${lockDir} is not a real directory.`);
-      }
-      if ((existing.mode & 0o1777) !== 0o1777) {
-        try {
-          await existingHandle.chmod(0o1777);
-        } catch (chmodError: unknown) {
-          const refreshed = await existingHandle.stat();
-          if ((refreshed.mode & 0o1777) !== 0o1777) {
-            try {
-              await NodeFSP.access(
-                lockDir,
-                NodeFS.constants.R_OK | NodeFS.constants.W_OK | NodeFS.constants.X_OK,
-              );
-            } catch {
-              throw invalid(
-                `Sheet lock directory ${lockDir} has restrictive permissions (${(refreshed.mode & 0o7777).toString(8)}) and must be repaired by its owner: ${chmodError instanceof Error ? chmodError.message : String(chmodError)}`,
-              );
-            }
-          }
-        }
-      }
-      return;
-    } finally {
-      await existingHandle.close();
-    }
   } catch (error: unknown) {
     const code = (error as NodeJS.ErrnoException)?.code;
     if (code === "ENOTDIR" || code === "ELOOP") {
       throw invalid(`Sheet lock directory ${lockDir} is not a real directory.`);
     }
     if (code === "EACCES" || code === "EPERM") {
-      try {
-        await NodeFSP.access(
-          lockDir,
-          NodeFS.constants.R_OK | NodeFS.constants.W_OK | NodeFS.constants.X_OK,
-        );
-        return;
-      } catch {
-        throw invalid(
-          `Sheet lock directory ${lockDir} has restrictive permissions and must be repaired by its owner: ${error instanceof Error ? error.message : String(error)}`,
-        );
-      }
+      throw invalid(
+        `Sheet lock directory ${lockDir} cannot be opened and is not used: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
-    if (code !== "ENOENT") {
-      throw error;
-    }
+    throw error;
   }
-
-  const stagingDir = NodePath.join(
-    NodePath.dirname(lockDir),
-    `.${NodePath.basename(lockDir)}.init.${process.pid}.${NodeCrypto.randomBytes(6).toString("hex")}`,
-  );
-  await NodeFSP.mkdir(stagingDir, { mode: 0o1777 });
   try {
-    await NodeFSP.chmod(stagingDir, 0o1777);
-    await NodeFSP.rename(stagingDir, lockDir);
-  } catch (error: unknown) {
-    await NodeFSP.rm(stagingDir, { recursive: true, force: true }).catch(() => undefined);
-    const code = (error as NodeJS.ErrnoException)?.code;
-    if (code !== "EEXIST" && code !== "ENOTEMPTY" && code !== "EISDIR" && code !== "EACCES") {
-      throw error;
+    const existing = await handle.stat();
+    if (!existing.isDirectory()) {
+      throw invalid(`Sheet lock directory ${lockDir} is not a real directory.`);
     }
-  }
-
-  const published = await NodeFSP.lstat(lockDir);
-  if (published.isSymbolicLink() || !published.isDirectory()) {
-    throw invalid(`Sheet lock directory ${lockDir} is not a real directory.`);
+    requireOwnedByCurrentUser(existing, "Sheet lock directory", lockDir);
+    if ((existing.mode & 0o7777) !== 0o700) {
+      await handle.chmod(0o700);
+    }
+  } finally {
+    await handle.close();
   }
 }
 
 /**
- * Publish the SQLite lock DB with mode `0o666` before linking it at
+ * Publish the SQLite lock DB with mode `0o600` before linking it at
  * `lockDbPath` via POSIX `link()` (which fails with `EEXIST` rather than
- * replacing an existing lock inode). Under a restrictive umask (`0077`) and
- * first-writer crash, the canonical lock file is never visible with `0600`.
- * Existing POSIX files are verified and repaired via a no-follow file
- * descriptor so pathname swaps cannot redirect `chmod`.
+ * replacing an existing lock inode). Existing POSIX files are verified and
+ * tightened via a no-follow file descriptor so pathname swaps cannot redirect
+ * `chmod`.
  */
 async function ensureLockDbFile(lockDir: string, lockDbPath: string): Promise<void> {
   if (isWindowsHost()) {
@@ -387,21 +384,9 @@ async function ensureLockDbFile(lockDir: string, lockDbPath: string): Promise<vo
       if (!existing.isFile()) {
         throw invalid(`Sheet lock file ${lockDbPath} is not a regular file.`);
       }
-      if ((existing.mode & 0o666) !== 0o666) {
-        try {
-          await existingHandle.chmod(0o666);
-        } catch (chmodError: unknown) {
-          const refreshed = await existingHandle.stat();
-          if ((refreshed.mode & 0o666) !== 0o666) {
-            try {
-              await NodeFSP.access(lockDbPath, NodeFS.constants.R_OK | NodeFS.constants.W_OK);
-            } catch {
-              throw invalid(
-                `Sheet lock file ${lockDbPath} has restrictive permissions (${(refreshed.mode & 0o777).toString(8)}) and must be repaired by its owner: ${chmodError instanceof Error ? chmodError.message : String(chmodError)}`,
-              );
-            }
-          }
-        }
+      requireOwnedByCurrentUser(existing, "Sheet lock file", lockDbPath);
+      if ((existing.mode & 0o777) !== 0o600) {
+        await existingHandle.chmod(0o600);
       }
       return;
     } finally {
@@ -414,7 +399,7 @@ async function ensureLockDbFile(lockDir: string, lockDbPath: string): Promise<vo
     }
     if (code === "EACCES" || code === "EPERM") {
       throw invalid(
-        `Sheet lock file ${lockDbPath} has restrictive permissions and must be repaired by its owner: ${error instanceof Error ? error.message : String(error)}`,
+        `Sheet lock file ${lockDbPath} cannot be opened and is not used: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
     if (code !== "ENOENT") {
@@ -426,9 +411,9 @@ async function ensureLockDbFile(lockDir: string, lockDbPath: string): Promise<vo
     lockDir,
     `.init.${process.pid}.${NodeCrypto.randomBytes(6).toString("hex")}.sqlite`,
   );
-  const handle = await NodeFSP.open(stagingDb, "wx", 0o666);
+  const handle = await NodeFSP.open(stagingDb, "wx", 0o600);
   try {
-    await handle.chmod(0o666);
+    await handle.chmod(0o600);
     await handle.close();
     try {
       await NodeFSP.link(stagingDb, lockDbPath);
@@ -450,8 +435,8 @@ async function ensureLockDbFile(lockDir: string, lockDbPath: string): Promise<vo
 
 /**
  * Open an already-published POSIX lock database with SQLite URI `mode=rw`
- * (without `O_CREAT`) so Linux `fs.protected_regular` does not reject another
- * account opening a world-writable lock inside the sticky `/tmp` directory.
+ * (without `O_CREAT`), so SQLite never creates a file the checks above have not
+ * seen.
  */
 function toSqliteLockOpenTarget(lockDbPath: string): string {
   if (isWindowsHost()) {
@@ -466,9 +451,8 @@ function toSqliteLockOpenTarget(lockDbPath: string): string {
 
 /**
  * Acquire a crash-released kernel file lock (SQLite `BEGIN EXCLUSIVE`, backed
- * by POSIX `fcntl` / Windows `LockFileEx`) in a single host-wide lock
- * directory shared by every writer of the resolved sheet regardless of
- * `TMPDIR`, `HOME`, or OS user profile. Dead processes release locks
+ * by POSIX `fcntl` / Windows `LockFileEx`) in the lock directory shared by
+ * every writer of this OS user regardless of `TMPDIR` or `HOME`. Dead processes release locks
  * immediately without stale-file unlink races or workspace clutter.
  */
 async function withKernelSheetLock<T>(

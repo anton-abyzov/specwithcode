@@ -28,6 +28,7 @@ import { allowedDevicesKo } from "./allowedDevices/ko";
 import { phoneInstallsKo } from "./phoneInstalls/ko";
 import { featureLoadKo } from "./featureLoad/ko";
 import { connectAdminFiltersKo } from "./connectAdminFilters/ko";
+import { anotherAccountKo } from "./anotherAccount/ko";
 import { serverListKo } from "./serverList/ko";
 import { storageReclaimKo } from "./storageReclaim/ko";
 
@@ -51,6 +52,7 @@ export const ko: PhraseCatalog = {
   ...phoneInstallsKo,
   ...featureLoadKo,
   ...connectAdminFiltersKo,
+  ...anotherAccountKo,
   ...serverListKo,
   ...storageReclaimKo,
   ...handoffKo,

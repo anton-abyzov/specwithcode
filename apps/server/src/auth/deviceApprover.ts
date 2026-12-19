@@ -63,6 +63,34 @@ export const DESKTOP_OWNER_SUBJECT = "desktop-bootstrap";
 /** What a session opened with the startup link is called. */
 const STARTUP_LINK_SUBJECT = "administrative-bootstrap";
 
+/** `LocalCliCredential.LOCAL_CLI_CREDENTIAL_SUBJECT`, named here to keep this file free of that import. */
+const LOCAL_CLI_SUBJECT = "local-cli-credential";
+
+/**
+ * The label `pair --owner` asks with (1736 AC-10). Under the service launcher
+ * the startup link is never printed, since the service log is a file; the
+ * instance's own OS user asks the running server for one instead, over the
+ * local CLI credential (`<stateDir>/secrets`, mode 600 in a 700 folder), and
+ * the link goes to that terminal only. The session it opens is a startup-link
+ * session, so it counts as the owner on exactly the same terms.
+ */
+export const OWNER_LINK_LABEL = "Owner link from pair --owner";
+
+/**
+ * Whether this request may have the startup link instead of an ordinary
+ * pairing token: only the local CLI credential, asking with OWNER_LINK_LABEL.
+ * A paired device or another machine asking with that label gets an ordinary
+ * token, labelled as asked. Reading the credential takes this OS user's own
+ * files, which already hold every key the service signs with.
+ */
+export const mayIssueOwnerLink = (session: ApproverSession, label: string | undefined): boolean =>
+  label === OWNER_LINK_LABEL &&
+  session.subject === LOCAL_CLI_SUBJECT &&
+  session.principal?.kind !== "coordinator" &&
+  session.scopes.has(AuthAccessWriteScope) &&
+  session.boundDevice === undefined &&
+  session.deviceKey === undefined;
+
 const MACHINE_OWNER_SUBJECTS: ReadonlySet<string> = new Set([
   DESKTOP_OWNER_SUBJECT,
   STARTUP_LINK_SUBJECT,

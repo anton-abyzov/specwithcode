@@ -26,10 +26,11 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { Command, Flag, GlobalFlag } from "effect/cli";
+import { CliError, Command, Flag, GlobalFlag } from "effect/cli";
 import { FetchHttpClient } from "effect/http";
 
 import * as ServerConfig from "../config.ts";
+import { OWNER_LINK_LABEL } from "../auth/deviceApprover.ts";
 import { resolveBaseDir } from "../os-jank.ts";
 import {
   type PersistedServerRuntimeState,
@@ -42,7 +43,12 @@ import {
   renderTerminalQrCode,
   resolveHeadlessConnectionString,
 } from "../startupAccess.ts";
-import { probeEnvironmentDescriptor, publishOnTailscale } from "../tailscalePublish.ts";
+import {
+  probeEnvironmentDescriptor,
+  publishOnTailscale,
+  resolveTailscaleLocalTarget,
+} from "../tailscalePublish.ts";
+import { platformPortOwnerCheck } from "../studio/switchListenerOwner.ts";
 import { authScopesFlag } from "./authScopes.ts";
 import { baseDirFlag, DurationFromString } from "./config.ts";
 import {
@@ -52,6 +58,7 @@ import {
   liveServiceRequestError,
   type LiveServiceConfig,
   liveServiceEndpoint,
+  LiveServiceUnsupportedError,
   pairingGrantScopes,
 } from "./liveService.ts";
 
@@ -64,6 +71,8 @@ export {
   TailscaleServeFailedError,
   TailscaleUnavailableError,
 } from "../tailscalePublish.ts";
+
+export { OWNER_LINK_LABEL };
 
 export type PairStateVariant = "userdata" | "dev";
 
@@ -281,6 +290,54 @@ export const mintPairingLink = Effect.fn("pair.mintPairingLink")(function* (inpu
   }).pipe(Effect.mapError(liveServiceRequestError(origin, "issue a pairing token")));
 });
 
+/**
+ * `pair --owner` (1736 AC-10): the startup link that approves the first device
+ * of a headless machine, which the service never writes to its log. The
+ * running server mints it for the local CLI credential only; a server that
+ * answered with an ordinary token, labelled as asked, is older than this CLI.
+ */
+export const mintOwnerLink = Effect.fn("pair.mintOwnerLink")(function* (input: {
+  readonly config: LiveServiceConfig;
+  readonly target: Pick<DiscoveredPairTarget, "state">;
+}) {
+  const issued = yield* mintPairingLink({
+    ...input,
+    scopes: AuthStandardClientScopes,
+    ttl: Option.none(),
+    label: Option.some(OWNER_LINK_LABEL),
+  });
+  if (issued.label === OWNER_LINK_LABEL) {
+    return yield* new LiveServiceUnsupportedError({
+      reason:
+        "The running Persi is older than this CLI and issued an ordinary pairing token, not an owner link. Update Persi, then run this again.",
+    });
+  }
+  return issued;
+});
+
+/**
+ * Whether an owner link may go out on the Tailscale Serve URL: on a shared
+ * computer Serve forwards to a port number, and another OS user listening
+ * there would read the token from the page it serves. On Linux every
+ * listener on the Serve target must be this user's; other platforms pass, as
+ * the port check does elsewhere.
+ */
+export const ownerLinkServeTargetIsOwn = async (
+  state: Pick<PersistedServerRuntimeState, "devUrl" | "host" | "port">,
+  portIsOwn: (port: number) => Promise<boolean> = platformPortOwnerCheck(),
+): Promise<boolean> => {
+  const target = resolveTailscaleLocalTarget(state);
+  if (!("localPort" in target)) return false;
+  return portIsOwn(target.localPort).catch(() => false);
+};
+
+const ownerFlag = Flag.Boolean("owner").pipe(
+  Flag.withDescription(
+    "Print a one-time owner link for this machine's first device (run as the service's own user). It goes to this terminal only.",
+  ),
+  Flag.withDefault(false),
+);
+
 const ttlFlag = Flag.String("ttl").pipe(
   Flag.withSchema(DurationFromString),
   Flag.withDescription(
@@ -315,6 +372,7 @@ const jsonFlag = Flag.Boolean("json").pipe(
 export const pairCommand = Command.make("pair", {
   baseDir: baseDirFlag,
   json: jsonFlag,
+  owner: ownerFlag,
   scopes: authScopesFlag(AuthStandardClientScopes),
   ttl: ttlFlag,
   label: labelFlag,
@@ -332,6 +390,17 @@ export const pairCommand = Command.make("pair", {
       const logLevel = Option.getOrElse(cliLogLevel, () => "Warn" as const);
 
       const target = yield* discoverPairTarget(Option.getOrUndefined(flags.baseDir));
+
+      if (
+        flags.owner &&
+        flags.tailscale &&
+        !(yield* Effect.promise(() => ownerLinkServeTargetIsOwn(target.state)))
+      ) {
+        return yield* new CliError.UserError({
+          cause:
+            "Another user on this computer also listens on the port Tailscale Serve forwards to, so the owner link is not sent through it. Run `pair --owner` without --tailscale and open the link through an SSH tunnel to 127.0.0.1.",
+        });
+      }
 
       const notes: Array<string> = [];
       let pairingBaseUrl: string;
@@ -357,13 +426,20 @@ export const pairCommand = Command.make("pair", {
       }
 
       const config = yield* makePairServerConfig({ target, logLevel });
-      const issued = yield* mintPairingLink({
-        config,
-        target,
-        scopes: flags.scopes,
-        ttl: flags.ttl,
-        label: flags.label,
-      });
+      if (flags.owner) {
+        notes.push(
+          "This link opens a session that counts as this machine's owner. Open it once, on the device you approve first; it is never written to the service log.",
+        );
+      }
+      const issued = flags.owner
+        ? yield* mintOwnerLink({ config, target })
+        : yield* mintPairingLink({
+            config,
+            target,
+            scopes: flags.scopes,
+            ttl: flags.ttl,
+            label: flags.label,
+          });
       const pairingUrl = buildPairingUrl(pairingBaseUrl, issued.credential);
 
       const output = {

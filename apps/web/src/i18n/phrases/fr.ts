@@ -28,6 +28,7 @@ import { allowedDevicesFr } from "./allowedDevices/fr";
 import { phoneInstallsFr } from "./phoneInstalls/fr";
 import { featureLoadFr } from "./featureLoad/fr";
 import { connectAdminFiltersFr } from "./connectAdminFilters/fr";
+import { anotherAccountFr } from "./anotherAccount/fr";
 import { serverListFr } from "./serverList/fr";
 import { storageReclaimFr } from "./storageReclaim/fr";
 
@@ -51,6 +52,7 @@ export const fr: PhraseCatalog = {
   ...phoneInstallsFr,
   ...featureLoadFr,
   ...connectAdminFiltersFr,
+  ...anotherAccountFr,
   ...serverListFr,
   ...storageReclaimFr,
   ...handoffFr,

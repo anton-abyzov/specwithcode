@@ -30,6 +30,8 @@ import { localServiceOrigin } from "./liveService.ts";
 import { processStartedAtMs, recordedProcess } from "../persistence/processIdentity.ts";
 import {
   DevServerNotProxiableError,
+  OWNER_LINK_LABEL,
+  ownerLinkServeTargetIsOwn,
   resolveDirectPairingBaseUrl,
   resolveTailscaleLocalTarget,
 } from "./pair.ts";
@@ -51,7 +53,23 @@ describe("pair base URL selection", () => {
     expect(resolveDirectPairingBaseUrl({ ...baseState, host: "100.64.0.7" })).toBe(
       "http://100.64.0.7:3773",
     );
-    expect(resolveDirectPairingBaseUrl(baseState)).toBe("http://localhost:3773");
+    expect(resolveDirectPairingBaseUrl(baseState)).toBe("http://127.0.0.1:3773");
+  });
+});
+
+describe("owner link over Tailscale Serve", () => {
+  it("goes out only when the Serve target port is this user's alone", async () => {
+    const asked: number[] = [];
+    const check = (own: boolean) => (port: number) => {
+      asked.push(port);
+      return Promise.resolve(own);
+    };
+    expect(await ownerLinkServeTargetIsOwn(baseState, check(true))).toBe(true);
+    expect(await ownerLinkServeTargetIsOwn(baseState, check(false))).toBe(false);
+    expect(asked).toEqual([3773, 3773]);
+    expect(
+      await ownerLinkServeTargetIsOwn(baseState, () => Promise.reject(new Error("EACCES"))),
+    ).toBe(false);
   });
 });
 
@@ -140,11 +158,12 @@ const withDescriptorServer = <A, E, R>(
   run: (
     origin: string,
     links: Array<FakePairingLink>,
-    seen: { bearers: number },
+    seen: { bearers: number; ownerLinks: boolean },
   ) => Effect.Effect<A, E, R>,
 ) => {
   const links: Array<FakePairingLink> = [];
-  const seen = { bearers: 0 };
+  // ownerLinks: a service that knows `pair --owner` answers with its unlabelled startup link.
+  const seen = { bearers: 0, ownerLinks: false };
   return Effect.acquireUseRelease(
     Effect.callback<NodeHttp.Server>((resume) => {
       const server = NodeHttp.createServer((request, response) => {
@@ -188,10 +207,11 @@ const withDescriptorServer = <A, E, R>(
                 ...(payload.ttlSeconds === undefined ? {} : { ttlSeconds: payload.ttlSeconds }),
               };
               links.push(link);
+              const ownerLink = seen.ownerLinks && link.label === OWNER_LINK_LABEL;
               json(200, {
                 id: link.id,
                 credential: `PAIRTKN${"ABCDEFGHJK"[links.length % 10] ?? "Z"}`,
-                ...(link.label === undefined ? {} : { label: link.label }),
+                ...(link.label === undefined || ownerLink ? {} : { label: link.label }),
                 expiresAt: link.expiresAt,
               });
             });
@@ -299,6 +319,33 @@ describe("specweave-studio pair", () => {
         off: () => undefined,
       }),
     ),
+  );
+
+  it.effect("prints an owner link to this terminal only, and refuses an older service", () =>
+    withDescriptorServer((origin, links, seen) =>
+      Effect.gen(function* () {
+        const baseDir = NodeFS.mkdtempSync(
+          NodePath.join(NodeOS.tmpdir(), "studio-pair-owner-test-"),
+        );
+        yield* publishLiveService({
+          statePath: NodePath.join(baseDir, "userdata", "server-runtime.json"),
+          port: Number(new URL(origin).port),
+        });
+
+        seen.ownerLinks = true;
+        const output = yield* captureStdout(runCli(["pair", "--base-dir", baseDir, "--owner"]));
+        assert.include(output, `Pairing URL: ${origin}/pair#token=`);
+        assert.include(output, "counts as this machine's owner");
+        assert.equal(links[0]?.label, OWNER_LINK_LABEL);
+
+        // A service from before `pair --owner` hands out an ordinary, labelled token.
+        seen.ownerLinks = false;
+        const error = yield* provideCliTestLayers(
+          runCli(["pair", "--base-dir", baseDir, "--owner"]).pipe(Effect.flip),
+        );
+        assert.include(String(error), "older than this CLI");
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect("mints a pairing grant with only the selected scopes", () =>

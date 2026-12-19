@@ -28,6 +28,7 @@ import { allowedDevicesRu } from "./allowedDevices/ru";
 import { phoneInstallsRu } from "./phoneInstalls/ru";
 import { featureLoadRu } from "./featureLoad/ru";
 import { connectAdminFiltersRu } from "./connectAdminFilters/ru";
+import { anotherAccountRu } from "./anotherAccount/ru";
 import { serverListRu } from "./serverList/ru";
 import { storageReclaimRu } from "./storageReclaim/ru";
 
@@ -51,6 +52,7 @@ export const ru: PhraseCatalog = {
   ...phoneInstallsRu,
   ...featureLoadRu,
   ...connectAdminFiltersRu,
+  ...anotherAccountRu,
   ...serverListRu,
   ...storageReclaimRu,
   ...handoffRu,

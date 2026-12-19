@@ -89,6 +89,40 @@ export function resolveOpenCodeServerPassword(
     : input.environment.OPENCODE_SERVER_PASSWORD;
 }
 
+/**
+ * A fresh password for a 1.x server this app spawns. Without one, `opencode
+ * serve` answers any local user on its loopback port, and on a shared computer
+ * another OS user could drive it. The 2.x path always supplies its own too.
+ */
+export function generateOpenCodeServerPassword(): string {
+  return Buffer.from(globalThis.crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
+}
+
+/**
+ * The password a server this app spawns runs with: the configured or inherited
+ * one, else a fresh one. A 2.x caller already sets `OPENCODE_PASSWORD`, which
+ * OpenCode 2 prefers, so nothing is added for it.
+ */
+export function spawnedOpenCodeServerPassword(
+  input: {
+    readonly serverPassword?: string;
+    readonly environment?: Readonly<Record<string, string | undefined>>;
+  },
+  inheritedEnvironment: Readonly<Record<string, string | undefined>> = process.env,
+): string | undefined {
+  const configured = resolveOpenCodeServerPassword(
+    {
+      external: false,
+      ...(input.serverPassword !== undefined ? { serverPassword: input.serverPassword } : {}),
+      ...(input.environment !== undefined ? { environment: input.environment } : {}),
+    },
+    inheritedEnvironment,
+  );
+  if (configured) return configured;
+  if (input.environment?.OPENCODE_PASSWORD) return undefined;
+  return generateOpenCodeServerPassword();
+}
+
 const DEFAULT_OPENCODE_SERVER_TIMEOUT_MS = 30_000;
 const DEFAULT_HOSTNAME = "127.0.0.1";
 const OPENCODE_SERVER_STARTUP_MAX_OUTPUT_CHARS = 64 * 1024;
@@ -699,11 +733,7 @@ const makeOpenCodeRuntime = Effect.gen(function* () {
       const timeoutMs = input.timeoutMs ?? DEFAULT_OPENCODE_SERVER_TIMEOUT_MS;
       const args = ["serve", `--hostname=${hostname}`, `--port=${port}`];
       const spawnCommand = yield* resolveCommand(input.binaryPath, args, input.environment);
-      const serverPassword = resolveOpenCodeServerPassword({
-        external: false,
-        ...(input.serverPassword !== undefined ? { serverPassword: input.serverPassword } : {}),
-        ...(input.environment !== undefined ? { environment: input.environment } : {}),
-      });
+      const serverPassword = spawnedOpenCodeServerPassword(input);
 
       // Scopes close in reverse order. Forking this before the group kill is
       // registered forgets the ledger entry only once the group is stopped.

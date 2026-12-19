@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect";
 import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 
-import { publicProxy } from "./publicProxy.ts";
+import { makePublicProxy, platformProxyClientCheck, publicProxy } from "./publicProxy.ts";
 
 // A public IPv4 address this machine holds, which no private range covers.
 const OWN_PUBLIC_IPV4 = "198.51.100.7";
@@ -158,6 +158,67 @@ describe("publicProxy", () => {
       listen.mockRestore();
       expect(error).toBe(exhausted);
     }),
+  );
+
+  it.effect("closes a client of another OS user before it answers", () =>
+    Effect.gen(function* () {
+      const asked: Array<{ readonly address: string; readonly port: number }> = [];
+      const otherUser = platformProxyClientCheck({
+        platform: "linux",
+        uid: 1000,
+        ownerOf: (client, proxy) => {
+          asked.push(client, proxy);
+          return Promise.resolve(1001);
+        },
+      });
+      const port = yield* makePublicProxy(otherUser);
+      const { code, socket } = yield* connectThrough(port, ipv4Target("1.1.1.1", 443));
+      socket.destroy();
+      // Closed with nothing sent: no method selection, no reply.
+      expect(code).toBe(-1);
+      // Asked about this client's own address and port and the proxy's.
+      expect(asked).toHaveLength(2);
+      expect(asked[0]!.address).toBe("127.0.0.1");
+      expect(asked[1]).toEqual({ address: "127.0.0.1", port });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("serves only the same uid on Linux, and fails closed when the owner is unknown", () =>
+    Effect.gen(function* () {
+      const client = { remoteAddress: "127.0.0.1", remotePort: 50123 } as NodeNet.Socket;
+      const check = (owner: number | null, uid: number | undefined = 1000) =>
+        platformProxyClientCheck({
+          platform: "linux",
+          uid: uid === -1 ? undefined : uid,
+          ownerOf: () => Promise.resolve(owner),
+        })(client, 4000);
+      expect(yield* Effect.promise(() => check(1000))).toBe(true);
+      expect(yield* Effect.promise(() => check(0))).toBe(false);
+      expect(yield* Effect.promise(() => check(null))).toBe(false);
+      expect(yield* Effect.promise(() => check(1000, -1))).toBe(false);
+      // A client from another 127/8 address is refused before any lookup.
+      const elsewhere = { remoteAddress: "127.0.0.2", remotePort: 50123 } as NodeNet.Socket;
+      const anyOwner = platformProxyClientCheck({
+        platform: "linux",
+        uid: 1000,
+        ownerOf: () => Promise.resolve(1000),
+      });
+      expect(yield* Effect.promise(() => anyOwner(elsewhere, 4000))).toBe(false);
+      const mac = platformProxyClientCheck({ platform: "darwin" });
+      expect(yield* Effect.promise(() => mac(client, 4000))).toBe(true);
+    }),
+  );
+
+  it.effect.skipIf(process.platform !== "linux")(
+    "reads the real socket table and serves this user's own connection",
+    () =>
+      Effect.gen(function* () {
+        const port = yield* publicProxy;
+        const { code, socket } = yield* connectThrough(port, ipv4Target("127.0.0.1", 80));
+        socket.destroy();
+        // Served past the owner check, then refused by the address rule.
+        expect(code).toBe(2);
+      }).pipe(Effect.scoped),
   );
 
   it.effect("closes every connection when its scope closes", () =>

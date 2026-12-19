@@ -366,6 +366,7 @@ import * as ProjectHttp from "./project/http.ts";
 import * as NetService from "@specweave-studio/shared/Net";
 import * as RelayClient from "@specweave-studio/shared/relayClient";
 import { disableTailscaleServe, ensureTailscaleServe } from "@specweave-studio/tailscale";
+import { checkPortOwnershipAtStart, startStoredTunnelIfPortIsOwn } from "./tailscalePublish.ts";
 import * as ServerActivation from "./serverActivation.ts";
 
 // MCP handoff thread IDs include escaped provenance and can exceed find-my-way's
@@ -1619,6 +1620,21 @@ const layerMakeServer = Layer.unwrap(
           ),
         )
       : Layer.empty;
+    // Every start on Linux: Serve mappings to this instance's ports must reach
+    // only this user's listeners (1736 AC-13).
+    const layerPortOwnershipCheck = Layer.effectDiscard(
+      ServerActivation.forkParked(
+        Effect.gen(function* () {
+          const address = (yield* HttpServer.HttpServer).address;
+          if (typeof address === "string" || !("port" in address)) return;
+          yield* checkPortOwnershipAtStart({
+            baseDir: config.baseDir,
+            listeningPort: address.port,
+            configuredPort: config.port,
+          });
+        }),
+      ),
+    );
     const layerCloudDesiredLinkReconcile = Layer.effectDiscard(
       Effect.gen(function* () {
         const cloudLink = yield* CloudLink.CloudLink;
@@ -1769,23 +1785,28 @@ const layerMakeServer = Layer.unwrap(
                       }).pipe(Effect.as(false)),
                     ),
                   );
-            const startStoredManagedTunnel = cloudLink
-              .startManagedTunnelIfOriginConfirmed(localOrigin, {
+            // Without relay confirmation, the kernel must say this port is
+            // only this user's before the tunnel points at it (1736 AC-13).
+            const startStoredManagedTunnel = startStoredTunnelIfPortIsOwn({
+              port: address.port,
+              platform: hostPlatform,
+              uid: process.getuid?.(),
+              start: cloudLink.startManagedTunnelIfOriginConfirmed(localOrigin, {
                 requireConfirmedOrigin: false,
-              })
-              .pipe(
-                Effect.tap((started) =>
-                  started
-                    ? Effect.logWarning(
-                        "Studio Connect started the stored tunnel without relay confirmation",
-                      )
-                    : Effect.void,
-                ),
-                Effect.catch((cause) =>
-                  Effect.logWarning("Failed to start the stored Studio Connect tunnel", { cause }),
-                ),
-                Effect.asVoid,
-              );
+              }),
+            }).pipe(
+              Effect.tap((started) =>
+                started
+                  ? Effect.logWarning(
+                      "Studio Connect started the stored tunnel without relay confirmation",
+                    )
+                  : Effect.void,
+              ),
+              Effect.catch((cause) =>
+                Effect.logWarning("Failed to start the stored Studio Connect tunnel", { cause }),
+              ),
+              Effect.asVoid,
+            );
             const registerManagedTunnel = retryManagedTunnelRegistration(
               cloudLink.registerManagedTunnelRecovery(localOrigin, {
                 retryRuntimeFailures: true,
@@ -1911,6 +1932,7 @@ const layerMakeServer = Layer.unwrap(
       layerHttpListening,
       layerRuntimeState.pipe(Layer.provide(layerLauncher)),
       layerTailscaleServe,
+      layerPortOwnershipCheck,
       layerCloudDesiredLinkReconcile,
       // Ends sessions of Connect phones removed while this computer was offline.
       ConnectPhoneRevocation.layerStartupSync,

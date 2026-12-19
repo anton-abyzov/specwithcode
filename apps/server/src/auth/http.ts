@@ -54,7 +54,7 @@ import * as ConnectPhoneRevocation from "../cloud/ConnectPhoneRevocation.ts";
 import { isVoiceOnlyScopes } from "./EnvironmentAuthPolicy.ts";
 import { deriveAuthClientMetadata } from "./utils.ts";
 import { checkRequestDpopProof } from "./dpop.ts";
-import { deviceApprover, desktopOwnerProofOf } from "./deviceApprover.ts";
+import { deviceApprover, desktopOwnerProofOf, mayIssueOwnerLink } from "./deviceApprover.ts";
 import type {
   ServerAuthInternalError,
   ServerAuthInvalidCredentialError,
@@ -741,6 +741,8 @@ export const layer = HttpApiBuilder.group(
           function* (args) {
             yield* annotateEnvironmentRequest(args.endpoint.name);
             const session = yield* requireEnvironmentScope(AuthAccessWriteScope);
+            // `pair --owner` (1736 AC-10): the startup link, to that terminal only.
+            const ownerLink = mayIssueOwnerLink(session, args.payload.label);
             const delegatedScopes = args.payload.scopes ?? AuthStandardClientScopes;
             if (
               delegatedScopes.length === 0 ||
@@ -771,18 +773,20 @@ export const layer = HttpApiBuilder.group(
             return yield* updateHold
               .admit(
                 "auth.pairingCredential",
-                serverAuth.issuePairingCredential({
-                  ...args.payload,
-                  revocationEpoch: yield* RequestRevocationEpoch,
-                  // A device's code dies with its approval (1327).
-                  ...(session.deviceKey === undefined
-                    ? {}
-                    : { creatorDeviceKey: session.deviceKey }),
-                  ...(coordinator ? { coordinatorEnvironmentId: coordinator } : {}),
-                  ...(session.principal?.kind === "coordinator"
-                    ? { principalGeneration: session.principalGeneration }
-                    : {}),
-                }),
+                ownerLink
+                  ? serverAuth.issueStartupPairingCredential()
+                  : serverAuth.issuePairingCredential({
+                      ...args.payload,
+                      revocationEpoch: yield* RequestRevocationEpoch,
+                      // A device's code dies with its approval (1327).
+                      ...(session.deviceKey === undefined
+                        ? {}
+                        : { creatorDeviceKey: session.deviceKey }),
+                      ...(coordinator ? { coordinatorEnvironmentId: coordinator } : {}),
+                      ...(session.principal?.kind === "coordinator"
+                        ? { principalGeneration: session.principalGeneration }
+                        : {}),
+                    }),
               )
               .pipe(
                 Effect.catchTag("ServiceUpdateInProgressError", (error) =>

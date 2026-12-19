@@ -43,6 +43,12 @@ Persi. In **Settings → Machines** they sit under **Another
 account, or no Connect**: choose **Show** to open **Add a machine** and **Join one
 of your machines**.
 
+A join line is for your own machines. Redeemed on someone else's computer, it
+gives that computer this whole machine: every project, a terminal and your
+provider sign-ins. To let another person use this computer, give them their
+own OS user and their own Persi instead: see
+[Share a computer](./share-a-computer.md).
+
 ## Why the steps ask for an environment ID
 
 The invitation line grants access, so it names the one machine allowed to use

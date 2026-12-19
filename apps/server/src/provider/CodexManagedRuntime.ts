@@ -41,6 +41,11 @@ const managedCodexLaunchArgs = [
   .map((value) => `-c '${value}'`)
   .join(" ");
 
+// 127.0.0.1, not localhost: on a shared host localhost can resolve to ::1,
+// where another OS user's listener may answer for this port.
+export const managedCodexDefaultReturnUrl = (devUrl: URL | undefined, port: number): string =>
+  new URL("/welcome", devUrl ?? `http://127.0.0.1:${port}`).toString();
+
 export const makeCodexManagedRuntime = Effect.fn("makeCodexManagedRuntime")(function* (options: {
   readonly instanceId: ProviderInstanceId;
   readonly enabled: boolean;
@@ -53,10 +58,7 @@ export const makeCodexManagedRuntime = Effect.fn("makeCodexManagedRuntime")(func
   const path = yield* Path.Path;
   const auth = yield* makeCodexChatGptAuth({
     instanceId: options.instanceId,
-    defaultReturnUrl: new URL(
-      "/welcome",
-      config.devUrl ?? `http://localhost:${config.port}`,
-    ).toString(),
+    defaultReturnUrl: managedCodexDefaultReturnUrl(config.devUrl, config.port),
   });
   const homeLayout = yield* resolveManagedCodexHomeLayout(
     config.stateDir,

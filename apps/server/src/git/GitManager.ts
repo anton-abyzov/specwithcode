@@ -784,6 +784,33 @@ function toPullRequestHeadRemoteInfo(pr: PullRequestHeadRemoteInfo): PullRequest
   };
 }
 
+/**
+ * Write a file for another command to read, such as a pull request body. The
+ * shared temp folder is open to every user on the computer, so the file goes in
+ * a new private folder (mkdtemp makes it 0700) at mode 600. `remove` deletes the
+ * folder; a failed write removes it already.
+ */
+export const writePrivateTempFile = (input: {
+  readonly tempDir: string;
+  readonly prefix: string;
+  readonly name: string;
+  readonly contents: string;
+}) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const folder = yield* fileSystem.makeTempDirectory({
+      directory: input.tempDir,
+      prefix: input.prefix,
+    });
+    const remove = fileSystem.remove(folder, { recursive: true }).pipe(Effect.ignore);
+    yield* fileSystem.chmod(folder, 0o700).pipe(Effect.onError(() => remove));
+    const file = `${folder}/${input.name}`;
+    yield* fileSystem
+      .writeFileString(file, input.contents, { flag: "wx", mode: 0o600 })
+      .pipe(Effect.onError(() => remove));
+    return { file, remove };
+  });
+
 export const make = Effect.gen(function* () {
   const gitCore = yield* GitVcsDriver.GitVcsDriver;
   const gitHubCredentials = yield* Effect.serviceOption(GitHubCredentials.GitHubCredentials);
@@ -2333,12 +2360,14 @@ export const make = Effect.gen(function* () {
       ),
     );
 
-    const bodyFile = path.join(
-      tempDir,
-      `studio-pr-body-${process.pid}-${yield* randomUUIDv4(cwd)}.md`,
-    );
     const body = note === undefined ? generated.body : `${generated.body.trimEnd()}\n\n${note}`;
-    yield* fileSystem.writeFileString(bodyFile, body).pipe(
+    const { file: bodyFile, remove: removeBodyDir } = yield* writePrivateTempFile({
+      tempDir,
+      prefix: `studio-pr-body-${process.pid}-`,
+      name: "body.md",
+      contents: body,
+    }).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.mapError(
         (cause) =>
           new GitManagerError({
@@ -2368,7 +2397,7 @@ export const make = Effect.gen(function* () {
         Effect.catch((error) =>
           isPullRequestAlreadyExists(error) ? Effect.succeed(error) : Effect.fail(error),
         ),
-        Effect.ensuring(fileSystem.remove(bodyFile).pipe(Effect.ignore)),
+        Effect.ensuring(removeBodyDir),
       );
 
     const created = yield* findOpenPr(cwd, headContext);

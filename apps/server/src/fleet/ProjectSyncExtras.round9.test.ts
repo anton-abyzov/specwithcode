@@ -59,7 +59,7 @@ const OPERATION = "0a1b2c3d-1111-4222-8333-444455556677";
 const NOW = new Date(2026, 10, 19, 9, 5, 7);
 const HIDDEN = `refs/specwithcode/extras/${refComponent(OPERATION)}/0`;
 /** Sync's staging folder, and the marker file each send's own folder carries. */
-const STAGING_ROOT = NodePath.join(NodeOS.tmpdir(), "swc-sync-staging");
+const STAGING_ROOT = Extras.stagingRootPath();
 const MARKER = "swc-sync-send";
 
 type Item = Parameters<typeof Extras.sendExtra>[0]["item"];
@@ -291,5 +291,60 @@ describe("the private repository has the source's object format (follow-up 4)", 
     expect(inits.map((command) => command.args.join(" "))).toEqual([
       "init --bare -q --template= --object-format=sha1",
     ]);
+  });
+});
+
+describe("each OS user stages in a folder of its own (1736 AC-03)", () => {
+  const me = process.getuid?.();
+  const tmpFolder = () => {
+    const tmp = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "swc-staging-uid-"));
+    leftovers.push(tmp);
+    return tmp;
+  };
+
+  it.skipIf(me === undefined)("works beside the folders another uid owns", async () => {
+    const tmp = tmpFolder();
+    const other = me! + 1;
+    // Another user's folders: the shared name of older versions, and the other uid's own.
+    const theirs = [NodePath.join(tmp, "swc-sync-staging"), Extras.stagingRootPath(tmp, other)];
+    for (const folder of theirs) {
+      NodeFS.mkdirSync(folder, { mode: 0o700 });
+      if (me === 0) NodeFS.chownSync(folder, other, other);
+    }
+    const root = await Extras.stagingRoot({ tmp });
+    expect(root).toBe(NodePath.join(tmp, `swc-sync-staging-${me}`));
+    expect(theirs).not.toContain(root);
+    const stat = NodeFS.lstatSync(root);
+    expect(stat.isDirectory() && stat.uid === me).toBe(true);
+    expect(stat.mode & 0o777).toBe(0o700);
+    // A send's folder is made in it.
+    expect(NodeFS.mkdtempSync(NodePath.join(root, "send-")).startsWith(root)).toBe(true);
+  });
+
+  it.skipIf(me === undefined)(
+    "stages in a new random-named folder when another uid holds its name",
+    async () => {
+      const tmp = tmpFolder();
+      const squatted = Extras.stagingRootPath(tmp);
+      // Another user got there first: a link to elsewhere stands under this uid's name.
+      NodeFS.symlinkSync(tmp, squatted);
+      const root = await Extras.stagingRoot({ tmp });
+      expect(root).not.toBe(squatted);
+      expect(root.startsWith(`${squatted}-`)).toBe(true);
+      const stat = NodeFS.lstatSync(root);
+      expect(stat.isDirectory() && stat.uid === me).toBe(true);
+      expect(stat.mode & 0o777).toBe(0o700);
+      // A link is never followed: nothing was written through it.
+      expect(NodeFS.existsSync(NodePath.join(tmp, "README"))).toBe(false);
+    },
+  );
+
+  it.skipIf(me === undefined)("tightens its own folder to mode 700", async () => {
+    const tmp = tmpFolder();
+    const root = Extras.stagingRootPath(tmp);
+    NodeFS.mkdirSync(root);
+    NodeFS.chmodSync(root, 0o755);
+    await Extras.stagingRoot({ tmp });
+    expect(NodeFS.statSync(root).mode & 0o777).toBe(0o700);
   });
 });

@@ -473,6 +473,60 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
     }),
   );
 
+  it.effect("tightens existing base, state and log folders to 700 and the log to 600", () =>
+    Effect.gen(function* () {
+      const { service, fs } = yield* makeHarness();
+      const path = yield* Path.Path;
+      const { logPath } = yield* service.status;
+      const logsDir = path.dirname(logPath);
+      const folders = [path.dirname(path.dirname(logsDir)), path.dirname(logsDir)];
+      yield* fs.makeDirectory(logsDir, { recursive: true });
+      for (const folder of [...folders, logsDir]) yield* fs.chmod(folder, 0o755);
+      yield* fs.writeFileString(logPath, "earlier\n", { mode: 0o644 });
+      yield* fs.chmod(logPath, 0o644);
+      yield* service.install();
+      for (const folder of [...folders, logsDir])
+        expect(((yield* fs.stat(folder)).mode & 0o777).toString(8)).toBe("700");
+      expect(((yield* fs.stat(logPath)).mode & 0o777).toString(8)).toBe("600");
+      expect(yield* fs.readFileString(logPath)).toBe("earlier\n");
+    }),
+  );
+
+  it.effect(
+    "replaces a log others can read only with a restart, never on a declined one (AC-11)",
+    () =>
+      Effect.gen(function* () {
+        const { service, fs, commands, makeService } = yield* makeHarness();
+        yield* service.install();
+        const { logPath } = yield* service.status;
+        yield* fs.writeFileString(logPath, "earlier\n");
+        yield* fs.chmod(logPath, 0o644);
+        const before = (yield* fs.stat(logPath)).ino;
+        const lifecycle = () =>
+          commands.filter((command) => / (stop|restart) studio\.service$/.test(command));
+        commands.length = 0;
+
+        // The user declined the restart: nothing stops, and the log is left for later.
+        yield* (yield* makeService(undefined, "1.2.4")).install({ start: false });
+        expect(lifecycle()).toEqual([]);
+        expect((yield* fs.stat(logPath)).ino).toEqual(before);
+        expect(((yield* fs.stat(logPath)).mode & 0o777).toString(8)).toBe("644");
+
+        // The next install that restarts swaps it while the service is stopped.
+        const newer = yield* makeService(undefined, "1.2.5");
+        yield* newer.install();
+        expect(lifecycle()).toEqual([
+          "systemctl --user stop studio.service",
+          "systemctl --user restart studio.service",
+        ]);
+        // A new inode: a descriptor opened on the old log receives nothing more.
+        expect((yield* fs.stat(logPath)).ino).not.toEqual(before);
+        expect(((yield* fs.stat(logPath)).mode & 0o777).toString(8)).toBe("600");
+        expect(yield* fs.readFileString(logPath)).toBe("earlier\n");
+        expect((yield* newer.status).problems).not.toContain("restart-pending");
+      }),
+  );
+
   it.effect("gives systemctl and loginctl the user bus an `env -i` launcher dropped", () =>
     Effect.gen(function* () {
       const { makeService, fs, envs } = yield* makeHarness();
@@ -508,6 +562,25 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
         problem,
       });
       expect(yield* fs.exists(statePath)).toBe(false);
+    }),
+  );
+
+  it.effect("writes the stored port into the unit and keeps it through a flagless reinstall", () =>
+    Effect.gen(function* () {
+      const { service, makeService, fs, statePath } = yield* makeHarness();
+      const settingsPath = `${statePath.replace(/runtime\/service-state\.json$/, "")}instance-settings.json`;
+      yield* fs.writeFileString(settingsPath, '{"port":4123}\n');
+      const plan = yield* service.install();
+      expect(plan.port).toBe(4123);
+      expect(yield* fs.readFileString(plan.unitPath)).toContain("Environment=STUDIO_PORT=4123\n");
+      expect((yield* service.status).current).toBe(true);
+      // A new port makes the installed unit stale, so `service install` rewrites it.
+      yield* fs.writeFileString(settingsPath, '{"port":4124}\n');
+      expect((yield* service.status).current).toBe(false);
+      // `specweave-studio update` builds a fresh service and installs without flags.
+      yield* (yield* makeService()).install();
+      expect(yield* fs.readFileString(plan.unitPath)).toContain("Environment=STUDIO_PORT=4124\n");
+      expect((yield* service.status).current).toBe(true);
     }),
   );
 

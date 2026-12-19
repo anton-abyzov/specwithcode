@@ -28,6 +28,7 @@ import { allowedDevicesJa } from "./allowedDevices/ja";
 import { phoneInstallsJa } from "./phoneInstalls/ja";
 import { featureLoadJa } from "./featureLoad/ja";
 import { connectAdminFiltersJa } from "./connectAdminFilters/ja";
+import { anotherAccountJa } from "./anotherAccount/ja";
 import { serverListJa } from "./serverList/ja";
 import { storageReclaimJa } from "./storageReclaim/ja";
 
@@ -51,6 +52,7 @@ export const ja: PhraseCatalog = {
   ...phoneInstallsJa,
   ...featureLoadJa,
   ...connectAdminFiltersJa,
+  ...anotherAccountJa,
   ...serverListJa,
   ...storageReclaimJa,
   ...handoffJa,

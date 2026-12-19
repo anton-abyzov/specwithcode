@@ -255,6 +255,14 @@ describe.skipIf(
       `echo 'export PATH="${fixture.bin}:$PATH"' >> ${fixture.home}/.zshrc`,
     );
 
+    // The home, data and log folders are this OS user's alone (1736 AC-11).
+    for (const folder of [
+      ".specwithcode",
+      ".specwithcode/userdata",
+      ".specwithcode/userdata/logs",
+    ]) {
+      expect(NodeFS.statSync(NodePath.join(fixture.home, folder)).mode & 0o777).toBe(0o700);
+    }
     const versionDir = NodePath.join(fixture.home, ".specwithcode/runtime/versions", VERSION);
     expect(await NodeFSP.readFile(NodePath.join(versionDir, ".install-complete"), "utf8")).toBe(
       "1.2.3\n",

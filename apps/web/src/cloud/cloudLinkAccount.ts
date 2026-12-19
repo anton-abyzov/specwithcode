@@ -22,3 +22,51 @@ export function isLinkedToAnotherAccount(
 
 export const LINKED_TO_ANOTHER_ACCOUNT_MESSAGE =
   "This machine is linked to another Persi account. Sign in with that account to change it.";
+
+/** The guide for a person who changed accounts, or who shares this computer (1736). */
+export const SHARE_A_COMPUTER_GUIDE_URL =
+  "https://github.com/anton-abyzov/persi/blob/main/docs/user/share-a-computer.md";
+
+/** Heads the notice shown where this window cannot change the link (1736). */
+export const LINKED_TO_ANOTHER_ACCOUNT_TITLE = "This machine belongs to another Persi account";
+
+export const LINKED_TO_ANOTHER_ACCOUNT_LEAD =
+  "Only that account can change Persi remote access for this machine. Choose what fits:";
+
+export interface LinkedToAnotherAccountChoice {
+  readonly key: "sign-in" | "changed-accounts" | "shared-computer";
+  readonly title: string;
+  readonly description: string;
+  /** A guide to open, as the other guide links do. */
+  readonly href?: string;
+}
+
+/**
+ * What a person can do instead, in this order (1736). No email address or
+ * account id: the machine stores only an id, and a second person does not
+ * need the owner's address (D-02).
+ */
+export const LINKED_TO_ANOTHER_ACCOUNT_CHOICES: ReadonlyArray<LinkedToAnotherAccountChoice> = [
+  {
+    key: "sign-in",
+    title: "Sign in with that account",
+    description:
+      "Sign out of Persi in this window, then sign in with the account this machine is linked to.",
+  },
+  {
+    key: "changed-accounts",
+    title: "This is my computer and I changed accounts",
+    description:
+      "Sign in with the earlier account and remove the link there: turn off both Persi remote access and activity for phone notifications on this computer, or choose Deregister this machine under Manage account > Machines. Then sign in with the new account.",
+  },
+  {
+    key: "shared-computer",
+    title: "Someone else uses this computer too",
+    description:
+      "One Persi serves one account. The other person gets their own OS user on this computer, with their own Persi and their own account.",
+    href: SHARE_A_COMPUTER_GUIDE_URL,
+  },
+];
+
+/** The label of a choice's guide link. */
+export const SHARE_A_COMPUTER_GUIDE_LABEL = "Read the guide";

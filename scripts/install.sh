@@ -261,6 +261,7 @@ main() {
     return 0
   fi
 
+  make_private_home
   install_node
   install_runtime
   install_launchers
@@ -864,6 +865,16 @@ print_plan() {
     printf '  Service:   specwithcode service install\n'
   fi
   if "$join"; then printf '  Join:      %s%s\n' "${tailscale_plan:+${tailscale_plan}; then }" "$invite_command"; fi
+}
+
+# The home, its data folder and its log folder belong to this OS user alone: created at mode 700,
+# then chmodded, since mkdir leaves a folder that exists as it was. The service and the server
+# keep them so (config.ts makePrivateDirectories).
+make_private_home() {
+  for directory in "$studio_home" "${studio_home}/userdata" "${studio_home}/userdata/logs"; do
+    mkdir -p "$directory"
+    chmod 700 "$directory"
+  done
 }
 
 install_node() {

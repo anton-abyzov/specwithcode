@@ -22,6 +22,8 @@ import * as OtelEnvironment from "@specweave-studio/shared/otelEnvironment";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { deriveServerPaths } from "../config.ts";
 import { resolveServerConfig } from "./config.ts";
+import { readPortOwnershipReport } from "../tailscalePublish.ts";
+import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
 
 const deriveExplicitServerPaths = (baseDir: string, devUrl: URL | undefined) =>
   deriveServerPaths(baseDir, devUrl, { baseDirIsExplicit: true });
@@ -1088,6 +1090,64 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
         // envelope nor Settings receives them with Persi's headers.
         expect(resolved.otlpMetricsUrl).toBeUndefined();
         expect(resolved.otlpLogsUrl).toBeUndefined();
+      }),
+  );
+
+  it.effect.skipIf(process.getuid === undefined)(
+    "moves to a temporary port when another uid holds the stored port, and records it (1736 AC-13)",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const uid = process.getuid!();
+        const stored = 4123; // 0x101B
+        const header =
+          "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid";
+        const listenedBy = (owner: number) =>
+          [
+            header,
+            `   0: 0100007F:101B 00000000:0000 0A 00000000:00000000 00:00000000 00000000 ${String(owner)} 0 1`,
+          ].join("\n");
+        const resolveWith = (table: string, canBind: boolean, baseDir: string) =>
+          resolveServerConfig({ ...minimalWebFlags(baseDir), port: Option.none() }, Option.none(), {
+            storedPortCheck: {
+              read: () => Promise.resolve(table),
+              canBind: () => Effect.succeed(canBind),
+            },
+          }).pipe(
+            Effect.provideService(HostProcessPlatform, "linux"),
+            Effect.provide(
+              Layer.merge(
+                NetService.layer,
+                ConfigProvider.layer(
+                  ConfigProvider.fromEnv({ env: { STUDIO_PORT: String(stored) } }),
+                ),
+              ),
+            ),
+          );
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "studio-cli-stored-port-" });
+
+        const taken = path.join(root, "taken");
+        const moved = yield* resolveWith(listenedBy(uid + 1), true, taken);
+        expect(moved.port).not.toBe(stored);
+        const report = yield* readPortOwnershipReport(taken);
+        expect(report.storedPortTaken).toEqual({
+          port: stored,
+          heldBy: [uid + 1],
+          temporaryPort: moved.port,
+        });
+
+        // Bound but not listening: no table lists it, and the bind probe fails.
+        const hidden = path.join(root, "hidden");
+        const movedHidden = yield* resolveWith(header, false, hidden);
+        expect(movedHidden.port).not.toBe(stored);
+        expect((yield* readPortOwnershipReport(hidden)).storedPortTaken?.heldBy).toEqual([]);
+
+        // Free, or only this uid's: the stored port stays.
+        const free = path.join(root, "free");
+        expect((yield* resolveWith(header, true, free)).port).toBe(stored);
+        expect((yield* resolveWith(listenedBy(uid), false, free)).port).toBe(stored);
+        expect((yield* readPortOwnershipReport(free)).storedPortTaken).toBeUndefined();
       }),
   );
 });
