@@ -40,6 +40,7 @@ import {
   parsePlanStatus,
   parsePlanTurnHeader,
 } from "@specweave-studio/shared/liveAgent/planStatus";
+import { LIVE_AGENT_PLAN_VOICE_CHECK_ROUTE } from "@specweave-studio/shared/liveAgent/voiceSession";
 import { mergeRisk } from "@specweave-studio/shared/liveAgent/safetyRules";
 import type { TeamRulesState } from "@specweave-studio/shared/teamRules";
 import * as Clock from "effect/Clock";
@@ -1036,6 +1037,36 @@ it.effect("discards model lists when the saved config or team rules change mid-r
       status: 403,
       body: { error: "rules_hold" },
     });
+  }).pipe(Effect.provide(h.socket));
+});
+
+it.effect("lets only this Mac's desktop main process read or run the ChatGPT voice check", () => {
+  const h = harness();
+  return Effect.gen(function* () {
+    const { call, main, readOnly } = yield* h.client;
+    const offer = { sdp: "v=0\r\ns=-\r\n" };
+    const status = (method: "GET" | "POST", headers: Record<string, string>, body?: unknown) =>
+      Effect.promise(async () => {
+        const res = await call(method, LIVE_AGENT_PLAN_VOICE_CHECK_ROUTE, body, headers);
+        return [res.status, await res.text()] as const;
+      });
+    for (const method of ["GET", "POST"] as const) {
+      const body = method === "POST" ? offer : undefined;
+      expect(yield* status(method, {}, body)).toEqual([401, '{"error":"unauthorized"}']);
+      // A page (an Origin or a cookie), a session without the owner proof, a read-only session:
+      // refused before anything starts, whatever the target.
+      expect((yield* status(method, { ...main, origin: "https://example.org" }, body))[0]).toBe(
+        403,
+      );
+      expect((yield* status(method, { ...main, cookie: "session=abc" }, body))[0]).toBe(403);
+      expect((yield* status(method, { authorization: main.authorization }, body))[0]).toBe(403);
+      expect((yield* status(method, { ...main, authorization: readOnly }, body))[1]).toBe(
+        '{"error":"forbidden"}',
+      );
+      // The desktop main process itself: the build switch is off as it ships, so no check.
+      expect(yield* status(method, main, body)).toEqual([404, '{"error":"not_found"}']);
+    }
+    expect((yield* status("POST", main, { sdp: "not an offer" }))[0]).toBe(400);
   }).pipe(Effect.provide(h.socket));
 });
 

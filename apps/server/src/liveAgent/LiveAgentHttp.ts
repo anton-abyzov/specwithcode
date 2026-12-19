@@ -45,9 +45,11 @@ import {
   parsePlanWarmRequest,
 } from "@specweave-studio/shared/liveAgent/planStatus";
 import {
+  LIVE_AGENT_PLAN_VOICE_CHECK_ROUTE,
   LIVE_AGENT_PLAN_VOICE_MAX_LINE,
   LIVE_AGENT_PLAN_VOICE_ROUTE,
   LIVE_AGENT_PLAN_VOICE_SEND_ROUTE,
+  parsePlanVoiceCheckOpen,
   parsePlanVoiceOpen,
   parsePlanVoiceSend,
 } from "@specweave-studio/shared/liveAgent/voiceSession";
@@ -480,6 +482,40 @@ export const routeLayer = HttpRouter.use((router) =>
               headers: LIVE_AGENT_NDJSON_HEADERS,
             },
           );
+        }),
+      ),
+    );
+
+    // The ChatGPT voice check (1953, route B) for this Mac. GET reads the last result for this
+    // Codex release, binary and home; nothing starts. POST runs one check with the hidden voice
+    // window's offer, only from a click in Settings: it uses a little of the plan's voice allowance
+    // and hears a generated sentence, never the microphone. Only the desktop main process of this
+    // Mac passes `authorize`; no grant is needed, since nothing it hears starts anything.
+    yield* router.add(
+      "GET",
+      LIVE_AGENT_PLAN_VOICE_CHECK_ROUTE,
+      route(
+        Effect.map(planVoiceSessions.checkStatus, (status) =>
+          typeof status === "string" ? refuse(status) : json(status),
+        ),
+      ),
+    );
+    yield* router.add(
+      "POST",
+      LIVE_AGENT_PLAN_VOICE_CHECK_ROUTE,
+      route(
+        Effect.gen(function* () {
+          const read = yield* body(BODY_CAP.planVoice);
+          if ("error" in read) return refuse(read.error);
+          const request = parsePlanVoiceCheckOpen(read.value);
+          if (request === null) return refuse("bad_request");
+          if (yield* updateHold.isHeld) return refuse("busy");
+          const lines = yield* planVoiceSessions.check(request.sdp);
+          if (typeof lines === "string") return refuse(lines);
+          return HttpServerResponse.stream(lines.pipe(Stream.encodeText), {
+            contentType: LIVE_AGENT_NDJSON_HEADERS["content-type"],
+            headers: LIVE_AGENT_NDJSON_HEADERS,
+          });
         }),
       ),
     );

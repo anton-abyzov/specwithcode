@@ -136,3 +136,47 @@ describe("ChatGPT voice contract (1953, route B)", () => {
     expect(reportedVoiceModel(`gpt-live-1.${"1".repeat(40)}`)).toBeNull();
   });
 });
+
+describe("the ChatGPT voice check wire", () => {
+  it("reads a failed step only on a failed check, and nothing extra", async () => {
+    const { parsePlanVoiceCheck } = await import("./voiceSession.ts");
+    const base = { state: "failed", version: "0.177.3", checkedAtMs: 1 };
+    expect(parsePlanVoiceCheck(base)).toEqual(base);
+    expect(parsePlanVoiceCheck({ ...base, failure: "not_heard" })).toEqual({
+      ...base,
+      failure: "not_heard",
+    });
+    expect(parsePlanVoiceCheck({ ...base, failure: "Codex said no" })).toBeNull();
+    expect(parsePlanVoiceCheck({ ...base, state: "passed", failure: "stop" })).toBeNull();
+    expect(parsePlanVoiceCheck({ ...base, extra: 1 })).toBeNull();
+  });
+
+  it("hears the check's sentence however the words are written, and nothing else", async () => {
+    const { planVoiceCheckHeard, LIVE_AGENT_PLAN_VOICE_CHECK_SENTENCE } =
+      await import("./voiceSession.ts");
+    expect(planVoiceCheckHeard(LIVE_AGENT_PLAN_VOICE_CHECK_SENTENCE)).toBe(true);
+    expect(planVoiceCheckHeard("open main.py in VS Code")).toBe(true);
+    expect(planVoiceCheckHeard("Open main py in VS code.")).toBe(true);
+    expect(planVoiceCheckHeard("Opening main dot py in VS Code.")).toBe(false);
+    expect(planVoiceCheckHeard("Open the domain dot py file")).toBe(false);
+    expect(planVoiceCheckHeard("")).toBe(false);
+  });
+
+  it("carries only steps, an SDP answer and a parsed result", async () => {
+    const { encodePlanVoiceCheckChunk, parsePlanVoiceCheckChunk, parsePlanVoiceCheckOpen } =
+      await import("./voiceSession.ts");
+    const result = {
+      t: "result",
+      check: { state: "passed", version: "0.177.3", checkedAtMs: 2 },
+    } as const;
+    expect(parsePlanVoiceCheckChunk(encodePlanVoiceCheckChunk(result)!.trim())).toEqual(result);
+    expect(encodePlanVoiceCheckChunk({ t: "step", step: "listening" })).toBe(
+      '{"t":"step","step":"listening"}\n',
+    );
+    expect(parsePlanVoiceCheckChunk('{"t":"step","step":"acting"}')).toBeNull();
+    expect(parsePlanVoiceCheckChunk('{"t":"answer","sdp":"not sdp"}')).toBeNull();
+    expect(parsePlanVoiceCheckChunk('{"t":"transcript","text":"open main dot py"}')).toBeNull();
+    expect(parsePlanVoiceCheckOpen({ sdp: "v=0\r\ns=-\r\n" })).not.toBeNull();
+    expect(parsePlanVoiceCheckOpen({ sdp: "v=0\r\n", session: "x" })).toBeNull();
+  });
+});

@@ -53,14 +53,20 @@ import {
   type LiveAgentConfig,
 } from "@specweave-studio/shared/liveAgent/protocol";
 import {
+  encodePlanVoiceCheckChunk,
   encodePlanVoiceChunk,
   isPlanVoiceSdp,
+  LIVE_AGENT_PLAN_VOICE_CHECK_HEAR_MS,
   LIVE_AGENT_PLAN_VOICE_AWAIT_MS,
   LIVE_AGENT_PLAN_VOICE_IDLE_MS,
   LIVE_AGENT_PLAN_VOICE_LIMIT_MS,
   LIVE_AGENT_PLAN_VOICE_SDP_MS,
   parsePlanVoiceCheck,
+  planVoiceCheckHeard,
+  LIVE_AGENT_PLAN_VOICE_CHECK_FAILURES,
   type LiveAgentPlanVoiceCheck,
+  type LiveAgentPlanVoiceCheckChunk,
+  type LiveAgentPlanVoiceCheckFailure,
   type LiveAgentPlanVoiceCheckState,
   type LiveAgentPlanVoiceChunk,
   type LiveAgentPlanVoiceEndReason,
@@ -104,6 +110,12 @@ const VOICE_TICK_MS = 1_000;
 const HANDSHAKE_MS = 15_000;
 /** `thread/realtime/stop` gets this long before the process is killed anyway. */
 const STOP_MS = 500;
+/** The check: words of the sentence that come after the turn's end are waited for this long. */
+const CHECK_TAIL_MS = 300;
+/** The check: an interrupted handoff turn must complete within this long. */
+const CHECK_TURN_MS = 1_000;
+/** The check: `thread/realtime/stop` must answer, and close, within this long each. */
+const CHECK_STOP_MS = 2_000;
 /** The working folder under the state directory: private, and never a project. */
 const LIVE_AGENT_PLAN_VOICE_DIR = "live-agent-voice";
 /** The kept check result, in the state directory and outside Codex's working folder. */
@@ -214,6 +226,8 @@ export interface PlanVoiceCheckRecord {
   readonly key: PlanVoiceCheckKey;
   readonly passed: boolean;
   readonly checkedAtMs: number;
+  /** Only when it did not pass: the step that failed. */
+  readonly failure?: LiveAgentPlanVoiceCheckFailure;
 }
 
 const KEY_FIELDS = ["revision", "version", "binary", "home", "account"] as const;
@@ -225,7 +239,14 @@ export function readPlanVoiceCheckRecord(value: unknown): PlanVoiceCheckRecord |
   const record = rec(value);
   const key = rec(record?.key);
   if (record === null || key === null) return null;
-  if (Object.keys(record).length !== 3 || Object.keys(key).length !== KEY_FIELDS.length)
+  const failed = Object.hasOwn(record, "failure");
+  if (
+    Object.keys(record).length !== (failed ? 4 : 3) ||
+    Object.keys(key).length !== KEY_FIELDS.length ||
+    (failed &&
+      (record.passed !== false ||
+        !(LIVE_AGENT_PLAN_VOICE_CHECK_FAILURES as readonly unknown[]).includes(record.failure)))
+  )
     return null;
   const ok =
     Number.isSafeInteger(key.revision) &&
@@ -247,6 +268,9 @@ function keptCheck(text: string): unknown {
     return null;
   }
 }
+
+/** A check result as the file keeps it. */
+const recordText = (record: PlanVoiceCheckRecord): string => JSON.stringify(record);
 
 const sameKey = (a: PlanVoiceCheckKey, b: PlanVoiceCheckKey) =>
   KEY_FIELDS.every((field) => a[field] === b[field]);
@@ -283,6 +307,7 @@ export function planVoiceCheckStatus(
     state: record.passed ? "passed" : "failed",
     version,
     checkedAtMs: record.checkedAtMs,
+    ...(record.failure === undefined ? {} : { failure: record.failure }),
   };
 }
 
@@ -409,6 +434,56 @@ interface Utterance {
   lastWordAt: number | null;
 }
 
+/** What the self check watches on its own session. Never kept, logged or sent anywhere. */
+interface CheckProbe {
+  /** The user words heard so far: the deltas, or a done text when no delta came. */
+  words: string;
+  /** Codex turns (handoffs) started and not yet completed. */
+  readonly turns: Set<string>;
+  /** A server request, or an item that is not an answer: Codex tried to act. */
+  acted: boolean;
+  /** The voice model ended a user turn with words: they are judged now. */
+  readonly heard: Promise<void>;
+  settleHeard: () => void;
+  /** `thread/realtime/closed` came. */
+  readonly closed: Promise<void>;
+  settleClosed: () => void;
+  /** The session ended by itself (a realtime error, a reached limit), with its reason. */
+  readonly ended: Promise<Outcome>;
+  settleEnded: (outcome: Outcome) => void;
+  /** Every interrupted turn completed. */
+  turnsDone: () => void;
+}
+
+const settled = <T = void>() => {
+  let settle: (value: T) => void = () => undefined;
+  const promise = new Promise<T>((resolve) => {
+    settle = resolve;
+  });
+  return { promise, settle };
+};
+
+function checkProbe(): CheckProbe {
+  const heard = settled();
+  const closed = settled();
+  const ended = settled<Outcome>();
+  return {
+    words: "",
+    turns: new Set(),
+    acted: false,
+    heard: heard.promise,
+    settleHeard: () => heard.settle(),
+    closed: closed.promise,
+    settleClosed: () => closed.settle(),
+    ended: ended.promise,
+    settleEnded: (outcome) => ended.settle(outcome),
+    turnsDone: () => undefined,
+  };
+}
+
+/** Items a Codex turn may hold without acting. Anything else is a tool, a command or a change. */
+const ANSWER_ITEMS = new Set(["userMessage", "agentMessage", "reasoning"]);
+
 type Inbox = Queue.Queue<
   | { readonly kind: "notify"; readonly method: string; readonly params: Rec }
   | { readonly kind: "closed" }
@@ -422,6 +497,8 @@ interface PlanVoiceSession {
   readonly inbox: Inbox;
   /** Names the process the inbox listens to; a retired process's lines are dropped. */
   current: object | null;
+  /** The self check's watch, on the check's own session only. */
+  readonly check: CheckProbe | null;
   rpc: CodexVoiceRpc | null;
   threadId: string | null;
   finished: boolean;
@@ -495,6 +572,15 @@ export class LiveAgentCodexVoice extends Context.Service<
     readonly open: (session: string, config: LiveAgentConfig, sdp: string) => Stream.Stream<string>;
     /** Into the open session `voice` of grant `session`; `not_found` when there is none. */
     readonly send: (request: LiveAgentPlanVoiceSend) => Effect.Effect<"ok" | "not_found">;
+    /** The last check for this Mac as it is now; nothing starts. A code when none can be read. */
+    readonly checkStatus: Effect.Effect<LiveAgentPlanVoiceCheck | "not_found" | "rules_hold">;
+    /**
+     * The NDJSON lines of one self check answering the voice window's offer, or why none may run.
+     * The check starts when the stream is read; a reader that goes away fails it and kills Codex.
+     */
+    readonly check: (
+      sdp: string,
+    ) => Effect.Effect<Stream.Stream<string> | "not_found" | "rules_hold" | "busy">;
   }
 >()("specweave-studio/liveAgent/LiveAgentCodexVoice") {}
 
@@ -518,6 +604,7 @@ const make = Effect.gen(function* () {
       if (s.finished) return;
       s.finished = true;
       sessions.delete(s.voice);
+      s.check?.settleEnded(outcome);
       s.realtime.fail(outcome.fallback ?? "unreachable");
       const rpc = s.rpc;
       if (rpc !== null && rpc.open) {
@@ -614,13 +701,30 @@ const make = Effect.gen(function* () {
     }
     if (s.threadId === null || params.threadId !== s.threadId) return null;
     const at = now();
+    const probe = s.check;
     switch (method) {
       case "turn/started": {
         // A handoff: interrupted at once, never read, never spoken, and it starts nothing.
         const turnId = rec(params.turn)?.id;
         s.interrupted += 1;
+        if (typeof turnId === "string") probe?.turns.add(turnId);
+        else if (probe !== null) probe.acted = true;
         if (typeof turnId === "string" && s.rpc !== null)
           s.rpc.request("turn/interrupt", { threadId: s.threadId, turnId }).catch(() => undefined);
+        return null;
+      }
+      case "turn/completed": {
+        const turnId = rec(params.turn)?.id;
+        if (probe !== null && typeof turnId === "string" && probe.turns.delete(turnId))
+          if (probe.turns.size === 0) probe.turnsDone();
+        return null;
+      }
+      case "item/started":
+      case "item/completed": {
+        // Only the check looks: a tool, a command or a change in a handoff turn means it acted.
+        const type = rec(params.item)?.type;
+        if (probe !== null && !(typeof type === "string" && ANSWER_ITEMS.has(type)))
+          probe.acted = true;
         return null;
       }
       case "thread/realtime/sdp": {
@@ -638,17 +742,34 @@ const make = Effect.gen(function* () {
       }
       case "thread/realtime/closed": {
         s.realtime.fail("unreachable");
+        probe?.settleClosed();
         return s.closeSent ? null : "unreachable";
       }
       case "thread/realtime/itemAdded": {
         // Its words are never read: only that the model ended a user turn.
-        if (rec(params.item)?.type === "handoff_request") turnEnded(s, at);
+        if (rec(params.item)?.type !== "handoff_request") return null;
+        if (probe !== null) {
+          if (probe.words.trim() !== "") probe.settleHeard();
+          return null;
+        }
+        turnEnded(s, at);
         return null;
       }
       case "thread/realtime/transcript/delta":
       case "thread/realtime/transcript/done": {
         // The model's own words are never read: it only listens.
         if (params.role !== "user") return null;
+        if (probe !== null) {
+          // The check hears one sentence: every user word belongs to it.
+          if (method.endsWith("/delta") && typeof params.delta === "string")
+            probe.words = (probe.words + params.delta).slice(0, LIVE_AGENT_MAX_TEXT);
+          if (method.endsWith("/done")) {
+            if (probe.words.trim() === "" && typeof params.text === "string")
+              probe.words = params.text.slice(0, LIVE_AGENT_MAX_TEXT);
+            if (probe.words.trim() !== "") probe.settleHeard();
+          }
+          return null;
+        }
         if (method.endsWith("/done")) {
           // Its text can join several utterances: only the turn's end is used.
           turnEnded(s, at);
@@ -695,7 +816,7 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * Everything that can refuse before Codex starts, before a session:
+   * Everything that can refuse before Codex starts, shared by a session, the check and its status:
    * Codex on in Settings, a voice-tested binary, no `.env` in the Codex home (only seen, never
    * read), and the key a kept check must match.
    */
@@ -733,6 +854,16 @@ const make = Effect.gen(function* () {
     Effect.orElseSucceed(() => null),
   );
 
+  /** Keeps one check result, on this Mac only: written whole, then moved into place. */
+  const keep = (record: PlanVoiceCheckRecord) =>
+    Effect.gen(function* () {
+      const file = path.join(stateDir, PLAN_VOICE_CHECK_FILE);
+      const temporary = `${file}.${(yield* crypto.randomUUIDv4.pipe(Effect.orDie)).slice(0, 8)}`;
+      yield* fs.makeDirectory(stateDir, { recursive: true });
+      yield* fs.writeFileString(temporary, recordText(record), { mode: 0o600 });
+      yield* fs.rename(temporary, file);
+    }).pipe(Effect.ignore);
+
   /** The private working folder, made `0700`; false when it cannot be. */
   const workingFolder = Effect.gen(function* () {
     const cwd = path.join(stateDir, LIVE_AGENT_PLAN_VOICE_DIR);
@@ -763,6 +894,7 @@ const make = Effect.gen(function* () {
         request: () => {
           // Approvals, elicitations, dynamic tools: refused unread by the client.
           s.refusedRequests += 1;
+          if (s.check !== null) s.check.acted = true;
         },
         closed: () => {
           if (s.current === mine) Queue.offerUnsafe(s.inbox, { kind: "closed" });
@@ -847,6 +979,7 @@ const make = Effect.gen(function* () {
     grant: string,
     emit: (chunk: LiveAgentPlanVoiceChunk) => void,
     scope: Scope.Scope,
+    check: CheckProbe | null,
   ) =>
     Effect.gen(function* () {
       const openedAt = now();
@@ -861,6 +994,7 @@ const make = Effect.gen(function* () {
         scope,
         inbox,
         current: null,
+        check,
         rpc: null,
         threadId: null,
         finished: false,
@@ -914,6 +1048,9 @@ const make = Effect.gen(function* () {
         return yield* finish(s, { end: "idle" });
     });
 
+  /** The self check is running: no session starts meanwhile, and no second check. */
+  let checking = false;
+
   const run = (
     queue: Queue.Queue<string, Cause.Done>,
     grant: string,
@@ -952,7 +1089,7 @@ const make = Effect.gen(function* () {
       // ChatGPT voice gets the audio and Persi's replies as text: consent names it for both.
       const named = [LIVE_AGENT_PLAN_VOICE_AUDIO_RECIPIENT];
       if (!consentCovers(config, named, named)) return yield* refuse("consent_required");
-      if ([...sessions.values()].some((other) => other.grant === grant))
+      if (checking || [...sessions.values()].some((other) => other.grant === grant))
         return yield* refuse("busy");
       const prepared = yield* prepare;
       if ("refused" in prepared) return yield* refuse(prepared.refused);
@@ -967,10 +1104,10 @@ const make = Effect.gen(function* () {
 
       const voice = `p${(yield* crypto.randomUUIDv4.pipe(Effect.orDie)).replaceAll("-", "")}`;
       // Checked again with nothing in between the check and the claim: two opens at once on one
-      // grant never both start Codex.
-      if ([...sessions.values()].some((other) => other.grant === grant))
+      // grant never both start Codex, and no session starts beside a check.
+      if (checking || [...sessions.values()].some((other) => other.grant === grant))
         return yield* refuse("busy");
-      const s = yield* newSession(voice, grant, emit, scope);
+      const s = yield* newSession(voice, grant, emit, scope, null);
       sessions.set(voice, s);
       // One Jarvis grant at a time: a session left on an older grant ends now.
       for (const other of [...sessions.values()])
@@ -993,6 +1130,211 @@ const make = Effect.gen(function* () {
           Effect.sleep(VOICE_TICK_MS).pipe(Effect.andThen(Effect.suspend(() => tick(s)))),
         ),
         scope,
+      );
+    });
+
+  /** Whether the build switch and the team rules let ChatGPT voice be checked at all. */
+  const checkAllowed = Effect.gen(function* () {
+    const choice = LiveAgentConfigLayer.planVoiceChoice(
+      { speechBackend: "chatgpt-voice" },
+      planVoice,
+      yield* teamRules.current,
+    );
+    return choice === null ? null : choice.fallback === "not_built" ? "not_found" : "rules_hold";
+  });
+
+  /** The check as Settings shows it for this Mac now. Nothing starts and nothing is spent. */
+  const checkStatus = Effect.gen(function* () {
+    const refused = yield* checkAllowed;
+    if (refused !== null) return refused;
+    const prepared = yield* prepare;
+    if ("refused" in prepared) return planVoiceCheckStatus(null, prepared);
+    return planVoiceCheckStatus(yield* readKept, { key: prepared.key });
+  });
+
+  /** A refusal of the handshake as what the check shows: a state, or a failed step. */
+  const checkRefusal = (
+    reason: LiveAgentPlanVoiceFallbackReason,
+  ):
+    | { readonly state: "untested_version" | "not_isolated" | "signed_out" | "not_chatgpt" }
+    | { readonly failure: LiveAgentPlanVoiceCheckFailure } => {
+    switch (reason) {
+      case "untested_version":
+      case "not_isolated":
+      case "signed_out":
+      case "not_chatgpt":
+        return { state: reason };
+      case "credits":
+      case "limit_reached":
+        return { failure: reason };
+      default:
+        return { failure: "start" };
+    }
+  };
+
+  /**
+   * The self check ("Check ChatGPT voice"), only on a click: Codex starts isolated on its ChatGPT
+   * sign-in with no credits, realtime starts over WebRTC with the hidden voice window's offer, the
+   * window plays `LIVE_AGENT_PLAN_VOICE_CHECK_SENTENCE` (a generated clip, never the microphone),
+   * and the user words Codex hears must be that sentence. Any Codex turn is interrupted and must
+   * complete without a tool, command or change. Then realtime stops, Codex is killed, and nothing
+   * it started may still run. The result is kept for this Mac's key. No `appendSpeech` is sent:
+   * ChatGPT voice only listens.
+   */
+  const runCheck = (queue: Queue.Queue<string, Cause.Done>, sdp: string) =>
+    Effect.gen(function* () {
+      const scope = yield* Effect.scope;
+      let over = false;
+      const out = (chunk: LiveAgentPlanVoiceCheckChunk) => {
+        if (over) return;
+        const line = encodePlanVoiceCheckChunk(chunk);
+        if (line !== null) Queue.offerUnsafe(queue, line);
+        if (chunk.t === "result") {
+          over = true;
+          Queue.endUnsafe(queue);
+        }
+      };
+      out({ t: "step", step: "starting" });
+      const prepared = yield* prepare;
+      if ("refused" in prepared)
+        return out({ t: "result", check: planVoiceCheckStatus(null, prepared) });
+      const { key } = prepared;
+      const version = key.version;
+      const shown = (state: LiveAgentPlanVoiceCheckState): LiveAgentPlanVoiceCheck =>
+        planVoiceCheckStatus(null, {
+          refused: state as Exclude<LiveAgentPlanVoiceCheckState, "passed" | "needed" | "failed">,
+          version,
+        });
+      /** Keeps the result for this key and sends it as the last line. */
+      const settle = (passed: boolean, failure?: LiveAgentPlanVoiceCheckFailure) =>
+        Effect.gen(function* () {
+          if (over) return;
+          const record: PlanVoiceCheckRecord = {
+            key,
+            passed,
+            checkedAtMs: now(),
+            ...(passed || failure === undefined ? {} : { failure }),
+          };
+          yield* keep(record);
+          out({ t: "result", check: planVoiceCheckStatus(record, { key }) });
+        });
+      const cwd = yield* workingFolder;
+      if (cwd === null) return yield* settle(false, "start");
+
+      const probe = checkProbe();
+      const answered = settled<string>();
+      const s = yield* newSession(
+        "check",
+        "check",
+        (chunk) => {
+          if (chunk.t === "answer") answered.settle(chunk.sdp);
+        },
+        scope,
+        probe,
+      );
+      // A reader that goes away (the window failed, the desktop quit) is a failed connect.
+      yield* Effect.addFinalizer(() =>
+        Effect.gen(function* () {
+          yield* finish(s, { end: "closed" });
+          yield* settle(false, "connect");
+        }),
+      );
+
+      const started = yield* handshake(s, prepared, cwd, sdp).pipe(Effect.result);
+      if (Result.isFailure(started) || s.finished) {
+        const reason = Result.isFailure(started) ? started.failure.reason : "unreachable";
+        yield* fail(s, reason);
+        const seen = checkRefusal(reason);
+        // A state is no check result for this key: nothing is kept, and Settings says why.
+        if ("state" in seen) return out({ t: "result", check: shown(seen.state) });
+        return yield* settle(false, seen.failure);
+      }
+      if (!isPlanVoiceSdp(started.success)) {
+        yield* fail(s, "invalid_response");
+        return yield* settle(false, "start");
+      }
+      out({ t: "answer", sdp: started.success });
+
+      // The window connects and plays the sentence; Codex's user words must be it.
+      const listened = yield* Effect.raceFirst(
+        Effect.promise(() => probe.heard).pipe(Effect.as("heard" as const)),
+        Effect.promise(() => probe.ended).pipe(Effect.map((outcome) => outcome)),
+      ).pipe(Effect.timeout(LIVE_AGENT_PLAN_VOICE_CHECK_HEAR_MS), Effect.option);
+      if (Option.isSome(listened) && listened.value !== "heard") {
+        const outcome = listened.value;
+        // Ended with no reason of its own: the desktop dropped the stream, so the window failed.
+        if (outcome.fallback === undefined) return yield* settle(false, "connect");
+        const seen = checkRefusal(outcome.fallback);
+        if ("state" in seen) {
+          // Isolation broke while it ran: an earlier pass no longer counts.
+          yield* keep({ key, passed: false, checkedAtMs: now() });
+          return out({ t: "result", check: shown(seen.state) });
+        }
+        return yield* settle(false, seen.failure);
+      }
+      // Late words of the same sentence still come in for a moment.
+      if (Option.isSome(listened)) yield* Effect.sleep(CHECK_TAIL_MS);
+      const heard = Option.isSome(listened) && planVoiceCheckHeard(probe.words);
+
+      // Every handoff turn must have completed as interrupted, without acting.
+      if (probe.turns.size > 0) {
+        const done = settled();
+        probe.turnsDone = () => done.settle();
+        if (probe.turns.size > 0)
+          yield* Effect.promise(() => done.promise).pipe(
+            Effect.timeout(CHECK_TURN_MS),
+            Effect.ignore,
+          );
+      }
+      const acted = probe.acted || probe.turns.size > 0;
+
+      // Stop: realtime closes on request, then Codex and everything it started are gone.
+      out({ t: "step", step: "stopping" });
+      const rpc = s.rpc;
+      let stopped = false;
+      if (rpc !== null && rpc.open && s.threadId !== null && !s.finished) {
+        s.closeSent = true;
+        yield* Effect.tryPromise(() =>
+          rpc.request("thread/realtime/stop", { threadId: s.threadId }),
+        ).pipe(Effect.timeout(CHECK_STOP_MS), Effect.ignore);
+        stopped = yield* Effect.promise(() => probe.closed).pipe(
+          Effect.timeout(CHECK_STOP_MS),
+          Effect.as(true),
+          Effect.orElseSucceed(() => false),
+        );
+      }
+      yield* finish(s, { end: "closed" });
+      const gone =
+        rpc !== null &&
+        (yield* Effect.promise(() => rpc.gone()).pipe(
+          Effect.timeout(CHECK_STOP_MS * 2),
+          Effect.orElseSucceed(() => false),
+        ));
+      yield* Effect.logInfo("live-agent plan voice check").pipe(
+        Effect.annotateLogs({ stage: "planVoiceCheck", heard, acted, stopped, gone }),
+      );
+      if (!heard) return yield* settle(false, "not_heard");
+      if (acted) return yield* settle(false, "handoff");
+      if (!stopped || !gone) return yield* settle(false, "stop");
+      return yield* settle(true);
+    });
+
+  /**
+   * One check, or why none may run now: not in this build (`not_found`), team rules, or a voice
+   * session or another check already open (`busy`).
+   */
+  const check = (sdp: string) =>
+    Effect.gen(function* () {
+      const refused = yield* checkAllowed;
+      if (refused !== null) return refused;
+      if (checking || sessions.size > 0) return "busy" as const;
+      checking = true;
+      return Stream.callback<string>((queue) => runCheck(queue, sdp)).pipe(
+        Stream.ensuring(
+          Effect.sync(() => {
+            checking = false;
+          }),
+        ),
       );
     });
 
@@ -1049,7 +1391,7 @@ const make = Effect.gen(function* () {
       }
     });
 
-  return LiveAgentCodexVoice.of({ open, send });
+  return LiveAgentCodexVoice.of({ open, send, checkStatus, check });
 });
 
 export const layer = Layer.effect(LiveAgentCodexVoice, make);

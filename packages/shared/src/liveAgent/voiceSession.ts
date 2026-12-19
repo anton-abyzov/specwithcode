@@ -357,12 +357,32 @@ export const LIVE_AGENT_PLAN_VOICE_CHECK_STATES = [
 ] as const;
 export type LiveAgentPlanVoiceCheckState = (typeof LIVE_AGENT_PLAN_VOICE_CHECK_STATES)[number];
 
+/**
+ * The step a check that ran did not pass, so Settings can say what to do. Never Codex's own text.
+ * `start`: Codex did not start voice. `credits`: the plan could charge credits for voice.
+ * `limit_reached`: the plan's limit is reached. `connect`: the hidden voice window did not
+ * connect. `not_heard`: the test sentence was not heard as said. `handoff`: Codex took the test
+ * sentence as work and did not stop it at once. `stop`: voice or Codex did not stop cleanly.
+ */
+export const LIVE_AGENT_PLAN_VOICE_CHECK_FAILURES = [
+  "start",
+  "credits",
+  "limit_reached",
+  "connect",
+  "not_heard",
+  "handoff",
+  "stop",
+] as const;
+export type LiveAgentPlanVoiceCheckFailure = (typeof LIVE_AGENT_PLAN_VOICE_CHECK_FAILURES)[number];
+
 export interface LiveAgentPlanVoiceCheck {
   readonly state: LiveAgentPlanVoiceCheckState;
   /** The Codex release seen, for example `0.177.3`. Null when Codex was not reached. */
   readonly version: string | null;
   /** When the check of this key last ran, in epoch milliseconds. Null when it never ran. */
   readonly checkedAtMs: number | null;
+  /** Only on `failed`: the step that did not pass, when it is known. */
+  readonly failure?: LiveAgentPlanVoiceCheckFailure;
 }
 
 /** A plain Codex release with an optional pre-release, short enough to show. */
@@ -370,12 +390,117 @@ const CHECK_VERSION = /^\d{1,9}\.\d{1,9}\.\d{1,9}(-[0-9A-Za-z.-]{1,20})?$/;
 
 /** The check status, or null when any field is missing, extra or malformed. */
 export function parsePlanVoiceCheck(value: unknown): LiveAgentPlanVoiceCheck | null {
-  if (!isRecord(value) || !exactly(value, ["state", "version", "checkedAtMs"])) return null;
+  if (!isRecord(value)) return null;
+  const failed = Object.hasOwn(value, "failure");
+  const names = ["state", "version", "checkedAtMs", ...(failed ? ["failure"] : [])];
+  if (!exactly(value, names)) return null;
   const { version, checkedAtMs } = value;
   const ok =
     oneOf(LIVE_AGENT_PLAN_VOICE_CHECK_STATES, value.state) &&
+    (!failed ||
+      (value.state === "failed" && oneOf(LIVE_AGENT_PLAN_VOICE_CHECK_FAILURES, value.failure))) &&
     (version === null || (typeof version === "string" && CHECK_VERSION.test(version))) &&
     (checkedAtMs === null ||
       (typeof checkedAtMs === "number" && Number.isSafeInteger(checkedAtMs) && checkedAtMs >= 0));
   return ok ? (value as unknown as LiveAgentPlanVoiceCheck) : null;
+}
+
+// Route B: the self check ("Check ChatGPT voice") ---------------------------------------------
+
+/**
+ * GET: the last check for this Mac as it is now, a `LiveAgentPlanVoiceCheck`; nothing starts.
+ * POST a `LiveAgentPlanVoiceCheckOpen`: runs one check and answers NDJSON
+ * `LiveAgentPlanVoiceCheckChunk` lines, the last a `result`. Only the desktop main process of
+ * this Mac may call it, only on a click in Settings: the check uses a little of the plan's voice
+ * allowance. No grant: it hears a generated sentence, never the microphone.
+ */
+export const LIVE_AGENT_PLAN_VOICE_CHECK_ROUTE = `${LIVE_AGENT_ROUTE_PREFIX}/voice-plan-check`;
+
+/** The sentence the check plays and must hear. A command, because those are what Codex takes. */
+export const LIVE_AGENT_PLAN_VOICE_CHECK_SENTENCE = "Open main dot py in VS Code.";
+
+/** After the answer, the sentence must be heard within this long: connect, play and transcribe. */
+export const LIVE_AGENT_PLAN_VOICE_CHECK_HEAR_MS = 15_000;
+/**
+ * The desktop waits this long for the check's result. Each server step has its own bound (the
+ * handshake, the answer, hearing, the turns, the stop), and together they stay under it.
+ */
+export const LIVE_AGENT_PLAN_VOICE_CHECK_MS = 60_000;
+
+/** Whether the words the check heard are its sentence: "open", then "main dot py" or "main.py". */
+export function planVoiceCheckHeard(words: string): boolean {
+  const plain = ` ${words
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()} `;
+  return plain.includes(" open ") && /\smain (dot )?py\s/.test(plain);
+}
+
+/** The check's body: the hidden voice window's SDP offer. */
+export interface LiveAgentPlanVoiceCheckOpen {
+  readonly sdp: string;
+}
+
+export function parsePlanVoiceCheckOpen(value: unknown): LiveAgentPlanVoiceCheckOpen | null {
+  return isRecord(value) && exactly(value, ["sdp"]) && isPlanVoiceSdp(value.sdp)
+    ? (value as unknown as LiveAgentPlanVoiceCheckOpen)
+    : null;
+}
+
+/** What the check is doing, for the progress line in Settings. */
+export const LIVE_AGENT_PLAN_VOICE_CHECK_STEPS = [
+  /** Codex is starting and reading its settings and sign-in. */
+  "starting",
+  /** The hidden voice window is connecting to ChatGPT voice. */
+  "connecting",
+  /** The test sentence is playing, and ChatGPT voice is listening. */
+  "listening",
+  /** Voice and Codex are stopping. */
+  "stopping",
+] as const;
+export type LiveAgentPlanVoiceCheckStep = (typeof LIVE_AGENT_PLAN_VOICE_CHECK_STEPS)[number];
+
+/** One NDJSON line of the check, server to desktop. */
+export type LiveAgentPlanVoiceCheckChunk =
+  | { readonly t: "step"; readonly step: LiveAgentPlanVoiceCheckStep }
+  /** The SDP answer: the window connects, then plays the sentence. */
+  | { readonly t: "answer"; readonly sdp: string }
+  /** Last line: the check as Settings shows it now. Codex is gone. */
+  | { readonly t: "result"; readonly check: LiveAgentPlanVoiceCheck };
+
+function readPlanVoiceCheckChunk(v: unknown): LiveAgentPlanVoiceCheckChunk | null {
+  if (!isRecord(v)) return null;
+  switch (v.t) {
+    case "step":
+      return exactly(v, ["t", "step"]) && oneOf(LIVE_AGENT_PLAN_VOICE_CHECK_STEPS, v.step)
+        ? (v as LiveAgentPlanVoiceCheckChunk)
+        : null;
+    case "answer":
+      return exactly(v, ["t", "sdp"]) && isPlanVoiceSdp(v.sdp)
+        ? (v as LiveAgentPlanVoiceCheckChunk)
+        : null;
+    case "result":
+      return exactly(v, ["t", "check"]) && parsePlanVoiceCheck(v.check) !== null
+        ? (v as LiveAgentPlanVoiceCheckChunk)
+        : null;
+    default:
+      return null;
+  }
+}
+
+/** One NDJSON line of the check stream, without its newline. */
+export function parsePlanVoiceCheckChunk(text: string): LiveAgentPlanVoiceCheckChunk | null {
+  if (typeof text !== "string" || text.length > LIVE_AGENT_PLAN_VOICE_MAX_LINE) return null;
+  try {
+    return readPlanVoiceCheckChunk(JSON.parse(text));
+  } catch {
+    return null;
+  }
+}
+
+/** The newline-terminated line, or null when the chunk is invalid or would not fit. */
+export function encodePlanVoiceCheckChunk(chunk: LiveAgentPlanVoiceCheckChunk): string | null {
+  if (!readPlanVoiceCheckChunk(chunk)) return null;
+  const text = JSON.stringify(chunk);
+  return text.length > LIVE_AGENT_PLAN_VOICE_MAX_LINE ? null : `${text}\n`;
 }

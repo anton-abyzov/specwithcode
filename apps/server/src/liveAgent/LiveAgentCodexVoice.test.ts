@@ -17,7 +17,11 @@ import {
   LIVE_AGENT_PLAN_VOICE_IDLE_MS,
   LIVE_AGENT_PLAN_VOICE_LIMIT_MS,
   LIVE_AGENT_PLAN_VOICE_SDP_MS,
+  LIVE_AGENT_PLAN_VOICE_CHECK_HEAR_MS,
+  LIVE_AGENT_PLAN_VOICE_CHECK_SENTENCE,
+  parsePlanVoiceCheckChunk,
   parsePlanVoiceChunk,
+  type LiveAgentPlanVoiceCheckChunk,
   type LiveAgentPlanVoiceChunk,
   type LiveAgentPlanVoiceSend,
 } from "@specweave-studio/shared/liveAgent/voiceSession";
@@ -1326,5 +1330,357 @@ it.effect("a consent given for one Codex home covers no other home", () =>
         Layer.provideMerge(NodeServices.layer),
       ),
     ),
+  ),
+);
+
+// The self check ("Check ChatGPT voice") ------------------------------------------------------
+
+/** Runs one check and reads its lines as they come; the route's refusal code when none runs. */
+const checking = (voice: LiveAgentCodexVoice["Service"]) =>
+  Effect.gen(function* () {
+    const chunks: LiveAgentPlanVoiceCheckChunk[] = [];
+    const raw: string[] = [];
+    const started = yield* voice.check(OFFER);
+    if (typeof started === "string") return { refused: started, chunks, raw } as const;
+    const fiber = yield* Stream.runForEach(started, (text) =>
+      Effect.sync(() => {
+        for (const line of text.split("\n").filter(Boolean)) {
+          raw.push(line);
+          const chunk = parsePlanVoiceCheckChunk(line);
+          if (chunk !== null) chunks.push(chunk);
+        }
+      }),
+    ).pipe(Effect.forkChild);
+    yield* until(() => chunks.some((c) => c.t === "answer" || c.t === "result"));
+    return { refused: null, chunks, raw, fiber } as const;
+  });
+
+const resultOf = (chunks: readonly LiveAgentPlanVoiceCheckChunk[]) => {
+  const last = chunks.at(-1);
+  return last?.t === "result" ? last.check : null;
+};
+
+/** Codex hears the sentence as the live runs did: deltas, then the model's handoff request. */
+const hear = (fake: FakeAppServer, words: string = LIVE_AGENT_PLAN_VOICE_CHECK_SENTENCE) =>
+  Effect.gen(function* () {
+    for (const delta of words.match(/\S+\s*/g) ?? [])
+      fake.notify("thread/realtime/transcript/delta", { threadId: THREAD, role: "user", delta });
+    // The model's own words are never the sentence.
+    fake.notify("thread/realtime/transcript/delta", {
+      threadId: THREAD,
+      role: "assistant",
+      delta: "Opening main dot py in VS Code.",
+    });
+    fake.notify("thread/realtime/itemAdded", {
+      threadId: THREAD,
+      item: { type: "handoff_request", text: words },
+    });
+    yield* flush;
+    yield* TestClock.adjust(300);
+    yield* flush;
+  });
+
+/** Like `until`, but also lets real time pass: a kept result is written to disk before it shows. */
+const untilKept = (done: () => boolean) =>
+  Effect.gen(function* () {
+    for (let i = 0; i < 200 && !done(); i += 1) {
+      yield* flush;
+      if (done()) break;
+      // @effect-diagnostics-next-line globalTimers:off - real time for real disk I/O; the TestClock stays put.
+      yield* Effect.promise(() => new Promise<void>((r) => setTimeout(r, 10)));
+    }
+  });
+
+const keptRecord = (file: string): Rec | null =>
+  NodeFS.existsSync(file) ? (JSON.parse(NodeFS.readFileSync(file, "utf8")) as Rec) : null;
+
+it.effect("passes the check on a heard sentence, keeps the pass, and a session then starts", () =>
+  withVoice({ checked: null }, ({ voice, fake, checkFile, home, logs }) =>
+    Effect.gen(function* () {
+      expect(yield* voice.checkStatus).toMatchObject({ state: "needed", version: "0.177.3" });
+      // No pass: a session refuses before any Codex.
+      const before = yield* reading(voice);
+      expect(before.chunks[0]).toEqual({ t: "fallback", reason: "check_needed" });
+      expect(fake.opens).toEqual([]);
+
+      const run = yield* checking(voice);
+      expect(run.chunks.map((c) => c.t)).toEqual(["step", "answer"]);
+      expect(run.chunks[1]).toEqual({ t: "answer", sdp: ANSWER });
+      expect(fake.request("thread/realtime/start")?.params).toEqual(
+        realtimeStartParams(THREAD, OFFER),
+      );
+      // A handoff turn is interrupted at once and completes without acting.
+      fake.notify("turn/started", { threadId: THREAD, turn: { id: "turn_1" } });
+      yield* flush;
+      expect(fake.request("turn/interrupt")?.params).toEqual({
+        threadId: THREAD,
+        turnId: "turn_1",
+      });
+      fake.notify("turn/completed", {
+        threadId: THREAD,
+        turn: { id: "turn_1", status: "interrupted" },
+      });
+      yield* hear(fake);
+      yield* untilKept(() => resultOf(run.chunks) !== null);
+      expect(resultOf(run.chunks)).toEqual({
+        state: "passed",
+        version: "0.177.3",
+        checkedAtMs: expect.any(Number),
+      });
+      expect(run.chunks.map((c) => (c.t === "step" ? c.step : c.t))).toEqual([
+        "starting",
+        "answer",
+        "stopping",
+        "result",
+      ]);
+      expect(fake.methods()).toContain("thread/realtime/stop");
+      expect(fake.methods()).not.toContain("thread/realtime/appendSpeech");
+      expect(fake.closed).toBe(true);
+      // Kept for exactly this Mac's key, with no SDP, words or account detail.
+      const kept = keptRecord(checkFile);
+      expect(kept).toEqual({
+        key: {
+          revision: PLAN_VOICE_CHECK_REVISION,
+          version: "0.177.3",
+          binary: "/opt/brew/bin/codex",
+          home,
+          account: "chatgpt",
+        },
+        passed: true,
+        checkedAtMs: expect.any(Number),
+      });
+      const text = NodeFS.readFileSync(checkFile, "utf8") + logs.join("\n") + run.raw.join("\n");
+      for (const secret of ["OFFERSECRET", "rs_SECRETSESSION", "someone@", "main dot py"])
+        expect(text).not.toContain(secret);
+      expect(NodeFS.statSync(checkFile).mode & 0o777).toBe(0o600);
+      expect(yield* voice.checkStatus).toMatchObject({ state: "passed" });
+
+      // The same world now starts a session from the kept pass.
+      const after = yield* reading(voice);
+      expect(after.chunks[0]?.t).toBe("answer");
+    }),
+  ),
+);
+
+it.effect("fails the check when the sentence is not heard as said, or not at all", () =>
+  Effect.gen(function* () {
+    yield* withVoice({ checked: null }, ({ voice, fake, checkFile }) =>
+      Effect.gen(function* () {
+        const run = yield* checking(voice);
+        yield* hear(fake, "Open the window in the kitchen.");
+        yield* untilKept(() => resultOf(run.chunks) !== null);
+        expect(resultOf(run.chunks)).toMatchObject({ state: "failed", failure: "not_heard" });
+        expect(keptRecord(checkFile)).toMatchObject({ passed: false, failure: "not_heard" });
+        expect(fake.closed).toBe(true);
+        const after = yield* reading(voice);
+        expect(after.chunks[0]).toEqual({ t: "fallback", reason: "check_needed" });
+      }),
+    );
+    yield* withVoice({ checked: null }, ({ voice, fake }) =>
+      Effect.gen(function* () {
+        const run = yield* checking(voice);
+        yield* TestClock.adjust(LIVE_AGENT_PLAN_VOICE_CHECK_HEAR_MS + 1);
+        yield* untilKept(() => resultOf(run.chunks) !== null);
+        expect(resultOf(run.chunks)).toMatchObject({ state: "failed", failure: "not_heard" });
+        expect(fake.closed).toBe(true);
+      }),
+    );
+  }),
+);
+
+it.effect("fails the check when Codex acts on the sentence or a handoff does not stop", () =>
+  Effect.gen(function* () {
+    yield* withVoice({ checked: null }, ({ voice, fake }) =>
+      Effect.gen(function* () {
+        const run = yield* checking(voice);
+        fake.notify("turn/started", { threadId: THREAD, turn: { id: "turn_1" } });
+        fake.notify("item/started", {
+          threadId: THREAD,
+          turnId: "turn_1",
+          item: { type: "commandExecution", command: "open main.py" },
+        });
+        fake.notify("turn/completed", { threadId: THREAD, turn: { id: "turn_1" } });
+        yield* hear(fake);
+        yield* untilKept(() => resultOf(run.chunks) !== null);
+        expect(resultOf(run.chunks)).toMatchObject({ state: "failed", failure: "handoff" });
+      }),
+    );
+    yield* withVoice({ checked: null }, ({ voice, fake }) =>
+      Effect.gen(function* () {
+        const run = yield* checking(voice);
+        fake.notify("turn/started", { threadId: THREAD, turn: { id: "turn_1" } });
+        yield* hear(fake);
+        yield* TestClock.adjust(1_000);
+        yield* untilKept(() => resultOf(run.chunks) !== null);
+        expect(resultOf(run.chunks)).toMatchObject({ state: "failed", failure: "handoff" });
+      }),
+    );
+    // A server request (an approval, a tool) is refused unread and fails the check.
+    yield* withVoice({ checked: null }, ({ voice, fake }) =>
+      Effect.gen(function* () {
+        const run = yield* checking(voice);
+        fake.ask(77, "item/commandExecution/requestApproval", { threadId: THREAD });
+        yield* hear(fake);
+        yield* untilKept(() => resultOf(run.chunks) !== null);
+        expect(resultOf(run.chunks)).toMatchObject({ state: "failed", failure: "handoff" });
+        expect(fake.answered).toEqual([
+          expect.objectContaining({ id: 77, error: expect.anything() }),
+        ]);
+      }),
+    );
+  }),
+);
+
+it.effect("fails the check when voice does not close on request or Codex is not gone", () =>
+  Effect.gen(function* () {
+    for (const configure of [
+      (fake: FakeAppServer) => {
+        fake.stopCloses = false;
+      },
+      (fake: FakeAppServer) => {
+        fake.goneAfterClose = false;
+      },
+    ])
+      yield* withVoice(
+        { checked: null },
+        ({ voice, fake }) =>
+          Effect.gen(function* () {
+            const run = yield* checking(voice);
+            yield* hear(fake);
+            yield* TestClock.adjust(2_000);
+            yield* flush;
+            yield* TestClock.adjust(4_000);
+            yield* untilKept(() => resultOf(run.chunks) !== null);
+            expect(resultOf(run.chunks)).toMatchObject({ state: "failed", failure: "stop" });
+          }),
+        configure,
+      );
+  }),
+);
+
+it.effect("keeps a plan with credits or a reached limit as a failed check, and stops", () =>
+  Effect.gen(function* () {
+    yield* withVoice(
+      { checked: null },
+      ({ voice, fake, checkFile }) =>
+        Effect.gen(function* () {
+          const run = yield* checking(voice);
+          expect(resultOf(run.chunks)).toMatchObject({ state: "failed", failure: "credits" });
+          expect(fake.methods()).not.toContain("thread/realtime/start");
+          expect(keptRecord(checkFile)).toMatchObject({ passed: false, failure: "credits" });
+        }),
+      (fake) => {
+        fake.limits = {
+          ...PLAN_LIMITS,
+          rateLimits: {
+            ...PLAN_LIMITS.rateLimits,
+            credits: { hasCredits: true, unlimited: false, balance: "12" },
+          },
+        };
+      },
+    );
+    // The plan reports its limit while the check listens: it stops at once.
+    yield* withVoice({ checked: null }, ({ voice, fake }) =>
+      Effect.gen(function* () {
+        const run = yield* checking(voice);
+        fake.notify("account/rateLimits/updated", {
+          rateLimits: {
+            ...PLAN_LIMITS.rateLimits,
+            primary: { usedPercent: 100, windowDurationMins: 10080, resetsAt: 1798130695 },
+          },
+        });
+        yield* untilKept(() => resultOf(run.chunks) !== null);
+        expect(resultOf(run.chunks)).toMatchObject({ state: "failed", failure: "limit_reached" });
+        expect(fake.request("thread/realtime/stop")?.params).toEqual({ threadId: THREAD });
+        expect(fake.closed).toBe(true);
+      }),
+    );
+  }),
+);
+
+it.effect("says why no check can run, and keeps nothing for it", () =>
+  Effect.gen(function* () {
+    const stateOf = (world: Partial<World>, configure?: (fake: FakeAppServer) => void) =>
+      withVoice(
+        { checked: null, ...world },
+        ({ voice, checkFile, fake }) =>
+          Effect.gen(function* () {
+            const run = yield* checking(voice);
+            yield* untilKept(() => resultOf(run.chunks) !== null);
+            expect(keptRecord(checkFile)).toBeNull();
+            expect(fake.methods()).not.toContain("thread/realtime/start");
+            return resultOf(run.chunks)?.state;
+          }),
+        configure,
+      );
+    expect(
+      yield* stateOf({}, (fake) => {
+        fake.account = null;
+      }),
+    ).toBe("signed_out");
+    expect(
+      yield* stateOf({}, (fake) => {
+        fake.account = { type: "apiKey" };
+      }),
+    ).toBe("not_chatgpt");
+    expect(
+      yield* stateOf({}, (fake) => {
+        fake.config = { ...STRICT_CONFIG, mcp_servers: LISTED_SERVERS };
+        fake.honorsOverrides = false;
+      }),
+    ).toBe("not_isolated");
+    expect(yield* stateOf({ installed: local("0.178.0") })).toBe("untested_version");
+    expect(yield* stateOf({ codexOn: false })).toBe("codex_missing");
+  }),
+);
+
+it.effect("runs no check outside this build, under team rules, or beside a voice session", () =>
+  Effect.gen(function* () {
+    yield* withVoice({ planVoice: false, checked: null }, ({ voice, fake }) =>
+      Effect.gen(function* () {
+        expect((yield* checking(voice)).refused).toBe("not_found");
+        expect(yield* voice.checkStatus).toBe("not_found");
+        expect(fake.opens).toEqual([]);
+      }),
+    );
+    yield* withVoice({ rules: rulesWithout, checked: null }, ({ voice, fake }) =>
+      Effect.gen(function* () {
+        expect((yield* checking(voice)).refused).toBe("rules_hold");
+        expect(fake.opens).toEqual([]);
+      }),
+    );
+    yield* withVoice({}, ({ voice }) =>
+      Effect.gen(function* () {
+        const open = yield* reading(voice);
+        expect(open.chunks[0]?.t).toBe("answer");
+        expect((yield* checking(voice)).refused).toBe("busy");
+      }),
+    );
+    // A check open: no second check, and no session.
+    yield* withVoice({}, ({ voice }) =>
+      Effect.gen(function* () {
+        const run = yield* checking(voice);
+        expect(run.refused).toBeNull();
+        expect((yield* checking(voice)).refused).toBe("busy");
+        const open = yield* reading(voice);
+        expect(open.chunks[0]).toEqual({ t: "fallback", reason: "busy" });
+      }),
+    );
+  }),
+);
+
+it.effect("fails the check and kills Codex when the desktop goes away while it listens", () =>
+  withVoice({}, ({ voice, fake, checkFile }) =>
+    Effect.gen(function* () {
+      const run = yield* checking(voice);
+      expect(run.chunks.at(-1)?.t).toBe("answer");
+      if (run.fiber) yield* Fiber.interrupt(run.fiber);
+      // Codex goes first, then the failed check is kept.
+      yield* untilKept(() => fake.closed && keptRecord(checkFile)?.passed === false);
+      expect(fake.closed).toBe(true);
+      // The earlier pass no longer counts.
+      expect(keptRecord(checkFile)).toMatchObject({ passed: false, failure: "connect" });
+      expect(yield* voice.checkStatus).toMatchObject({ state: "failed", failure: "connect" });
+    }),
   ),
 );
