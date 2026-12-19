@@ -1562,7 +1562,7 @@ function VoiceIntroduction(props: {
       <p className="mx-auto mt-2 max-w-md text-compact text-muted-foreground" role="status">
         {opened
           ? tx(
-              "Click the mic on the floating bar and say the phrase. Click the square to finish. You can change settings below while you practice.",
+              "Click the mic on the floating bar and say the phrase. Click Stop to finish. You can change settings below while you practice.",
             )
           : tx(
               "Practice runs on this Mac with sample answers. It cannot see your screen, control apps or test an OpenAI key.",

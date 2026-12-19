@@ -189,6 +189,7 @@ import {
   describeAction,
   admitsSpeculative,
   assessCommand,
+  CONFIRM_NOTE_UNCHECKED,
   mergeRisk,
   scoreCounts,
   needsRiskScore,
@@ -200,7 +201,12 @@ import {
   type SafetyFocus,
   type SafetyTarget,
 } from "@specweave-studio/shared/liveAgent/safetyRules";
-import { frontAppAnswer, quickAnswer } from "@specweave-studio/shared/liveAgent/quickAnswers";
+import {
+  asksAboutMic,
+  frontAppAnswer,
+  HEARING_TYPED_TEXT,
+  quickAnswer,
+} from "@specweave-studio/shared/liveAgent/quickAnswers";
 import {
   correctionAfterStop,
   declines,
@@ -389,6 +395,9 @@ export const NOTHING_DONE_FEEDBACK =
 /** A line that only claims the step happened: no answer when nothing was done. */
 const ACK_ONLY =
   /^(?:done|all done|ok|okay|sure|got it|finished|all set|there you go|here you go|it's done|that's done)[.!]*$/i;
+/** A line that only promises an answer: the answer is still to come, in the summary. */
+const STALLING =
+  /^(?:(?:ok(?:ay)?|sure|alright)[, ]+)?(?:let me (?:check|see|look|think|find out)|one (?:moment|second|sec)|just a (?:moment|second|sec)|hold on|checking|looking|here (?:it is|you go)|here's what i found)\b[^.!?]*[.!?…]*$/i;
 /** Said when a request to act ends with nothing done and nothing said. */
 export const NOTHING_DONE_TEXT = "I didn't find a step to take for that. Tell me a bit more.";
 
@@ -2617,8 +2626,20 @@ export class LiveAgentLoop {
       if (isSpeedCue(task.text))
         return this.#quickAnswer(task, "speed", "What should I speed up?", gen);
       // @effect-diagnostics-next-line globalDate:off -- A spoken time reads the local wall clock.
-      const quick = quickAnswer(task.text, new Date((this.#deps.wallClock ?? Date.now)()));
-      if (quick) return this.#quickAnswer(task, quick.kind, quick.text, gen);
+      const found = quickAnswer(task.text, new Date((this.#deps.wallClock ?? Date.now)()));
+      // Typed words cannot show that the microphone works: that question goes to the planner.
+      const quick =
+        found?.kind === "hearing" && task.utterance === null && asksAboutMic(task.text)
+          ? null
+          : found;
+      if (quick)
+        return this.#quickAnswer(
+          task,
+          quick.kind,
+          // Typed words prove nothing about the microphone.
+          quick.kind === "hearing" && task.utterance === null ? HEARING_TYPED_TEXT : quick.text,
+          gen,
+        );
       // A plain request to run tests, or the answer to the question about it, runs VS Code's own
       // test commands with no model, before any open grammar reads the words.
       let testsYield: string | undefined;
@@ -3288,7 +3309,7 @@ export class LiveAgentLoop {
   /** Says a quick answer and ends the request; the front app's name comes from a look with no elements. */
   async #quickAnswer(
     task: Task,
-    kind: "clock" | "date" | "math" | "convert" | "frontApp" | "speed",
+    kind: "hearing" | "clock" | "date" | "math" | "convert" | "frontApp" | "speed",
     text: string,
     gen: number,
   ): Promise<void> {
@@ -5131,8 +5152,18 @@ export class LiveAgentLoop {
     // done and why, never "I could not confirm that it worked".
     const nothingRan = outcome !== "done" && !refusedOnly && notRun(task);
     if (outcome === "done") {
+      // A turn that only talked has already given its answer in a say line: the summary would
+      // say it twice. "OK." or "Let me check." is no answer, so the summary is spoken after it.
+      const answered =
+        task.steps.length === 0 &&
+        turn.held.some((text) => !ACK_ONLY.test(text.trim()) && !STALLING.test(text.trim()));
       await this.#sayHeld(task, turn, gen);
-      await this.#say(summary, gen).catch(() => null);
+      if (!answered) await this.#say(summary, gen).catch(() => null);
+      else {
+        // Kept for the next request's context, as a spoken line is.
+        const line = toSayText(summary);
+        if (line && !this.#stale(gen)) task.said.push(line);
+      }
     } else if (refusedOnly) {
       task.ended = "refused";
       const text =
@@ -6752,6 +6783,7 @@ export class LiveAgentLoop {
               verdict: "confirm",
               reason: "risk check unavailable",
               confirmText: actionPrompt(command, context),
+              note: CONFIRM_NOTE_UNCHECKED,
             }
           : mergeRisk(
               assessment,
@@ -6850,6 +6882,10 @@ export class LiveAgentLoop {
           seconds: this.#deps.confirmSeconds,
           ...(at ? { x: at.x, y: at.y } : {}),
           action: acted,
+          // What the step does, or why the app asks, on its own line. Text only.
+          ...(assessment.note && this.#can("confirmNote")
+            ? { note: ONE_LINE(assessment.note, 120) }
+            : {}),
         })
         .catch(() => null);
       if (this.#stale(gen)) return;
