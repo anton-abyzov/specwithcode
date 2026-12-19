@@ -168,3 +168,25 @@ it("keeps the prompt, coordinates and parser on one grid only for the measured O
     command: { verb: "click", x: 736, y: 211 },
   });
 });
+
+describe("the planner text for known destinations and clarification (M3-09)", () => {
+  const text = systemText();
+
+  it("includes Persi's official public GitHub URLs as known context", () => {
+    expect(text).toContain("https://github.com/anton-abyzov/persi");
+    expect(text).toContain("https://github.com/anton-abyzov/persi/releases");
+  });
+
+  it("instructs acting directly on clearly named targets and asking only when genuinely ambiguous", () => {
+    expect(text).toContain(
+      "If the request names a clear target from known context, recent requests or the screen, act directly instead of asking which repository or page.",
+    );
+    expect(text).toContain(
+      "Ask one short question in a say line only when the target is genuinely unclear or ambiguous, and never click on a guess.",
+    );
+    // Sensitive-action confirmation guidance stays intact.
+    expect(text).toContain(
+      "Sending, posting, paying, deleting, changing roles or permissions, inviting and similar steps are confirmed by the person on screen before they run; write them as usual.",
+    );
+  });
+});

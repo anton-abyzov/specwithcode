@@ -6,6 +6,7 @@ import {
   launchTarget,
   matchInstant,
   namesAppIn,
+  matchSite,
   onlyLaunches,
   type InstantContext,
 } from "./instantCommands.ts";
@@ -484,5 +485,96 @@ describe("instant grammar: counted keys and pages (t98)", () => {
     expect(lines("scroll down 2 pages", base)).toEqual(["scroll 100 200 0 1280"]);
     expect(lines("scroll up one page", base)).toEqual(["scroll 100 200 0 -640"]);
     expect(lines("scroll down 9 pages", base)).toBeUndefined();
+  });
+});
+
+describe("instant grammar: Persi GitHub destinations (M3-09)", () => {
+  const releases = 'visit "https://github.com/anton-abyzov/persi/releases"';
+  const repo = 'visit "https://github.com/anton-abyzov/persi"';
+
+  it("resolves natural typed and spoken Persi releases phrasings directly", () => {
+    for (const text of [
+      "Open GitHub releases page as for Persi",
+      "Open GitHub releases page as for Persi.",
+      "Open GitHub releases page for Persi",
+      "Open the GitHub releases page for Persi",
+      "Open GitHub releases pages for Persi",
+      "Open GitHub release page for Persi",
+      "Open GitHub releases for Persi",
+      "Open GitHub releases of Persi",
+      "Open git hub releases page for Persi",
+      "Open Persi's GitHub releases page",
+      "Open Persi\u2019s GitHub releases page",
+      "Open Persi GitHub releases",
+      "Open Persi GitHub releases page",
+      "Open Persi releases",
+      "Open Persi releases page",
+      "Open Persi releases on GitHub",
+      "Open Persi releases page on GitHub",
+      "Open releases page for Persi",
+      "Open releases on GitHub for Persi",
+      "Open Persi release notes",
+      "Open GitHub release notes for Persi",
+      "Open GitHub releases page for Persi Jarvis",
+      "Open GitHub releases page for the Persi app",
+      "Hey Persi, open GitHub releases page as for Persi",
+      "Can you open GitHub releases page for Persi?",
+      "Open GitHub releases page as for Persi in a new tab",
+      "Open github.com/anton-abyzov/persi/releases",
+      "Open https://github.com/anton-abyzov/persi/releases/",
+      "Open Persy releases page on GitHub",
+    ]) {
+      expect(lines(text, base), text).toEqual([releases]);
+      expect(onlyLaunches(text), text).toBe(true);
+    }
+
+    expect(lines("Open GitHub releases page as for Persi in Chrome", base)).toEqual([
+      'visit "https://github.com/anton-abyzov/persi/releases" "Google Chrome"',
+    ]);
+    expect(lines("Open Safari and go to GitHub releases page for Persi", base)).toEqual([
+      'visit "https://github.com/anton-abyzov/persi/releases" "Safari"',
+    ]);
+  });
+
+  it("resolves explicit Persi GitHub repository phrasings without hijacking local repo opens", () => {
+    for (const text of [
+      "Open Persi on GitHub",
+      "Open Persi GitHub",
+      "Open Persi's GitHub page",
+      "Open GitHub repo for Persi",
+      "Open GitHub repository for Persi",
+      "Open GitHub page for Persi",
+      "Open github.com/anton-abyzov/persi",
+    ]) {
+      expect(lines(text, base), text).toEqual([repo]);
+    }
+    expect(lines("Open github.com", base)).toEqual(['visit "https://github.com/"']);
+    expect(lines("Open GitHub", base)).toEqual(['visit "https://github.com/"']);
+  });
+
+  it("leaves genuinely ambiguous, unrelated repository, local folder and sensitive requests unmatched", () => {
+    for (const text of [
+      "Open GitHub releases page",
+      "Open GitHub releases",
+      "Open GitHub releases page for me",
+      "Open releases page",
+      "Open releases",
+      "Open the releases folder",
+      "Open Persi releases folder",
+      "Open Persi repo",
+      "Open the Persi repository",
+      "Open GitHub repo",
+      "Open GitHub releases page for React",
+      "Open GitHub releases for SpecWeave",
+      "Open GitHub releases for Percy",
+      "Open React releases on GitHub",
+      "Open github.com/anton-abyzov/persi/releases/tag/v1.3.8",
+      "Open github.com/anton-abyzov/persi/issues",
+      "Open GitHub releases page for Persi and delete the latest release",
+      "Open Persi releases on GitHub and publish a release",
+      "Delete the latest release on Persi GitHub releases",
+    ]) {
+      expect(matchSite(text), text).toBeNull();
+    }
   });
 });
