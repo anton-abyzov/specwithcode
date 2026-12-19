@@ -68,6 +68,8 @@ export type ScreenViewerEnd =
   | { readonly kind: "reason"; readonly reason: ScreenShareEndReason }
   /** The machine answered with another key than the one saved on this device. */
   | { readonly kind: "machine_key_changed" }
+  /** The server named a different machine than the one whose card was pressed. */
+  | { readonly kind: "wrong_machine" }
   /** The secure session could not be set up, or the other end broke its rules. */
   | { readonly kind: "handshake" }
   /** The codes typed here did not match this device's own, three times. */
@@ -744,7 +746,9 @@ export function reduceScreenViewer(
         model,
         event.failure === "machine_key_changed"
           ? { kind: "machine_key_changed" }
-          : { kind: "handshake" },
+          : event.failure === "wrong_machine"
+            ? { kind: "wrong_machine" }
+            : { kind: "handshake" },
       );
     case "no_device_key":
       return ended(model, { kind: "no_device_key" });
@@ -961,6 +965,12 @@ export const screenViewerEndWords = (
         detail:
           "{machine} answered with a different screen sharing key than the one this device saved. Nothing was shown. If screen sharing was set up again on that machine, forget the saved key and view again: you will be asked for the code on its screen. If it was not, something between this device and that machine may be answering in its place.",
       };
+    case "wrong_machine":
+      return {
+        title: "Another machine answered",
+        detail:
+          "The server named a different machine than {machine}. Nothing was signed or shown. Check the machine you are connected to before trying again.",
+      };
     case "code_mismatch":
       return {
         title: "The code did not match",
@@ -1027,6 +1037,7 @@ export const screenViewerCanRetry = (end: ScreenViewerEnd): boolean =>
   end.kind !== "no_device_key" &&
   end.kind !== "signed_out" &&
   end.kind !== "machine_key_changed" &&
+  end.kind !== "wrong_machine" &&
   !(end.kind === "reason" && (end.reason === "unsupported" || end.reason === "device_removed"));
 
 /** What the viewer counts about the frames it drew (1519). */

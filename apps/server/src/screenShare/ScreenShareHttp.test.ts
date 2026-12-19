@@ -197,6 +197,14 @@ const startServer = (thumbprint: string) =>
       environmentId: String(environmentId),
       /** Notes on the approved list which machine the device is a window of. */
       linkTo: (machine: string) => trust.linkMachine(`jkt:${thumbprint}`, machine),
+      /** Takes the device off the approved list and, as the devices route does, ends its sign-ins. */
+      removeDevice: (endSignIns: boolean) =>
+        Effect.gen(function* () {
+          yield* trust.remove(`jkt:${thumbprint}`);
+          if (endSignIns) yield* auth.revokeSessionsByProofKeyThumbprints([thumbprint]);
+        }),
+      /** Ends the device's sign-ins and leaves it on the approved list. */
+      endDeviceSignIns: auth.revokeSessionsByProofKeyThumbprints([thumbprint]),
       /** This machine's own app, as its session reads. */
       appTicket: ticketFor({
         subject: DESKTOP_OWNER_SUBJECT,
@@ -748,7 +756,65 @@ describe("the viewer socket", () => {
           code: SCREEN_SHARE_CLOSE_ENDED,
           reason: "protocol_error",
         });
-        assert.strictEqual((yield* host.text("closed")).sid, opened.sid);
+        const hostClosed = yield* host.text("closed");
+        assert.strictEqual(hostClosed.sid, opened.sid);
+        assert.strictEqual(hostClosed.reason, "protocol_error");
+      }),
+    ),
+  );
+
+  it.live("ends an open view with device_removed on both ends when the device is removed", () =>
+    live(
+      Effect.gen(function* () {
+        // Removed through the devices route: off the list, then its sign-ins end.
+        const device = yield* makeDevice;
+        const server = yield* startServer(device.thumbprint);
+        const host = yield* attachedHost(server);
+        const { viewer, opened } = yield* openedViewer(server, device);
+        yield* host.text("open");
+        yield* server.removeDevice(true);
+        assert.deepStrictEqual(yield* viewer.closed, {
+          code: SCREEN_SHARE_CLOSE_ENDED,
+          reason: "device_removed",
+        });
+        assert.deepStrictEqual(yield* host.text("closed"), {
+          t: "closed",
+          sid: opened.sid,
+          reason: "device_removed",
+        });
+
+        // Off the list alone (another process wrote it): the sign-in watch sees it within 5 seconds.
+        const device2 = yield* makeDevice;
+        const server2 = yield* startServer(device2.thumbprint);
+        const host2 = yield* attachedHost(server2);
+        const { viewer: viewer2, opened: opened2 } = yield* openedViewer(server2, device2);
+        yield* host2.text("open");
+        yield* server2.removeDevice(false);
+        assert.deepStrictEqual(yield* viewer2.closed, {
+          code: SCREEN_SHARE_CLOSE_ENDED,
+          reason: "device_removed",
+        });
+        assert.deepStrictEqual(yield* host2.text("closed"), {
+          t: "closed",
+          sid: opened2.sid,
+          reason: "device_removed",
+        });
+
+        // A sign-in that ends while the device is still approved stays 4401 (signed out).
+        const device3 = yield* makeDevice;
+        const server3 = yield* startServer(device3.thumbprint);
+        const host3 = yield* attachedHost(server3);
+        const { viewer: viewer3, opened: opened3 } = yield* openedViewer(server3, device3);
+        yield* host3.text("open");
+        yield* server3.endDeviceSignIns;
+        assert.deepStrictEqual(yield* viewer3.closed, {
+          code: 4401,
+          reason: "Session ended",
+        });
+        assert.deepStrictEqual(yield* host3.text("closed"), {
+          t: "closed",
+          sid: opened3.sid,
+        });
       }),
     ),
   );

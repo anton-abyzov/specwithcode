@@ -336,21 +336,22 @@ describe("ScreenViewerSession", () => {
     expect(r.pins.get(ENV)).toBe(r.machineKey.publicKey);
   });
 
-  it("ends when the server names another machine than the one asked for, and sends nothing", async () => {
+  it("ends with wrong_machine when the server names another machine than the one asked for, and sends nothing", async () => {
     const r = await rig();
     expect(await r.knock()).toBe(true);
     r.socket.onText?.(JSON.stringify({ t: "open", sid: SID, environmentId: "another" }));
     await r.session.idle();
     expect(r.sent).toEqual([]);
-    expect(r.session.model.phase).toEqual({ kind: "ended", end: { kind: "handshake" } });
+    expect(r.session.model.phase).toEqual({ kind: "ended", end: { kind: "wrong_machine" } });
+    expect(r.pins.size).toBe(0);
     expect(r.state.closed).toBe(true);
   });
 
   it("signs the server's nonce with the device's key first, once, and only for the machine asked for", async () => {
-    // Asked to sign for another machine: nothing is signed, and the view ends.
+    // Asked to sign for another machine: nothing is signed, and the view ends with its own state.
     const other = await rig();
     expect(await other.knock("another")).toBeNull();
-    expect(other.session.model.phase).toEqual({ kind: "ended", end: { kind: "handshake" } });
+    expect(other.session.model.phase).toEqual({ kind: "ended", end: { kind: "wrong_machine" } });
 
     // A session that arrives before the nonce was answered is not this device's.
     const early = await rig();

@@ -246,7 +246,10 @@ export function ScreenViewerView({
   const words = screenViewerPhaseWords(phase);
   const end = phase.kind === "ended" ? phase.end : null;
   const endWords = end === null ? null : screenViewerEndWords(end);
-  const warning = end?.kind === "machine_key_changed" || end?.kind === "code_mismatch";
+  const warning =
+    end?.kind === "machine_key_changed" ||
+    end?.kind === "wrong_machine" ||
+    end?.kind === "code_mismatch";
   const control = model.control;
   const controlling = live && control.mode === "controlling";
   // What the machine says comes first; otherwise where the keys go now.
