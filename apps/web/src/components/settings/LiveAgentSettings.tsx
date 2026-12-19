@@ -82,7 +82,7 @@ import {
 } from "./liveAgentDeciderText";
 import { LiveAgentTextWindowRows } from "./LiveAgentTextWindowRows";
 import { JarvisSpeechWave } from "./JarvisSpeechWave";
-import { speechBilling, speechKeySource } from "./jarvisSpeech";
+import { speechBilling, speechKeyFrom, speechKeySource } from "./jarvisSpeech";
 import { SpeechBackendChoice } from "./SpeechBackendChoice";
 import { localSpeechOption, WithLocalSpeech } from "./LocalSpeechModel";
 import { voiceGrantMet } from "./speechAccess";
@@ -1179,12 +1179,45 @@ function LiveAgentControls({
               blockingReason === "no_decision_key" && config.decider === "openai-decisions"
                 ? `${tx(MISSING_DECISIONS_KEY)} `
                 : ""
-            }${tx(
-              "OpenAI Decisions needs an OpenAI API key. Kept in this Mac's secret store and sent only to OpenAI for checks. It is never shown again.",
-            )} ${decisionsKeySource(config, tx)}`}
+            }${
+              speech === "openai-realtime" && speechKeyFrom(config) === "decisions"
+                ? tx(
+                    "OpenAI Decisions needs an OpenAI API key. Kept in this Mac's secret store and sent only to OpenAI, for checks and for OpenAI speech. It is never shown again.",
+                  )
+                : tx(
+                    "OpenAI Decisions needs an OpenAI API key. Kept in this Mac's secret store and sent only to OpenAI for checks. It is never shown again.",
+                  )
+            } ${decisionsKeySource(
+              config,
+              tx,
+              speech === "openai-realtime" && speechKeyFrom(config) === "decisions",
+            )}`}
             hasKey={config.hasDecisionsKey === true}
             disabled={busy}
             onSave={(decisionsApiKey) => save({ decisionsApiKey })}
+          />
+        ) : null}
+
+        {/* An OpenAI key saved while the model was OpenAI stays on this Mac after the model
+          moved, and it can pay for OpenAI speech (M3-06): it stays visible and removable. */}
+        {config.hasEarlierOpenAIKey === true ? (
+          <KeyRow
+            id="live-agent-earlier-openai-key"
+            title={tx("OpenAI API key from an earlier model")}
+            description={
+              speech === "openai-realtime" && speechKeyFrom(config) === "model"
+                ? tx(
+                    "Saved while the model was OpenAI and kept in this Mac's secret store. OpenAI speech uses it now, and it is sent only to OpenAI. Removing it asks you to agree again before speech uses another key.",
+                  )
+                : tx(
+                    "Saved while the model was OpenAI and kept in this Mac's secret store. It is not used now, but OpenAI speech would use it if no other OpenAI key is saved. Remove it if you no longer need it.",
+                  )
+            }
+            hasKey
+            removeOnly
+            disabled={busy}
+            // Only the key this window saw: another window may have made the slot active since.
+            onSave={(apiKey) => save({ apiKey, expectedVersion: config.version })}
           />
         ) : null}
 
@@ -1725,22 +1758,30 @@ function TextRow(props: {
   );
 }
 
-/** Which key the OpenAI Decisions checks use with this config, in one sentence. */
+/**
+ * Which key the OpenAI Decisions checks use with this config, in one sentence. `paysForSpeech`:
+ * OpenAI speech is chosen and this slot's key pays for it (M3-06).
+ */
 export function decisionsKeySource(
   config: Pick<LiveAgentConfig, "decider" | "provider" | "hasKey" | "hasDecisionsKey">,
   tx: ReturnType<typeof useTx>,
+  paysForSpeech = false,
 ): string {
   const own = config.hasDecisionsKey === true;
   if (config.decider !== "openai-decisions")
     return own
-      ? tx(
-          "Not used now: checks are not set to OpenAI Decisions. Remove it if you no longer need it.",
-        )
+      ? paysForSpeech
+        ? tx("Checks do not use it: they are not set to OpenAI Decisions. OpenAI speech uses it.")
+        : tx(
+            "Not used now: checks are not set to OpenAI Decisions. Remove it if you no longer need it.",
+          )
       : tx("Not used now.");
   if (own)
-    return config.provider === "openai"
-      ? tx("Checks use this key, not the model's key.")
-      : tx("Checks use this key.");
+    return paysForSpeech
+      ? tx("Checks and OpenAI speech use this key.")
+      : config.provider === "openai"
+        ? tx("Checks use this key, not the model's key.")
+        : tx("Checks use this key.");
   return config.provider === "openai" && config.hasKey
     ? tx("Checks use the model's OpenAI key.")
     : tx("No key for checks yet.");
@@ -1752,6 +1793,8 @@ export function KeyRow(props: {
   readonly description: string;
   readonly hasKey: boolean;
   readonly emptyLabel?: string | undefined;
+  /** A key this slot can no longer take a new value for: it can only be removed. */
+  readonly removeOnly?: boolean;
   readonly disabled: boolean;
   readonly onSave: (apiKey: string) => Promise<boolean>;
 }) {
@@ -1808,14 +1851,16 @@ export function KeyRow(props: {
           <span role="status" className="text-sm font-medium">
             {props.hasKey ? tx("Saved") : (props.emptyLabel ?? tx("No key saved"))}
           </span>
-          <Button
-            size="xs"
-            variant="outline"
-            disabled={props.disabled}
-            onClick={() => setEditing(true)}
-          >
-            {props.hasKey ? tx("Replace") : tx("Add key")}
-          </Button>
+          {props.removeOnly ? null : (
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={props.disabled}
+              onClick={() => setEditing(true)}
+            >
+              {props.hasKey ? tx("Replace") : tx("Add key")}
+            </Button>
+          )}
           {props.hasKey ? (
             <Button
               size="xs"

@@ -129,7 +129,10 @@ export class LiveAgentConfigError extends Schema.TaggedError<LiveAgentConfigErro
   }
 }
 
-type Stored = Omit<LiveAgentConfig, "hasKey" | "hasDecisionsKey" | "hasSpeechKey">;
+type Stored = Omit<
+  LiveAgentConfig,
+  "hasKey" | "hasDecisionsKey" | "hasSpeechKey" | "speechKeyFrom" | "hasEarlierOpenAIKey"
+>;
 
 /** Where the key may be sent; null when the provider uses no key. */
 export function keyOrigin(config: Pick<LiveAgentConfig, "provider" | "baseUrl">): string | null {
@@ -177,13 +180,30 @@ interface Published {
   readonly deciderChosen: boolean;
   /** The file named Guide or Dry run and no change was saved since. */
   readonly modeChanged: boolean;
+  /**
+   * The saved key record that paid for OpenAI speech when consent was given (`speechPayer`), or
+   * null. Undefined only for a file written before it was recorded (M3-06). Saved under
+   * `keyRefs`, which an older build reads past, so its settings file stays readable.
+   */
+  readonly speechAgreed?: string | null;
 }
 
 /** What a save knows beyond the patch. */
 export interface SaveContext {
   /** Whether the team rules allow the OpenAI Decisions model now. Absent: they do not. */
   readonly decisionsAllowed?: boolean;
+  /**
+   * Whether the client was shown which saved key pays for speech (it asked for the key sources).
+   * Absent: it was not, so its consent covers only a key that would have paid on 1.3.8 too.
+   */
+  readonly keySources?: boolean;
 }
+
+/** A payer that paid for speech before M3-06, which every consent page could have named. */
+const paidBefore = (payer: string | null, provider: string) =>
+  payer === null ||
+  payer.startsWith("speech:") ||
+  (payer.startsWith("model:") && provider === "openai");
 
 const SLOT_ID = /^[A-Za-z0-9-]{1,64}$/;
 const parseRef = (value: unknown): KeyRef | null => {
@@ -211,6 +231,8 @@ function parsePublished(text: string): Published | null {
       hasKey: _hasKey,
       hasDecisionsKey: _hasDecisionsKey,
       hasSpeechKey: _hasSpeechKey,
+      speechKeyFrom: _speechKeyFrom,
+      hasEarlierOpenAIKey: _hasEarlierOpenAIKey,
       ...saved
     } = parsed;
     const stored: Stored = {
@@ -221,7 +243,7 @@ function parsePublished(text: string): Published | null {
       ...(speechDefault === SPEECH_DEFAULT ? {} : { speak: false }),
     };
     const refs = keyRefs as
-      | { api?: unknown; decisions?: unknown; speech?: unknown }
+      | { api?: unknown; decisions?: unknown; speech?: unknown; speechAgreed?: unknown }
       | null
       | undefined;
     return {
@@ -231,6 +253,9 @@ function parsePublished(text: string): Published | null {
         decisions: parseRef(refs?.decisions ?? null),
         speech: parseRef(refs?.speech ?? null),
       },
+      ...(typeof refs?.speechAgreed === "string" || refs?.speechAgreed === null
+        ? { speechAgreed: refs.speechAgreed }
+        : {}),
       // A file from before the mark counts as picked: its check is never changed.
       deciderChosen: deciderChosen !== false,
       // Read before `mode` is replaced. The file keeps the old mode until the next save, so this
@@ -332,15 +357,10 @@ export function applyPatch(
       : withUrl;
   const { visionCheck: _check, ...unchecked } = priced;
   const checked = repriced ? unchecked : priced;
-  // Changing or removing a key can switch which API account pays for speech. Do not
-  // start charging a newly available key under an agreement made while speech was local.
-  const speechBillingChanged =
-    checked.speechBackend === "openai-realtime" &&
-    (patch.speechApiKey !== undefined ||
-      (checked.provider === "openai" && patch.apiKey !== undefined));
+  // A change of the key that pays for speech is checked in `save`, which can read the keys.
   // Consent names what is shared. Another choice, even one agreed to before, is agreed to again.
   const reshared = !sameLiveAgentShare(checked.share, current.share);
-  return (changed || speechBillingChanged || reshared) && patch.consent === undefined
+  return (changed || reshared) && patch.consent === undefined
     ? { ...checked, consent: null }
     : checked;
 }
@@ -369,8 +389,9 @@ export class LiveAgentConfigStore extends Context.Service<
       config: LiveAgentConfig,
     ) => Effect.Effect<Redacted.Redacted<string> | null>;
     /**
-     * The OpenAI key for real-time transcription: its own slot, else the planner's key when the
-     * planner is OpenAI itself. Never another endpoint's key. Only the speech secret route reads it.
+     * The OpenAI key for real-time transcription: its own slot, else the OpenAI key saved for the
+     * model (also once the model moved to a plan), else the one saved for safety checks. Never
+     * another endpoint's key. Only the speech secret route reads it.
      */
     readonly speechKey: (
       config: LiveAgentConfig,
@@ -394,15 +415,37 @@ const make = Effect.gen(function* () {
     if (cached !== null) return cached;
     const text = yield* fs.readFileString(file).pipe(Effect.option);
     // A missing or damaged file reads as the default: off, and no key.
-    const published = (Option.isSome(text) ? parsePublished(text.value) : null) ?? {
+    const read = (Option.isSome(text) ? parsePublished(text.value) : null) ?? {
       stored: LIVE_AGENT_DEFAULT_CONFIG,
       refs: NO_KEYS,
       deciderChosen: false,
       modeChanged: false,
+      speechAgreed: null,
     };
+    const published = yield* agreedOnLoad(read);
     cached = published;
     return published;
   });
+
+  /**
+   * Consent for OpenAI speech covers the key that paid when it was given. A file written before
+   * the payer was recorded keeps its consent only when that key would have paid then too (speech's
+   * own key, or the model's while the model is OpenAI). A key that only pays from M3-06 on was
+   * never named on the consent page, so that consent is asked for again once, with the key named.
+   */
+  const agreedOnLoad = (read: Published) =>
+    Effect.gen(function* () {
+      if (read.stored.speechBackend !== "openai-realtime" || read.stored.consent === null)
+        return { ...read, speechAgreed: null };
+      const payer = yield* speechPayer(read);
+      const agreed =
+        read.speechAgreed === undefined
+          ? paidBefore(payer, read.stored.provider)
+          : read.speechAgreed === payer;
+      return agreed
+        ? { ...read, speechAgreed: payer }
+        : { ...read, stored: { ...read.stored, consent: null }, speechAgreed: null };
+    });
 
   /**
    * The one key read: the record in the slot `ref` names, carrying `ref`'s id, saved for this
@@ -445,23 +488,73 @@ const make = Effect.gen(function* () {
     );
   const ownSpeechKey = (published: Published) =>
     keyIn("speech", published.refs.speech, OPENAI_ONLY);
+  /**
+   * An OpenAI key saved for an earlier OpenAI model, kept on disk after the model moved to a plan
+   * or another provider, bound to OpenAI's address. Null while the model is OpenAI itself (then it
+   * is the model's key) and for a key saved for another endpoint, which is bound there.
+   */
+  const earlierOpenAIKey = (published: Published) =>
+    published.stored.provider === "openai"
+      ? Effect.succeed(null)
+      : keyIn("api", published.refs.api, OPENAI_ONLY);
+  /**
+   * The key that pays for speech, and where it was saved (M3-06): speech's own key; the model's
+   * key while the model is OpenAI; the key saved for safety checks; then an OpenAI key kept from
+   * an earlier OpenAI model, which Settings shows as its own removable row. Every one is an
+   * OpenAI API key bound to `OPENAI_ORIGIN`; a plan, Claude or compatible-server credential never
+   * pays.
+   */
+  const speechKeyWithSource = (published: Published) =>
+    Effect.gen(function* () {
+      const own = yield* ownSpeechKey(published);
+      if (own !== null) return { key: own, from: "speech" as const };
+      if (published.stored.provider === "openai") {
+        const model = yield* planKey(published);
+        if (model !== null) return { key: model, from: "model" as const };
+      }
+      const decisions = yield* ownDecisionsKey(published);
+      if (decisions !== null) return { key: decisions, from: "decisions" as const };
+      const earlier = yield* earlierOpenAIKey(published);
+      if (earlier !== null) return { key: earlier, from: "model" as const };
+      return null;
+    });
+  /** Which saved record pays for speech: its kind and the id of that record. */
+  const payerOf = (
+    published: Published,
+    found: { readonly from: "speech" | "model" | "decisions" },
+  ) => `${found.from}:${published.refs[found.from === "model" ? "api" : found.from]?.id ?? ""}`;
+  const speechPayer = (published: Published) =>
+    Effect.map(speechKeyWithSource(published), (found) =>
+      found === null ? null : payerOf(published, found),
+    );
+  /**
+   * With OpenAI speech chosen, only the key consent was given for pays. A key that cannot be read
+   * now never passes payment to the next one in line under the same agreement.
+   */
   const speechKeyFor = (published: Published) =>
-    Effect.flatMap(ownSpeechKey(published), (own) =>
-      own !== null || published.stored.provider !== "openai"
-        ? Effect.succeed(own)
-        : planKey(published),
+    Effect.map(speechKeyWithSource(published), (found) =>
+      found === null ||
+      (published.stored.speechBackend === "openai-realtime" &&
+        payerOf(published, found) !== published.speechAgreed)
+        ? null
+        : found.key,
     );
 
   const redact = (published: Published) =>
     Effect.gen(function* () {
       const key = yield* planKey(published);
       const decisions = yield* ownDecisionsKey(published);
-      const speech = yield* ownSpeechKey(published);
+      const speech = yield* speechKeyWithSource(published);
+      const earlier = yield* earlierOpenAIKey(published);
       return {
         ...published.stored,
         hasKey: key !== null,
         hasDecisionsKey: decisions !== null,
-        hasSpeechKey: speech !== null,
+        hasSpeechKey: speech?.from === "speech",
+        // Sent only to a client that asks for them (`withKeySources`): an older desktop's parser
+        // refuses a config with fields it does not know.
+        ...(speech !== null ? { speechKeyFrom: speech.from } : {}),
+        ...(earlier !== null ? { hasEarlierOpenAIKey: true } : {}),
         ...(published.modeChanged ? { modeChanged: true } : {}),
       } satisfies LiveAgentConfig;
     });
@@ -476,7 +569,10 @@ const make = Effect.gen(function* () {
           yield* handle.writeAll(
             encode({
               ...published.stored,
-              keyRefs: published.refs,
+              keyRefs:
+                typeof published.speechAgreed === "string"
+                  ? { ...published.refs, speechAgreed: published.speechAgreed }
+                  : published.refs,
               speechDefault: SPEECH_DEFAULT,
               deciderChosen: published.deciderChosen,
             }),
@@ -572,12 +668,30 @@ const make = Effect.gen(function* () {
             yield* secrets.set(name, encode(bound)).pipe(Effect.catch((cause) => failed(cause)));
             refs = { ...refs, [kind]: ref };
           }
+          // Consent for OpenAI speech covers the key that paid when it was given (M3-06). Any
+          // saved OpenAI key can pay, so the payer is compared, not the keys the patch names:
+          // another payer under the agreement made for the one before asks again.
+          const payer =
+            next.speechBackend === "openai-realtime" && next.consent !== null
+              ? yield* speechPayer({ ...current, stored: next, refs })
+              : null;
+          // New consent covers the payer the client named; a client that was not shown the
+          // payer (an older desktop) agrees only to a key that paid on 1.3.8 too.
+          const kept =
+            next.speechBackend !== "openai-realtime" ||
+            next.consent === null ||
+            (patch.consent !== undefined
+              ? context.keySources === true || paidBefore(payer, next.provider)
+              : payer === current.speechAgreed);
+          const agreed = kept ? next : { ...next, consent: null };
+          const speechAgreed = kept && agreed.consent !== null ? payer : null;
           const published: Published = {
-            stored: checked ? { ...next, visionCheck: checked } : next,
+            stored: checked ? { ...agreed, visionCheck: checked } : agreed,
             refs,
             deciderChosen: current.deciderChosen || patch.decider !== undefined,
             // A saved change came from the settings page, where the note was shown.
             modeChanged: false,
+            speechAgreed,
           };
           yield* persist(published).pipe(Effect.catch((cause) => failed(cause)));
           cached = published;

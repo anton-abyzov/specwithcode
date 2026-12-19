@@ -12,6 +12,7 @@ import { useTx } from "../../i18n";
 import {
   OPENAI_SPEECH_DETAIL,
   OPENAI_SPEECH_LABEL,
+  hasSpeechKey,
   speechBilling,
   speechKeySource,
 } from "./jarvisSpeech";
@@ -123,11 +124,7 @@ export function SpeechBackendChoice(props: {
             "Kept in this Mac's secret store and sent only to OpenAI for speech. It is never shown again.",
           )}
           hasKey={props.config.hasSpeechKey === true}
-          emptyLabel={
-            props.config.provider === "openai" && props.config.hasKey
-              ? tx("No separate key saved")
-              : undefined
-          }
+          emptyLabel={hasSpeechKey(props.config) ? tx("No separate key saved") : undefined}
           disabled={props.busy}
           onSave={(speechApiKey) => props.save({ speechApiKey })}
         />

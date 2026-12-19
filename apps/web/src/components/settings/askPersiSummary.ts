@@ -181,7 +181,9 @@ export function setupSummary(
           : tx("If you enable the microphone later, OpenAI can transcribe your speech.") + " ") +
         speechBilling(tx) +
         " " +
-        tx("Your ChatGPT subscription does not cover transcription.")
+        tx("Your ChatGPT subscription does not cover transcription.") +
+        // Typing now: the key that will pay once the microphone is allowed is named here.
+        (!hearAllowed && hasSpeechKey(config) ? " " + speechKeySource(config, tx) : "")
       : "",
   ]
     .filter(Boolean)

@@ -1198,6 +1198,42 @@ describe("LiveAgentSettings", () => {
     expect(text()).not.toContain("OpenAI key for checks");
   });
 
+  it("M3-06: names the OpenAI keys speech borrows and removes the earlier one by version", async () => {
+    const bridge = fakeBridge({
+      ...configured,
+      provider: "openai-compatible",
+      baseUrl: "http://localhost:11434/v1",
+      decider: "planner",
+      hasKey: false,
+      hasDecisionsKey: true,
+      hasEarlierOpenAIKey: true,
+      speechBackend: "openai-realtime",
+      speechKeyFrom: "decisions",
+    });
+    setBridge(bridge);
+    await render(true, true);
+    // The key for checks pays for speech: checks do not use it, speech does, in one paragraph.
+    expect(text()).toContain("for checks and for OpenAI speech");
+    expect(text()).toContain("Checks do not use it: they are not set to OpenAI Decisions.");
+    expect(text()).not.toContain("Not used now: checks are not set to OpenAI Decisions.");
+    // The earlier model's key stays visible, is not used while the checks key pays, and can go.
+    expect(text()).toContain("OpenAI API key from an earlier model");
+    expect(text()).toContain("It is not used now, but OpenAI speech would use it");
+    const row = renderer.root.find(
+      (node) => node.props.id === "live-agent-earlier-openai-key" && typeof node.type !== "string",
+    );
+    const remove = row.findAll(
+      (node) => node.type === "button" && node.children.join("") === "Remove",
+    );
+    expect(remove).toHaveLength(1);
+    expect(
+      row.findAll((node) => node.type === "button" && node.children.join("") === "Replace"),
+    ).toHaveLength(0);
+    const version = (await bridge.getConfig()).value.version;
+    await act(async () => remove[0]!.props.onClick());
+    expect(bridge.saveConfig).toHaveBeenLastCalledWith({ apiKey: "", expectedVersion: version });
+  });
+
   it("finding 12: says a free server on this Mac takes 0 and 0, not empty prices", async () => {
     setBridge(fakeBridge(configured));
     await render();
