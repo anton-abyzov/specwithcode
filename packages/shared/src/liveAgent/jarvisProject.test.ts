@@ -1,7 +1,9 @@
 import { expect, it } from "vite-plus/test";
 import { destination, placeAnswer, preferenceAnswer, projectRequest } from "./jarvisProject.ts";
-const now = Date.parse("2026-04-08T12:00:00Z");
-const hit = (excerpt: string) => ({ excerpt, modifiedAt: new Date(now).toISOString() });
+
+const modifiedAt = "2026-04-08T12:00:00Z";
+const now = Date.parse(modifiedAt);
+const hit = (excerpt: string) => ({ excerpt, modifiedAt });
 const home = hit("Home city: York");
 const recent = hit("Current location: Paris @ 2026-04-08T11:49:00Z");
 it("keeps home separate from current and declines conflicting evidence", () => {
