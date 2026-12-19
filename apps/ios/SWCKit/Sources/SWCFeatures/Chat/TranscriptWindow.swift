@@ -55,8 +55,27 @@ struct EarlierRequest: Equatable {
   let id = UUID()
   let generation: UUID
   let detail: TimelineDetail
-  let anchor: String?
   let hidden: Int
+}
+
+/// The turn start may be pinned above a gap. Follow the first held line
+/// below it through each prepend, ignoring live appends and hidden pages.
+nonisolated struct EarlierAnchor {
+  let id: String?
+  private var index: Int
+
+  init(rows: [TranscriptRow], hidden: Int, pin: String?) {
+    let first = rows.dropFirst(hidden)
+    id = first.first { $0.id != pin }?.id ?? first.first?.id
+    let held = id
+    index = hidden > 0 ? -1 : rows.firstIndex { $0.id == held } ?? 0
+  }
+
+  mutating func moved(in rows: [TranscriptRow]) -> String? {
+    guard let id, let next = rows.firstIndex(where: { $0.id == id }), next != index else { return nil }
+    index = next
+    return id
+  }
 }
 
 /// The task key excludes the cursor: receiving a page never launches another
@@ -75,10 +94,16 @@ struct EarlierLoad: Equatable {
     ready = session.isLoaded && !session.isStale
   }
 
+  // A stale connection can delay the first scan but never renew its budget.
+  func shouldStart(after previous: EarlierLoad?) -> Bool {
+    ready && previous != self
+  }
+
   func run(session: ChatSession, engine: AppEngine, rows: () -> [TranscriptRow], restore: (String) -> Void) async {
     guard ready else { return }
     let initial = rows()
-    if let anchor = request?.anchor, request?.hidden ?? 0 > 0 { restore(anchor) }
+    var anchor = request.map { EarlierAnchor(rows: initial, hidden: $0.hidden, pin: session.historyPin) }
+    if let id = anchor?.moved(in: initial) { restore(id) }
     guard session.historyCursor != nil, request != nil || detail == .concise else { return }
     let target = detail == .concise ? 24 : 1
     let held = request == nil ? initial.count : request?.hidden ?? 0
@@ -89,7 +114,6 @@ struct EarlierLoad: Equatable {
       initial.dropFirst(request.hidden).first { $0.id != session.historyPin }?.id
     }
     let original = Set(initial.map(\.id))
-    var restored = held > 0
     var cursors = Set<String>()
     for _ in 0..<32 {
       guard !Task.isCancelled, generation == session.historyGeneration, !session.isStale,
@@ -100,10 +124,7 @@ struct EarlierLoad: Equatable {
       let current = rows()
       let end = boundary.flatMap { anchor in current.firstIndex { $0.id == anchor } } ?? current.endIndex
       let added = current[..<end].count { !original.contains($0.id) }
-      if !restored, added > 0, let anchor = request?.anchor {
-        restore(anchor)
-        restored = true
-      }
+      if let id = anchor?.moved(in: current) { restore(id) }
       if held + added >= target { return }
       await Task.yield()
     }

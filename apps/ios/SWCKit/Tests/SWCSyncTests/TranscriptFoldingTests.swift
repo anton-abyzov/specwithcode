@@ -183,6 +183,14 @@ import Testing
     #expect(TimelineDetail.stored(in: defaults) == .normal)
   }
 
+  @Test func conversationKeepsOnlyAgentsNeedingAttention() {
+    let running = TranscriptRow(id: "done", kind: .subagent(title: "Explorer", child: nil))
+    var waiting = TranscriptRow(id: "wait", kind: .subagent(title: "Review", child: nil, isRunning: true))
+    waiting.agentAttention = "Waiting"
+    let kept = TranscriptFolding.conversation([running, waiting], detail: .concise, isRunning: true)
+    #expect(kept.map(\.kind) == [.subagent(title: "Waiting: Review", child: nil, isRunning: true)])
+  }
+
   @Test func conversationFiltersBeforeWindowingAndKeepsActions() {
     let cancellation = "The request was cancelled by the client."
     let noise = (0..<1_200).map { TranscriptRow(id: "x\($0)", kind: .error(message: cancellation)) }

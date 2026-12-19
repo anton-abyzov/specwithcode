@@ -140,6 +140,19 @@ class TranscriptFoldingTest {
         assertEquals(listOf("Results only", "Folded steps", "Everything"), TimelineDetail.entries.map { it.label })
     }
 
+    @Test fun conversationLabelsFailedAndStoppedReceiptsAndKeepsWaitingAgents() {
+        val back = Kind.Notice("Worker reported back.")
+        val rows = listOf(
+            TranscriptRow("failed", back, receiptFailure = "failed"),
+            TranscriptRow("cancelled", back, receiptFailure = "stopped"),
+            TranscriptRow("done", Kind.Subagent("Explorer", null)),
+            TranscriptRow("wait", Kind.Subagent("Reviewer", null), agentAttention = "Waiting"),
+        )
+        val kept = TranscriptFolding.conversation(rows, TimelineDetail.Concise, true)
+        assertEquals(listOf(Kind.Notice("Worker failed."), Kind.Notice("Worker stopped."), Kind.Subagent("Waiting: Reviewer", null)), kept.map { it.kind })
+        assertEquals(rows, TranscriptFolding.conversation(rows, TimelineDetail.Verbose, false))
+    }
+
     @Test fun conversationOmitsInternalsWithoutLosingUserRequestsOrRealFailures() {
         val cancellation = "The request was cancelled by the client."
         val link = "[Thread](studio://thread/test/mcp%3Atest)"

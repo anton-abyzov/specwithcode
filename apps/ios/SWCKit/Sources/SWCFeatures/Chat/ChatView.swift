@@ -69,6 +69,8 @@ private struct ChatScreen: View {
   /// adds more.
   @State private var rowLimit = TranscriptWindow.step
   @State private var earlier: EarlierRequest?
+  @State private var startedLoad: EarlierLoad?
+  @State private var readerMoved = false
   /// The composer's mic; words land in the draft unsent.
   @State private var dictation = SpeechDictation()
   @State private var composerSelection: TextSelection?
@@ -251,7 +253,9 @@ private struct ChatScreen: View {
         let window = TranscriptWindow.shown(rows, limit: rowLimit)
         if window.hidden > 0 || session.historyCursor != nil {
           EarlierMessagesButton(session: session, hidden: window.hidden) {
-            earlier = EarlierRequest(generation: session.historyGeneration, detail: model.timelineDetail(for: target), anchor: window.rows.first?.id, hidden: window.hidden)
+            readerMoved = false
+            isNearBottom = false
+            earlier = EarlierRequest(generation: session.historyGeneration, detail: model.timelineDetail(for: target), hidden: window.hidden)
             rowLimit += TranscriptWindow.step
           }
         }
@@ -289,14 +293,19 @@ private struct ChatScreen: View {
       .padding(.bottom, WeaveSpacing.s4)
     }
     .scrollPosition($position)
+    .onScrollPhaseChange { _, phase in
+      if phase == .interacting { readerMoved = true }
+    }
     .onChange(of: model.timelineDetail(for: target)) {
       earlier = nil
       rowLimit = TranscriptWindow.step
     }
     .task(id: EarlierLoad(session: session, request: earlier, detail: model.timelineDetail(for: target))) {
       let load = EarlierLoad(session: session, request: earlier, detail: model.timelineDetail(for: target))
+      guard load.shouldStart(after: startedLoad) else { return }
+      startedLoad = load
       await load.run(session: session, engine: model.engine, rows: { visibleRows }) { id in
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, !readerMoved else { return }
         rowLimit = TranscriptWindow.limit(revealing: id, in: visibleRows, current: rowLimit)
         position.scrollTo(id: id, anchor: .top)
       }

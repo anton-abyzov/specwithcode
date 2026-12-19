@@ -242,7 +242,8 @@ data class TranscriptRow(
     val kind: Kind,
     /** Preserve the wire provenance of server messages without changing Everything. */
     val receipt: String? = null,
-    val failedReceipt: Boolean = false,
+    val receiptFailure: String? = null,
+    val agentAttention: String? = null,
 ) {
     sealed interface Kind {
         data class User(

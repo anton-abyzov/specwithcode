@@ -24,10 +24,6 @@ enum CoordinatorReceipt: Hashable, Sendable {
     matches(text.trimmingCharacters(in: .whitespacesAndNewlines), #"^(?:(?:CI|release)(?: queue| checks?| build| pipeline)?(?: notice| update)?[: ]+(?:is |still )?(?:queued|pending|running|waiting|in progress|no change)|Waiting (?:for|on) CI|#\d+: (?:checks passed|merged, finish increment closure))[. …]*$"#)
   }
 
-  static func isInternalAgent(_ title: String) -> Bool {
-    matches(title, #"^(?:advisor|review|reviewer|load the sw-review skill)(?:\b|:)"#)
-  }
-
   static func classify(_ summary: String, outcome: NotificationOutcome? = nil) -> Self {
     let text = summary.trimmingCharacters(in: .whitespacesAndNewlines)
     if clientCancelled(text) { return .hidden }

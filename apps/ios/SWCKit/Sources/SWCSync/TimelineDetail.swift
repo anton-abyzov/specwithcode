@@ -52,8 +52,12 @@ public enum TranscriptFolding {
     for row in CoordinatorReceipt.visible(source).reversed() {
       switch row.kind {
       case .reasoning, .fold: continue
-      case let .subagent(title, _, _):
-        if CoordinatorReceipt.isInternalAgent(title) { continue }
+      case let .subagent(title, child, running):
+        guard let status = row.agentAttention else { continue }
+        var visible = row
+        visible.kind = .subagent(title: "\(status): \(title)", child: child, isRunning: running)
+        result.append(visible)
+        continue
       case let .error(message, limited, _):
         if !limited && CoordinatorReceipt.clientCancelled(message) { continue }
       case let .tool(title, detail, symbol, status):

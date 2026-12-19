@@ -56,7 +56,17 @@ object TranscriptMapper {
                 internal(it.messageId, it.createdBy) || (record != null && internal(record.id, record.createdBy))
             }?.text
             TranscriptRow(row.id, withheld(placed(kind, row.visibility), row), receipt,
-                note?.outcome == NotificationOutcome.Failed || note?.outcome == NotificationOutcome.Cancelled)
+                receiptFailure = when (note?.outcome) {
+                    NotificationOutcome.Failed -> "failed"
+                    NotificationOutcome.Cancelled -> "stopped"
+                    else -> null
+                },
+                agentAttention = if (kind is TranscriptRow.Kind.Subagent) when (row.item.status) {
+                    TurnItemStatus.Failed -> "Failed"
+                    TurnItemStatus.Waiting -> "Waiting"
+                    else -> null
+                } else null,
+            )
         }
         return timeline + queuedRows(projection)
     }

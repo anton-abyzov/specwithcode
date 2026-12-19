@@ -1,6 +1,7 @@
 package com.specwithcode.android.ui.chat
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -127,7 +128,7 @@ fun ChatScreen(
     }
     var rowLimit by rememberSaveable(viewModel.target, ui.detail.rawValue) { mutableIntStateOf(TranscriptWindow.STEP) }
     val concise = ui.detail == TimelineDetail.Concise
-    var reveal by remember(viewModel, ui.detail, chat.historyGeneration, chat.isStale) {
+    var reveal by remember(viewModel, HistoryReveal.scope(chat, ui.detail)) {
         mutableStateOf(if (concise) HistoryReveal() else null)
     }
     // Follow the newest row as the reply streams in and the live fold counts steps. Keyed on the
@@ -172,15 +173,25 @@ fun ChatScreen(
         if (lastRow?.kind is TranscriptRow.Kind.User) following = true
         if (following) pin()
     }
+    LaunchedEffect(listState, reveal) {
+        listState.interactionSource.interactions.collect {
+            if (it is DragInteraction.Start) reveal?.onReaderDrag()
+        }
+    }
     // Loading is serialized by the session. Only a completed page changes
     // the cursor; a new snapshot resets the reveal even with an identical cursor.
-    LaunchedEffect(reveal, chat.historyCursor, chat.loadingEarlier, chat.isLoaded, chat.earlierError) {
+    LaunchedEffect(reveal, chat.historyCursor, chat.loadingEarlier, chat.isLoaded, chat.earlierError, chat.isStale) {
         val batch = reveal ?: return@LaunchedEffect
         if (!chat.isLoaded || chat.loadingEarlier || chat.isStale) return@LaunchedEffect
         val anchor = batch.anchor
         if (anchor != null && !listState.isScrollInProgress && batch.shouldRestore(rows)) {
             val index = window.rows.indexOfFirst { it.id == anchor }
-            if (index >= 0) listState.scrollToItem(index + leading)
+            if (index >= 0) try {
+                listState.scrollToItem(index + leading)
+            } catch (lost: CancellationException) {
+                currentCoroutineContext().ensureActive()
+                batch.onReaderDrag()
+            }
         }
         if (chat.hasMoreHistory && batch.more(rows, chat.historyCursor, chat.earlierError)) {
             viewModel.loadEarlier()

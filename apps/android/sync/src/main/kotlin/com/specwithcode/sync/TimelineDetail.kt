@@ -35,18 +35,21 @@ object TranscriptFolding {
     private val queueStatus = Regex("""(?:(?:CI|release)(?: queue| checks?| build| pipeline)?(?: notice| update)?[: ]+(?:is |still )?(?:queued|pending|running|waiting|in progress|no change)|Waiting (?:for|on) CI|#\d+: (?:checks passed|merged, finish increment closure))[. …]*""", RegexOption.IGNORE_CASE)
     private fun cancelled(text: String) = text.removeSuffix(".").equals("The request was cancelled by the client", ignoreCase = true)
     internal fun routineStatus(text: String) = cancelled(text) || queueStatus.matches(text)
-    private val internalAgent = Regex("""^(advisor|review|reviewer|load the sw-review skill)\b""", RegexOption.IGNORE_CASE)
+    private val reportedBack = Regex("""(?:\[.+]\(studio://thread/[^)\s]+\)(?: on .+)?|Worker|Remote worker) reported back\.?""", RegexOption.IGNORE_CASE)
     private val routine = Regex(
-        """(?:\[.+]\(studio://thread/[^)\s]+\)(?: on .+)?|Worker|Remote worker) reported back\.?""" +
+        reportedBack.pattern +
             """|(?:(?:\d+ of )?\d+ )?(?:Delegated tasks?|Subagents?|Commands?|Monitors?|Background tasks?)(?: "[^"]*")? (?:finished|updated|reported new output)(?: \(exit 0\)|: .+)?\.?""" +
             """|(?:View activity|Background activity updated|Worked|Working|Activity|(?:advisor|review) (?:started|queued|running|finished)|\d+ (?:tools?|tool calls?|commands?|retries)(?: [·,] \d+ (?:tools?|tool calls?|commands?|retries))*)[. …]*""",
         RegexOption.IGNORE_CASE,
     )
     private val bareThread = Regex("""(?<!\]\()studio://thread/[^\s)\]]*[\w%-]""")
     private val actionable = Regex("""\?|\b(blocked|blocker|failed|failure|error|approval|needs? (you|your|input)|action required|permission denied|cannot|unable|sign in|please|waiting for you)\b""", RegexOption.IGNORE_CASE)
-    private fun notice(text: String, failed: Boolean): String? {
+    private fun notice(text: String, failure: String?): String? {
         if (cancelled(text)) return null
-        if (failed) return text.ifBlank { "Background work stopped." }
+        if (failure != null) {
+            if (reportedBack.matches(text)) return text.dropLastWhile { it == '.' }.dropLast("reported back".length) + "$failure."
+            return text.ifBlank { "Background work $failure." }
+        }
         if (text.isEmpty() || routineStatus(text) || routine.matches(text)) return null
         if (text.startsWith("From ") && text.contains("'s coordinator: ")) {
             return text.substringAfter("'s coordinator: ").takeIf { actionable.containsMatchIn(it) }
@@ -75,8 +78,8 @@ object TranscriptFolding {
         for (row in source.asReversed()) {
             val raw = row.receipt ?: (row.kind as? Kind.Notice)?.text
             if (raw != null) {
-                val text = notice(raw.trim(), row.failedReceipt) ?: continue
-                if (row.kind is Kind.Notice || row.failedReceipt || text != raw.trim()) {
+                val text = notice(raw.trim(), row.receiptFailure) ?: continue
+                if (row.kind is Kind.Notice || row.receiptFailure != null || text != raw.trim()) {
                     val titled = bareThread.replace(text) { "[Open thread](${it.value})" }
                     if (notices.add(titled)) kept += row.copy(kind = Kind.Notice(titled))
                     continue
@@ -90,7 +93,12 @@ object TranscriptFolding {
                     } else if (kind.symbol != "pencil" && kind.detail !in setOf("Tool: apply_patch", "Tool: request_user_input")) continue
                 }
                 is Kind.Reasoning, is Kind.Fold -> continue
-                is Kind.Subagent -> if (internalAgent.containsMatchIn(kind.title)) continue
+                is Kind.Subagent -> {
+                    val status = row.agentAttention ?: continue
+                    kept += row.copy(kind = kind.copy(title = "$status: ${kind.title}"))
+                    notices.clear()
+                    continue
+                }
                 is Kind.Assistant -> {
                     if (!kind.streaming && kind.markdown.isBlank()) continue
                     successful.clear()

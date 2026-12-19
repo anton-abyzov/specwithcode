@@ -161,6 +161,41 @@ class ThreadHistoryTest {
         assertFalse(limited.more(emptyList(), "c32", null))
     }
 
+    @Test fun anchorFollowsEachPrependBelowPinAndAfterLocalRevealUntilDrag() {
+        val rows = (0..180).map { TranscriptRow("r$it", TranscriptRow.Kind.Assistant("line", false)) }
+        for (hidden in listOf(0, 10)) {
+            val held = rows.drop(24)
+            val batch = HistoryReveal(held, hidden)
+            assertEquals(held[hidden].id, batch.anchor)
+            assertEquals(hidden > 0, batch.shouldRestore(held))
+            assertTrue(batch.shouldRestore(rows.drop(19)))
+            assertFalse(batch.shouldRestore(rows.drop(19)))
+            assertTrue(batch.shouldRestore(rows.drop(2)))
+            batch.onReaderDrag()
+            assertFalse(batch.shouldRestore(rows))
+        }
+        val held = listOf(rows[2], rows[26])
+        val batch = HistoryReveal(held, pin = "r2")
+        assertEquals("r26", batch.anchor)
+        assertFalse(batch.shouldRestore(held + rows.drop(27)))
+        assertTrue(batch.shouldRestore(listOf(rows[2]) + rows.drop(21)))
+        assertTrue(batch.shouldRestore(rows))
+        assertEquals("r2", HistoryReveal(held.take(1), pin = "r2").anchor)
+    }
+
+    @Test fun transientStalenessKeepsTheExhaustedRevealUntilSnapshotOrModeChanges() {
+        val live = ChatState("", "", machineLabel = "", machineOnline = true, isLoaded = true, historyGeneration = 7)
+        val batches = mutableMapOf<Pair<Int, TimelineDetail>, HistoryReveal>()
+        fun batch(chat: ChatState, detail: TimelineDetail = TimelineDetail.Concise) =
+            batches.getOrPut(HistoryReveal.scope(chat, detail)) { HistoryReveal() }
+        for (page in 1..32) assertTrue(batch(live).more(emptyList(), "c$page", null))
+        val stale = live.copy(isStale = true)
+        assertTrue(batch(stale) === batch(live))
+        assertFalse(batch(stale.copy(isStale = false)).more(emptyList(), "c33", null))
+        assertTrue(batch(live.copy(historyGeneration = 8)).more(emptyList(), "c33", null))
+        assertTrue(batch(live, TimelineDetail.Verbose) !== batch(live))
+    }
+
     @Test fun stalledPageStopsAndCanBeRetried() {
         val state = ThreadState()
         state.seed(snapshot.copy(projection = window(row("d", 4)), historyCursor = "c", hasMoreHistory = true))

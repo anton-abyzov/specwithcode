@@ -397,6 +397,7 @@ public struct TranscriptRow: Identifiable, Hashable, Sendable {
   public let id: String
   public var kind: Kind
   var coordinatorReceipt: CoordinatorReceipt?
+  var agentAttention: String?
   public var questions: [UserInputQuestion] = []
 
   public init(id: String, kind: Kind) {

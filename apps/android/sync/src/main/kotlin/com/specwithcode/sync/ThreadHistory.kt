@@ -152,17 +152,27 @@ class HistoryReveal(
     private val target: Int = 24,
     pin: String? = null,
 ) {
-    val anchor = rows.getOrNull(hidden)?.id
+    companion object {
+        // Staleness pauses the batch. Only a new mode or snapshot may renew its budget.
+        fun scope(chat: ChatState, detail: TimelineDetail) = chat.historyGeneration to detail
+    }
+
     // A pinned turn start stays above the gap. Count additions before
     // the next held row, even when the pin remains at position zero.
     private val boundary = rows.drop(hidden).firstOrNull { it.id != pin }?.id
     private val previous = rows.mapTo(HashSet()) { it.id }
     private val cursors = HashSet<String>()
-    private var restored = false
+    val anchor = boundary ?: rows.getOrNull(hidden)?.id
+    private var restoredIndex = if (hidden > 0) -1 else rows.indexOfFirst { it.id == anchor }
+    private var readerMoved = false
+
+    fun onReaderDrag() { readerMoved = true }
 
     fun shouldRestore(rows: List<TranscriptRow>): Boolean {
-        if (restored || rows.firstOrNull()?.id == anchor) return false
-        restored = true
+        if (readerMoved || anchor == null) return false
+        val index = rows.indexOfFirst { it.id == anchor }
+        if (index < 0 || index == restoredIndex) return false
+        restoredIndex = index
         return true
     }
 
