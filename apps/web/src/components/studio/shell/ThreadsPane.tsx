@@ -1520,7 +1520,12 @@ export function ThreadsPane({
                               ),
                               subagentsWorking,
                             ));
-                      const rowStatus = statusWord === group ? null : statusWord;
+                      const rowStatus =
+                        statusWord === group ||
+                        (idleReason?.kind === "ready_to_resolve" &&
+                          statusWord?.startsWith("Ready to resolve"))
+                          ? null
+                          : statusWord;
                       const location = locate(thread);
                       // A thread that runs away from home says so even in a one-machine project.
                       const machine = multiMachine || location.moved ? location : null;
