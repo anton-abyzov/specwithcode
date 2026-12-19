@@ -151,8 +151,8 @@ func currentBlock() -> String? { gateReading(hostGate: config.gate, facts: scree
 
 /// What the gate reads, fresh (every pointer move too, since the v1.1.12 security review), or
 /// for a caller that asks for less the reading taken for the same command.
-/// Until the host says it runs D-17 (`config` with `gate` 2), every press and move is refused: an
-/// older host would offer control under consent words that no longer say what passes.
+/// Gate 2 authorizes desktop input only. Gate 3 also needs a live lock-screen grant and
+/// separate click permission. Earlier hosts have no compatible consent prompt.
 func block(fresh: Bool) -> String? {
   if !fresh, let cached = cachedBlock, cached.command == commandNumber {
     return cached.value
@@ -1114,7 +1114,7 @@ let silence = DispatchSource.makeTimerSource(queue: .main)
 silence.schedule(deadline: .now() + 1, repeating: 1)
 silence.setEventHandler {
   if Date().timeIntervalSince(lastCommand) > silenceSeconds { finish() }
-  // The viewer learns of a lock, the one thing that stops input (D-17), within a second.
+  // Report a lock transition within a second even while the viewer sends no input.
   _ = block(fresh: true)
   tellInputSource()
 }
