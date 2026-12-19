@@ -10,6 +10,7 @@
  */
 import { SCREEN_SHARE_FEATURES, type ScreenShareAction } from "@specweave-studio/contracts";
 import { ChevronDownIcon, KeyboardIcon } from "lucide-react";
+import { useRef, type RefObject } from "react";
 
 import { useTx } from "../../i18n";
 import { Button } from "../ui/button";
@@ -26,11 +27,14 @@ import {
   MenuTrigger,
 } from "../ui/menu";
 import {
-  SCREEN_VIEWER_KEY_BUTTONS,
-  SCREEN_VIEWER_KEY_MENU,
   screenViewerActionNote,
+  screenViewerKeyItems,
   type ScreenViewerModel,
 } from "./screenViewer.logic";
+import {
+  screenViewerKeysMenuFocus,
+  type ScreenViewerKeysMenuClose,
+} from "./screenViewerShortcuts.logic";
 import {
   screenViewerLayoutHint,
   screenViewerLayoutHintText,
@@ -45,6 +49,7 @@ export function ScreenViewerActions({
   onKeysMode,
   ownLayout = null,
   onTypeText,
+  pictureRef,
 }: {
   machine: string;
   model: ScreenViewerModel;
@@ -56,8 +61,14 @@ export function ScreenViewerActions({
   ownLayout?: ReadonlyArray<string> | null;
   /** Opens "Type text…"; absent where it is not offered. */
   onTypeText?: () => void;
+  /** 1975: the picture, which gets the keyboard back when the Keys menu closes on an action. */
+  pictureRef?: RefObject<HTMLElement | null>;
 }) {
   const tx = useTx();
+  // Where the keyboard goes when the Keys menu closes: a named action gives it to the picture,
+  // "Type text…" leaves it with the box it opened, anything else is an ordinary close.
+  const menuClose = useRef<ScreenViewerKeysMenuClose>("plain");
+  const menuReason = useRef<string | undefined>(undefined);
   const actions = model.actions;
   if (actions === undefined) return null;
   const note = screenViewerActionNote(model);
@@ -68,6 +79,7 @@ export function ScreenViewerActions({
     phase.features.includes(SCREEN_SHARE_FEATURES.text) &&
     model.control.text === true;
   const mode = text ? keysMode : "keys";
+  const items = screenViewerKeyItems(model);
   const hint = text
     ? screenViewerLayoutHint({
         source: model.control.inputSource,
@@ -81,18 +93,32 @@ export function ScreenViewerActions({
         className="flex shrink-0 flex-wrap items-center gap-1 border-b border-border px-3 py-1 sm:px-4"
         data-screen-actions=""
       >
-        {SCREEN_VIEWER_KEY_BUTTONS.map((button) => (
+        {items.buttons.map((button) => (
           <Button
             key={button.name}
             size="compact"
             variant="outline"
+            // The picture keeps focus through the click, so the Mac shortcut capture stays armed.
+            onMouseDown={(event) => event.preventDefault()}
             onClick={() => onAction({ name: button.name })}
             data-screen-action={button.name}
           >
             {tx(button.label)}
           </Button>
         ))}
-        <Menu>
+        <Menu
+          onOpenChange={(open, details) => {
+            // A menu opened again before the last close finished starts as an ordinary one.
+            if (open) menuClose.current = "plain";
+            menuReason.current = open ? undefined : details.reason;
+          }}
+          onOpenChangeComplete={(open) => {
+            if (open) return;
+            // Once the menu is gone: its closing leaves the keyboard on nothing, or on its button.
+            const after = screenViewerKeysMenuFocus(menuClose.current, menuReason.current);
+            if (after === "picture") pictureRef?.current?.focus({ preventScroll: true });
+          }}
+        >
           <MenuTrigger
             render={<Button size="compact" variant="ghost" />}
             aria-label={tx("Keys")}
@@ -102,11 +128,20 @@ export function ScreenViewerActions({
             {tx("Keys")}
             <ChevronDownIcon className="size-3 opacity-50" />
           </MenuTrigger>
-          <MenuPopup align="start">
-            {SCREEN_VIEWER_KEY_MENU.map((item) => (
+          <MenuPopup
+            align="start"
+            // Its own button only after Escape; the picture is focused once the menu is gone.
+            finalFocus={() =>
+              screenViewerKeysMenuFocus(menuClose.current, menuReason.current) === "trigger"
+            }
+          >
+            {items.menu.map((item) => (
               <MenuItem
                 key={item.name}
-                onClick={() => onAction({ name: item.name })}
+                onClick={() => {
+                  menuClose.current = "action";
+                  onAction({ name: item.name });
+                }}
                 data-screen-action={item.name}
               >
                 {tx(item.label)}
@@ -136,7 +171,14 @@ export function ScreenViewerActions({
                     </MenuRadioGroup>
                   ) : null}
                   {onTypeText !== undefined ? (
-                    <MenuItem disabled={!text} onClick={onTypeText} data-screen-type-text-item="">
+                    <MenuItem
+                      disabled={!text}
+                      onClick={() => {
+                        menuClose.current = "type_text";
+                        onTypeText();
+                      }}
+                      data-screen-type-text-item=""
+                    >
                       {tx("Type text…")}
                     </MenuItem>
                   ) : null}
@@ -169,6 +211,7 @@ export function ScreenViewerActions({
                 aria-label={app.name}
                 aria-current={app.active ? "true" : undefined}
                 className="relative flex size-8 shrink-0 items-center justify-center rounded-md hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+                onMouseDown={(event) => event.preventDefault()}
                 onClick={() => onAction({ name: "activate", bundleId: app.bundleId })}
                 data-screen-app={app.bundleId}
               >

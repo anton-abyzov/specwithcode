@@ -337,6 +337,9 @@ export const ACTION_CHORD_KEYS: Readonly<Record<string, ReadonlyArray<string>>> 
   screenshot: ["MetaLeft", "ShiftLeft", "Digit5"],
   menu_bar: ["ControlLeft", "F2"],
   send_escape_combo: ["ControlLeft", "AltLeft", "Escape"],
+  next_window: ["MetaLeft", "Backquote"],
+  previous_window: ["MetaLeft", "ShiftLeft", "Backquote"],
+  app_windows: ["ControlLeft", "ArrowDown"],
 };
 
 /** The key a `text` event is posted on: the helper posts its characters on virtual key 0 (`postText`). */

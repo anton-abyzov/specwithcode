@@ -239,6 +239,11 @@ export const SCREEN_SHARE_FEATURES = {
    */
   fn: "fn",
   /**
+   * 1975: the machine reads `SCREEN_SHARE_WINDOW_ACTION_NAMES`. An older machine drops an action
+   * it does not know without a reply, so a viewer offers and sends these only to one that names this.
+   */
+  windowKeys: "window_keys",
+  /**
    * 1958: this viewer may work this Mac's own lock screen. The machine reads the
    * viewport's `lockScreen` opt-in, sends `lockScreen` in its live state while
    * it reads locked, takes keys there and reads `unlock` records. Named only to
@@ -565,7 +570,16 @@ export const SCREEN_SHARE_ACTION_NAMES = [
   "release_keys",
   "apps",
   "activate",
+  "next_window",
+  "previous_window",
+  "app_windows",
 ] as const;
+/** 1975: the front app's windows. A viewer sends these only to a machine that names `window_keys`. */
+export const SCREEN_SHARE_WINDOW_ACTION_NAMES: ReadonlyArray<string> = [
+  "next_window",
+  "previous_window",
+  "app_windows",
+];
 export const ScreenShareActionName = Schema.Literals(SCREEN_SHARE_ACTION_NAMES);
 export type ScreenShareActionName = typeof ScreenShareActionName.Type;
 

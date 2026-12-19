@@ -539,6 +539,48 @@ describe("control input on the viewer (1519)", () => {
     ]);
   });
 
+  it("sends Command+` and Command+Shift+` as typed while keys come from the capture (1975)", () => {
+    const codes = (input: ControlInput) =>
+      input.take().map((event) => event.t === "key" && [event.code, event.down]);
+    for (const grave of ["Backquote", "IntlBackslash"]) {
+      const input = new ControlInput({ keys2: true, heldKeys: true });
+      input.setCaptured(true, true);
+      input.key({ code: "MetaLeft", down: true });
+      input.key({ code: grave, down: true });
+      input.key({ code: grave, down: false });
+      // A second press under the same Command moves on to the next window.
+      input.key({ code: grave, down: true });
+      input.key({ code: grave, down: false });
+      input.key({ code: "ShiftLeft", down: true });
+      input.key({ code: grave, down: true });
+      input.key({ code: grave, down: false });
+      input.key({ code: "ShiftLeft", down: false });
+      input.key({ code: "MetaLeft", down: false });
+      expect(codes(input)).toEqual([
+        ["MetaLeft", true],
+        [grave, true],
+        [grave, false],
+        [grave, true],
+        [grave, false],
+        ["ShiftLeft", true],
+        [grave, true],
+        [grave, false],
+        ["ShiftLeft", false],
+        ["MetaLeft", false],
+      ]);
+    }
+  });
+
+  it("keeps Option+` as typed without the capture: it is a dead key there, never a chord (1975)", () => {
+    const input = new ControlInput({ keys2: true });
+    input.key({ code: "AltLeft", down: true });
+    input.key({ code: "Backquote", down: true });
+    expect(input.take().map((event) => event.t === "key" && event.code)).toEqual([
+      "AltLeft",
+      "Backquote",
+    ]);
+  });
+
   it("keeps Option+Tab as typed when chords are off, or with Command already held", () => {
     const off = new ControlInput({ chords: false });
     off.key({ code: "AltRight", down: true });

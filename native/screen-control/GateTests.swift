@@ -450,6 +450,16 @@ struct GateTests {
     }
 
     expect(actionChord("show_dock") == ["ControlLeft", "F3"], "the Dock by Ctrl-F3, never a setting")
+    // 1975: the front app's windows, by the keys macOS listens on by default.
+    expect(actionChord("next_window") == ["MetaLeft", "Backquote"], "next window by Cmd-`")
+    expect(
+      actionChord("previous_window") == ["MetaLeft", "ShiftLeft", "Backquote"],
+      "previous window by Cmd-Shift-`")
+    expect(actionChord("app_windows") == ["ControlLeft", "ArrowDown"], "the app's windows by Ctrl-Down")
+    let windowPlan = chordPlan(["MetaLeft", "ShiftLeft", "Backquote"], held: [])
+    expect(
+      windowPlan.last?.downFlags == modifierBits["MetaLeft"]! | modifierBits["ShiftLeft"]!,
+      "previous window: the grave key goes down under Command and Shift")
     expect(actionChord("run") == nil && actionApps("run") == nil, "an unknown name does nothing")
     expect(!actionNames.contains("run"), "an unknown name is not an action")
     for name in ["mission_control", "app_grid"] {

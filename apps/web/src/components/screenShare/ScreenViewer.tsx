@@ -38,6 +38,11 @@ import {
 import { ScreenViewerTypeText } from "./ScreenViewerTypeText";
 import type { ScreenViewerKeysMode, TypeTextLink } from "./screenViewerText.logic";
 import {
+  screenViewerShortcutChipCase,
+  screenViewerShortcutChipToggles,
+  screenViewerShortcutChipWords,
+} from "./screenViewerShortcuts.logic";
+import {
   screenShareCodeDigits,
   screenViewerCanRequestControl,
   screenViewerTextReady,
@@ -427,18 +432,38 @@ export function ScreenViewerView({
           className="self-start rounded border px-2 py-1 text-xs"
           aria-pressed={macShortcuts.send}
           disabled={macShortcuts.asCharacters === true}
-          data-screen-mac-shortcuts=""
+          data-screen-mac-shortcuts={screenViewerShortcutChipCase({
+            asCharacters: macShortcuts.asCharacters === true,
+            captured: macShortcuts.captured,
+            keyboardHere,
+            send: macShortcuts.send,
+            needsAccess: macShortcuts.needsAccess,
+          })}
           aria-description={tx("Toggle Mac shortcut capture")}
           onClick={() => {
-            macShortcuts.toggle();
+            if (
+              screenViewerShortcutChipToggles({
+                asCharacters: macShortcuts.asCharacters === true,
+                captured: macShortcuts.captured,
+                keyboardHere,
+                send: macShortcuts.send,
+                needsAccess: macShortcuts.needsAccess,
+              })
+            )
+              macShortcuts.toggle();
             areaRef?.current?.focus();
           }}
         >
-          {macShortcuts.asCharacters === true
-            ? tx("Mac system shortcuts stay on this Mac while keys go as characters")
-            : macShortcuts.captured && keyboardHere
-              ? tx("Mac shortcuts go to {machine}, including ⌘Tab", { machine })
-              : tx("Mac system shortcuts stay on this Mac")}
+          {tx(
+            screenViewerShortcutChipWords({
+              asCharacters: macShortcuts.asCharacters === true,
+              captured: macShortcuts.captured,
+              keyboardHere,
+              send: macShortcuts.send,
+              needsAccess: macShortcuts.needsAccess,
+            }),
+            { machine },
+          )}
         </button>
       ) : null}
       {controlling &&
@@ -462,7 +487,12 @@ export function ScreenViewerView({
         <ScreenViewerActions
           machine={machine}
           model={model}
-          onAction={onAction}
+          onAction={(action) => {
+            onAction(action);
+            // 1975: the picture keeps the keyboard, so the Mac shortcut capture stays armed.
+            areaRef?.current?.focus({ preventScroll: true });
+          }}
+          {...(areaRef === undefined ? {} : { pictureRef: areaRef })}
           {...(keysMode === undefined ? {} : { keysMode })}
           {...(onKeysMode === undefined ? {} : { onKeysMode })}
           {...(ownLayout === undefined ? {} : { ownLayout })}
