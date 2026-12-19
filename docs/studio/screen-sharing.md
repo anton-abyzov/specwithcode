@@ -392,10 +392,24 @@ Command+Tab and Command+Space typed on a viewing Mac act on that Mac: macOS hand
 window sees them. To reach the controlled Mac's switcher, hold Option and press Tab there (Option+Tab
 is sent as Command+Tab, Shift+Tab goes back, letting go of Option sends the Command-up that picks the
 app, and a Command still held then goes down there again), or use the Keys bar.
+
+Command+` ("Move focus to next window", which switches between the windows of the front app, for
+example Chrome profile windows) is a macOS shortcut too. Typed on a viewing Mac it reaches the
+controlled Mac only while the desktop app's Mac shortcut capture is armed: the viewing Mac has
+allowed Persi in Accessibility, the switch is on and the picture has focus. The chip under the
+header says which of these is missing. Without the capture it moves between the viewing Mac's own
+windows; there is no Option chord for it, since Option+` is the grave dead key. Use **Next window**
+on the Keys bar then.
 While controlling a Mac that announces `actions`, the bar under the header has Dock, Mission Control,
 Apps, Spotlight and Desktop, a **Keys** menu (switch app, Force Quit, Screenshot, the menu bar,
 Control+Option+Escape, Lock screen, let go of all keys), and the Mac's open apps as icons, the front
-one marked. Each sends one named action, refused on a locked Mac (each press reads the lock): the Mac presses its own shortcut (Control+F3 for the Dock,
+one marked. A Mac that also announces `window_keys` (the app from December 19, 2026) adds **Next
+window** to the bar and **Next window (Command+`)**, **Previous window (Command+Shift+`)** and **App
+windows (Control+Down Arrow)** to the menu: the Mac presses its default shortcut for each, on virtual
+key 50 for the grave key whatever its layout, so a Mac whose shortcut was changed or turned off in
+System Settings does nothing. Both Macs need that version; against an older Mac the three are not
+shown and never sent. A click on the bar or a pick in the menu leaves the keyboard on the picture,
+so the capture stays armed and the next typed shortcut still goes to the Mac. Each sends one named action, refused on a locked Mac (each press reads the lock): the Mac presses its own shortcut (Control+F3 for the Dock,
 Control+F2 for the menu bar) or opens Mission Control or Apps; nothing changes a setting there. A
 click on an app brings it forward, and the bar says so when it did not come forward.
 

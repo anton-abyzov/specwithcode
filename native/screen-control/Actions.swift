@@ -18,6 +18,11 @@ func actionChord(_ name: String) -> [String]? {
   case "screenshot": return ["MetaLeft", "ShiftLeft", "Digit5"]
   case "menu_bar": return ["ControlLeft", "F2"]
   case "send_escape_combo": return ["ControlLeft", "AltLeft", "Escape"]
+  // 1975: the front app's windows. Backquote is virtual key 0x32 whatever the layout, the key
+  // macOS's "Move focus to next window" listens on by default.
+  case "next_window": return ["MetaLeft", "Backquote"]
+  case "previous_window": return ["MetaLeft", "ShiftLeft", "Backquote"]
+  case "app_windows": return ["ControlLeft", "ArrowDown"]  // Mission Control's "Application windows"
   default: return nil
   }
 }
@@ -35,7 +40,7 @@ func actionApps(_ name: String) -> [String]? {
 let actionNames: Set<String> = [
   "show_dock", "mission_control", "app_grid", "spotlight", "show_desktop", "previous_app",
   "force_quit", "lock", "screenshot", "menu_bar", "send_escape_combo", "release_keys", "apps",
-  "activate",
+  "activate", "next_window", "previous_window", "app_windows",
 ]
 
 /// A mouse pressed against the bottom edge keeps reporting downward motion. Maintain one

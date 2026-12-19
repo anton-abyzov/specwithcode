@@ -140,6 +140,14 @@ describe("screen control rules", () => {
     expect([...swiftKeys].sort()).toEqual([...CONTROL_KEY_CODES].sort());
   });
 
+  it("posts the grave key as virtual key 50 and the ISO key as 10, whatever the layout (1975)", () => {
+    expect(helperSource).toMatch(/"Backquote":\s*0x32\b/);
+    expect(helperSource).toMatch(/"IntlBackslash":\s*0x0A\b/);
+    expect(ACTION_CHORD_KEYS.next_window).toEqual(["MetaLeft", "Backquote"]);
+    expect(ACTION_CHORD_KEYS.previous_window).toEqual(["MetaLeft", "ShiftLeft", "Backquote"]);
+    expect(ACTION_CHORD_KEYS.app_windows).toEqual(["ControlLeft", "ArrowDown"]);
+  });
+
   it("knows exactly the actions the helper runs (AC-50)", () => {
     const actions = NodeFS.readFileSync(
       NodePath.join(import.meta.dirname, "../../../../native/screen-control/Actions.swift"),

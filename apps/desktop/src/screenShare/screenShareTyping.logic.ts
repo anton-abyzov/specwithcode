@@ -32,6 +32,7 @@ export const liveFeatures = (input: {
         SCREEN_SHARE_FEATURES.text,
         SCREEN_SHARE_FEATURES.heldKeys,
         SCREEN_SHARE_FEATURES.fn,
+        SCREEN_SHARE_FEATURES.windowKeys,
       ]
     : []),
 ];

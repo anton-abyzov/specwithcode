@@ -4,6 +4,7 @@ import {
   SCREEN_SHARE_CLOSE_REFUSED,
   SCREEN_SHARE_NO_PICTURE_MS,
   SCREEN_SHARE_RECORD,
+  SCREEN_SHARE_WINDOW_ACTION_NAMES,
   encodeScreenShareFrame,
   type ScreenShareSessionState,
 } from "@specweave-studio/contracts";
@@ -16,6 +17,8 @@ import {
   isSmallPng,
   screenViewerActionNote,
   screenViewerCanAct,
+  screenViewerCanSendAction,
+  screenViewerKeyItems,
   screenViewerTextReady,
   formatScreenShareCode,
   initialScreenViewer,
@@ -967,6 +970,74 @@ describe("Keys bar and Apps strip (1519 actions)", () => {
   it("lists every Keys bar and menu action the machine knows", () => {
     for (const item of [...SCREEN_VIEWER_KEY_BUTTONS, ...SCREEN_VIEWER_KEY_MENU])
       expect(SCREEN_SHARE_ACTION_NAMES).toContain(item.name);
+  });
+
+  describe("the front app's windows (1975 window_keys)", () => {
+    const withWindows = {
+      ...LIVE,
+      features: ["viewport", "control", "keys2", "actions", "window_keys"],
+    } as ScreenShareSessionState;
+    const WINDOW_ACTIONS = ["next_window", "previous_window", "app_windows"] as const;
+
+    it("sends each window action to a machine that names window_keys", () => {
+      const on = controllingWith(withWindows);
+      for (const name of WINDOW_ACTIONS) {
+        expect(screenViewerCanSendAction(on.model, name)).toBe(true);
+        expect(sent(run([{ t: "action", action: { name } }], on.model).effects)).toEqual([
+          { type: SCREEN_SHARE_RECORD.action, name },
+        ]);
+      }
+    });
+
+    it("sends none of them to a machine that does not, and still sends the older actions", () => {
+      const old = controllingWith(withActions);
+      for (const name of WINDOW_ACTIONS) {
+        expect(screenViewerCanSendAction(old.model, name)).toBe(false);
+        expect(sent(run([{ t: "action", action: { name } }], old.model).effects)).toEqual([]);
+      }
+      expect(
+        sent(run([{ t: "action", action: { name: "show_dock" } }], old.model).effects),
+      ).toEqual([{ type: SCREEN_SHARE_RECORD.action, name: "show_dock" }]);
+    });
+
+    it("sends none of them while locked or only viewing", () => {
+      const on = controllingWith(withWindows);
+      const locked = run([state({ phase: "locked" })], on.model);
+      const viewing = run([control({ mode: "viewing" })], on.model);
+      for (const model of [locked.model, viewing.model])
+        expect(
+          sent(run([{ t: "action", action: { name: "next_window" } }], model).effects),
+        ).toEqual([]);
+    });
+
+    it("offers Next window on the bar and all three in the Keys menu, only with window_keys", () => {
+      const on = screenViewerKeyItems(controllingWith(withWindows).model);
+      expect(on.buttons.map((button) => button.name)).toEqual([
+        "show_dock",
+        "mission_control",
+        "app_grid",
+        "spotlight",
+        "show_desktop",
+        "next_window",
+      ]);
+      expect(on.menu.slice(0, 4).map((item) => [item.name, item.label])).toEqual([
+        ["previous_app", "Switch app (Command+Tab)"],
+        ["next_window", "Next window (Command+`)"],
+        ["previous_window", "Previous window (Command+Shift+`)"],
+        ["app_windows", "App windows (Control+Down Arrow)"],
+      ]);
+      const old = screenViewerKeyItems(controllingWith(withActions).model);
+      const names = [...old.buttons, ...old.menu].map((item) => item.name as string);
+      for (const name of WINDOW_ACTIONS) expect(names).not.toContain(name);
+      expect(names).toContain("show_desktop");
+      expect(names).toContain("release_keys");
+    });
+
+    it("names exactly the window actions the contract lists", () => {
+      expect([...SCREEN_SHARE_WINDOW_ACTION_NAMES].sort()).toEqual([...WINDOW_ACTIONS].sort());
+      for (const name of SCREEN_SHARE_WINDOW_ACTION_NAMES)
+        expect(SCREEN_SHARE_ACTION_NAMES as ReadonlyArray<string>).toContain(name);
+    });
   });
 });
 

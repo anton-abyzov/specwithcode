@@ -10,6 +10,7 @@
  */
 import { SCREEN_SHARE_FEATURES, type ScreenShareAction } from "@specweave-studio/contracts";
 import { ChevronDownIcon, KeyboardIcon } from "lucide-react";
+import { useRef, type RefObject } from "react";
 
 import { useTx } from "../../i18n";
 import { Button } from "../ui/button";
@@ -26,9 +27,8 @@ import {
   MenuTrigger,
 } from "../ui/menu";
 import {
-  SCREEN_VIEWER_KEY_BUTTONS,
-  SCREEN_VIEWER_KEY_MENU,
   screenViewerActionNote,
+  screenViewerKeyItems,
   type ScreenViewerModel,
 } from "./screenViewer.logic";
 import {
@@ -45,6 +45,7 @@ export function ScreenViewerActions({
   onKeysMode,
   ownLayout = null,
   onTypeText,
+  pictureRef,
 }: {
   machine: string;
   model: ScreenViewerModel;
@@ -56,8 +57,12 @@ export function ScreenViewerActions({
   ownLayout?: ReadonlyArray<string> | null;
   /** Opens "Type text…"; absent where it is not offered. */
   onTypeText?: () => void;
+  /** 1975: the picture, which gets the keyboard back when the Keys menu closes on an action. */
+  pictureRef?: RefObject<HTMLElement | null>;
 }) {
   const tx = useTx();
+  // Set by a Keys menu action: the menu then closes onto the picture, not onto its own button.
+  const toPicture = useRef(false);
   const actions = model.actions;
   if (actions === undefined) return null;
   const note = screenViewerActionNote(model);
@@ -68,6 +73,7 @@ export function ScreenViewerActions({
     phase.features.includes(SCREEN_SHARE_FEATURES.text) &&
     model.control.text === true;
   const mode = text ? keysMode : "keys";
+  const items = screenViewerKeyItems(model);
   const hint = text
     ? screenViewerLayoutHint({
         source: model.control.inputSource,
@@ -81,11 +87,13 @@ export function ScreenViewerActions({
         className="flex shrink-0 flex-wrap items-center gap-1 border-b border-border px-3 py-1 sm:px-4"
         data-screen-actions=""
       >
-        {SCREEN_VIEWER_KEY_BUTTONS.map((button) => (
+        {items.buttons.map((button) => (
           <Button
             key={button.name}
             size="compact"
             variant="outline"
+            // The picture keeps focus through the click, so the Mac shortcut capture stays armed.
+            onMouseDown={(event) => event.preventDefault()}
             onClick={() => onAction({ name: button.name })}
             data-screen-action={button.name}
           >
@@ -102,11 +110,21 @@ export function ScreenViewerActions({
             {tx("Keys")}
             <ChevronDownIcon className="size-3 opacity-50" />
           </MenuTrigger>
-          <MenuPopup align="start">
-            {SCREEN_VIEWER_KEY_MENU.map((item) => (
+          <MenuPopup
+            align="start"
+            finalFocus={() => {
+              const picture = toPicture.current ? (pictureRef?.current ?? null) : null;
+              toPicture.current = false;
+              return picture ?? true;
+            }}
+          >
+            {items.menu.map((item) => (
               <MenuItem
                 key={item.name}
-                onClick={() => onAction({ name: item.name })}
+                onClick={() => {
+                  toPicture.current = true;
+                  onAction({ name: item.name });
+                }}
                 data-screen-action={item.name}
               >
                 {tx(item.label)}
@@ -169,6 +187,7 @@ export function ScreenViewerActions({
                 aria-label={app.name}
                 aria-current={app.active ? "true" : undefined}
                 className="relative flex size-8 shrink-0 items-center justify-center rounded-md hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+                onMouseDown={(event) => event.preventDefault()}
                 onClick={() => onAction({ name: "activate", bundleId: app.bundleId })}
                 data-screen-app={app.bundleId}
               >
