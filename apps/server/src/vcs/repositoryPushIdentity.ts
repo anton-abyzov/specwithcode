@@ -80,17 +80,20 @@ export const makeRepositoryPushIdentity = Effect.gen(function* () {
       if (!Number.isSafeInteger(count) || count < 0)
         return yield* failure("Invalid Git configuration count.");
       return {
-        ...env,
-        GH_TOKEN: Redacted.value(chosen.token),
-        GIT_TERMINAL_PROMPT: "0",
-        GIT_CONFIG_COUNT: String(count + 3),
-        [`GIT_CONFIG_KEY_${count}`]: "http." + url.href + ".extraHeader",
-        [`GIT_CONFIG_VALUE_${count}`]: "",
-        [`GIT_CONFIG_KEY_${count + 1}`]: key,
-        [`GIT_CONFIG_VALUE_${count + 1}`]: "",
-        [`GIT_CONFIG_KEY_${count + 2}`]: key,
-        [`GIT_CONFIG_VALUE_${count + 2}`]: GITHUB_HELPER_VALUE,
-      } satisfies NodeJS.ProcessEnv;
+        invalidate: Effect.suspend(() => credentials.value.invalidate(url.host)),
+        env: {
+          ...env,
+          GH_TOKEN: Redacted.value(chosen.token),
+          GIT_TERMINAL_PROMPT: "0",
+          GIT_CONFIG_COUNT: String(count + 3),
+          [`GIT_CONFIG_KEY_${count}`]: "http." + url.href + ".extraHeader",
+          [`GIT_CONFIG_VALUE_${count}`]: "",
+          [`GIT_CONFIG_KEY_${count + 1}`]: key,
+          [`GIT_CONFIG_VALUE_${count + 1}`]: "",
+          [`GIT_CONFIG_KEY_${count + 2}`]: key,
+          [`GIT_CONFIG_VALUE_${count + 2}`]: GITHUB_HELPER_VALUE,
+        } satisfies NodeJS.ProcessEnv,
+      };
     }
     return undefined;
   });

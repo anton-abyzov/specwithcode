@@ -29,6 +29,7 @@ const layer = Layer.merge(
     },
   }),
   Layer.mock(GitHubCredentials)({
+    invalidate: () => Effect.void,
     get: (host, options) => {
       const login = options?.repository === "team/one" ? "first" : "second";
       return Effect.succeed({
@@ -90,20 +91,20 @@ it.effect(
               Effect.sync(() =>
                 git(cwd, ["remote", "get-url", "--push", "--all", "--", remote]).split("\n"),
               ),
-            undefined,
+            { GIT_CONFIG_COUNT: "0" },
           );
         const [one, two, same, ssh] = yield* Effect.all(
           [at(first), at(second), at(linked), at(linked, "upstream")],
           { concurrency: "unbounded" },
         );
-        expect(one?.GH_TOKEN).toBe("fixture-first");
-        expect(same?.GH_TOKEN).toBe(one?.GH_TOKEN);
-        expect(two?.GH_TOKEN).toBe("fixture-second");
+        expect(one?.env.GH_TOKEN).toBe("fixture-first");
+        expect(same?.env.GH_TOKEN).toBe(one?.env.GH_TOKEN);
+        expect(two?.env.GH_TOKEN).toBe("fixture-second");
         expect(ssh).toBeUndefined();
         expect(
-          git(linked, ["credential", "fill"], same, "url=https://github.com/team/one.git\n\n"),
+          git(linked, ["credential", "fill"], same?.env, "url=https://github.com/team/one.git\n\n"),
         ).toContain("password=fixture-first");
-        expect(git(linked, ["config", "user.email"], same)).toBe("test@example.invalid");
+        expect(git(linked, ["config", "user.email"], same?.env)).toBe("test@example.invalid");
         expect(git(first, ["config", "--list"])).not.toContain("fixture-first");
         git(first, [
           "remote",

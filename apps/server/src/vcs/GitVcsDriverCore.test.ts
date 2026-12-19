@@ -31,6 +31,7 @@ import {
   type WorktreeSubmodules,
 } from "@specweave-studio/contracts";
 import * as ServerConfig from "../config.ts";
+import { ServerSettingsService } from "../serverSettings.ts";
 import * as WorkspaceSensitivePaths from "../workspace/WorkspaceSensitivePaths.ts";
 import { gitCommandDuration } from "../observability/Metrics.ts";
 import {
@@ -5339,6 +5340,33 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         assert.equal(
           yield* git(remote, ["log", "-1", "--pretty=%s", "effect-atom"]),
           "Add alias update",
+        );
+      }),
+    );
+
+    it.effect("keeps a direct local push destination when an unrelated account is bound", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        const bare = yield* makeTmpDir("direct-push-");
+        const { initialBranch } = yield* initRepoWithCommit(cwd);
+        yield* git(bare, ["init", "--bare"]);
+        yield* git(cwd, ["config", "branch." + initialBranch + ".pushRemote", bare]);
+        const driver = yield* makeGitVcsDriverCore().pipe(
+          Effect.provide(
+            ServerSettingsService.layerTest({
+              github: {
+                hosts: {
+                  "github.com": { enabled: true, repositoryAccounts: { "team/web": "work" } },
+                },
+              },
+            }),
+          ),
+          Effect.provide(layerServerConfig),
+        );
+        yield* driver.pushCurrentBranch(cwd, initialBranch);
+        assert.equal(
+          yield* git(bare, ["rev-parse", "refs/heads/" + initialBranch]),
+          yield* git(cwd, ["rev-parse", "HEAD"]),
         );
       }),
     );

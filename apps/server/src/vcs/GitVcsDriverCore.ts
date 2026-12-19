@@ -1315,45 +1315,59 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             args[1] ?? (implicitBranch ? yield* resolvePushRemoteName(cwd, implicitBranch) : null);
           if (!remote) return [];
           if (remote.includes("://")) return [remote];
-          const result = yield* executeGit("GitVcsDriver.pushUrls", cwd, [
-            "remote",
-            "get-url",
-            "--push",
-            "--all",
-            "--",
-            remote,
-          ]);
+          const result = yield* executeGit(
+            "GitVcsDriver.pushUrls",
+            cwd,
+            ["remote", "get-url", "--push", "--all", "--", remote],
+            { allowNonZeroExit: true },
+          );
+          // Git accepts direct local and SCP-style destinations in place of remote names.
+          if (result.exitCode === 2) return [remote];
+          if (result.exitCode !== 0) return [];
           return result.stdout.trim().split(/\r?\n/).filter(Boolean);
         }),
       env,
     );
-    const pushEnv = bound ?? env;
+    const pushEnv = bound?.env ?? env;
     yield* executeGitWithStableDiagnostics(operation, cwd, args, {
       timeoutMs: null,
       allowNonZeroExit: true,
       ...(pushEnv === undefined ? {} : { env: pushEnv }),
     }).pipe(
-      Effect.flatMap((result) =>
-        result.exitCode === 0
-          ? Effect.void
-          : Effect.fail(
-              new GitCommandError({
-                ...gitCommandContext({ operation, cwd, args }),
-                ...pushFailureFields({
-                  args,
-                  stderr: result.stderr,
-                  classified:
-                    bound && classifyGitFailure(result.stderr) === "authentication_failed"
-                      ? null
-                      : classifyGitFailure(result.stderr),
-                  fatal: lastGitFatalLine(result.stderr),
+      Effect.flatMap((result) => {
+        if (result.exitCode === 0) return Effect.void;
+        const classified = classifyGitFailure(result.stderr);
+        if (bound && classified === "authentication_failed") {
+          // Do not trigger the owner retry. Re-resolve the explicit login on the next push.
+          return bound.invalidate.pipe(
+            Effect.andThen(
+              Effect.fail(
+                new GitCommandError({
+                  operation,
+                  cwd,
+                  command: "git push",
+                  detail:
+                    "GitHub refused the selected repository login. Check its write access and retry.",
                 }),
-                ...(result.exitCode === null ? {} : { exitCode: result.exitCode }),
-                stdoutLength: result.stdout.length,
-                stderrLength: result.stderr.length,
-              }),
+              ),
             ),
-      ),
+          );
+        }
+        return Effect.fail(
+          new GitCommandError({
+            ...gitCommandContext({ operation, cwd, args }),
+            ...pushFailureFields({
+              args,
+              stderr: result.stderr,
+              classified,
+              fatal: lastGitFatalLine(result.stderr),
+            }),
+            ...(result.exitCode === null ? {} : { exitCode: result.exitCode }),
+            stdoutLength: result.stdout.length,
+            stderrLength: result.stderr.length,
+          }),
+        );
+      }),
     );
   });
 

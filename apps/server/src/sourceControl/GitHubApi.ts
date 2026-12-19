@@ -740,7 +740,8 @@ export const make = Effect.gen(function* () {
       const host = normalizeHost(input.host);
       const owner = typeof input.variables?.owner === "string" ? input.variables.owner : undefined;
       const name = input.variables?.name;
-      const repository = owner && typeof name === "string" ? owner + "/" + name : undefined;
+      const repository =
+        owner && typeof name === "string" && name.length > 0 ? owner + "/" + name : undefined;
       const selected = yield* held(host, { owner, repository });
       const { fingerprint } = selected;
       const scope = (yield* SourceControlRateLimit.CredentialScope) || fingerprint;
