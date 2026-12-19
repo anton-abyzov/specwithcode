@@ -2,11 +2,14 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   fitWithin,
+  LOCK_FRAME_MIN_NON_BLACK,
   makeFrameGrabber,
   makeLockWatch,
+  nonBlackShare,
   pointerInFrame,
   SAME_PICTURE,
   type LockState,
+  type Still,
 } from "./screenCapture.logic.ts";
 
 describe("frame size", () => {
@@ -16,6 +19,131 @@ describe("frame size", () => {
     expect(fitWithin(1440, 3440, 1920)).toEqual({ width: 804, height: 1920 });
     expect(fitWithin(1280, 800, 1920)).toEqual({ width: 1280, height: 800 });
     expect(fitWithin(0, 0, 1920)).toEqual({ width: 0, height: 0 });
+  });
+});
+
+describe("a look at the lock screen", () => {
+  const look = { viewport: null, previousDigest: null, lockScreenView: true } as const;
+  const noPicture = { kind: "locked", picture: false };
+  const picture = {
+    jpeg: new Uint8Array([1, 2, 3]),
+    width: 100,
+    height: 100,
+    digest: "lock",
+    nonBlack: LOCK_FRAME_MIN_NON_BLACK,
+  };
+  const fixture = () => {
+    const state = {
+      before: "locked" as LockState,
+      after: "locked" as LockState,
+      result: picture as Still | typeof SAME_PICTURE | null,
+      failed: false,
+      taken: 0,
+    };
+    const grab = makeFrameGrabber({
+      lockState: () => state.before,
+      still: () => {
+        state.taken += 1;
+        state.before = state.after;
+        if (state.failed) return Promise.reject(new Error("no picture"));
+        return Promise.resolve(state.result);
+      },
+      pointer: () => ({ x: 2, y: 8 }),
+      digest: () => "jpeg",
+    });
+    return { state, grab };
+  };
+
+  it("counts non-black pixels, ignoring alpha, near-black noise and short bitmaps", () => {
+    const pixels = new Uint8Array(4 * 80 * 80).fill(16);
+    for (let offset = 3; offset < pixels.length; offset += 4) pixels[offset] = 255;
+    expect(nonBlackShare(pixels, 80, 80)).toBe(0);
+    pixels[0] = 17;
+    pixels[4 * 8 + 2] = 255;
+    expect(nonBlackShare(pixels, 80, 80)).toBe(0.02);
+    expect(nonBlackShare(pixels.subarray(0, 8), 80, 80)).toBe(0);
+    expect(nonBlackShare(new Uint8Array(0), 0, 0)).toBe(0);
+  });
+
+  it("accepts a lock frame at the threshold and recognizes only the same validated picture", async () => {
+    const { state, grab } = fixture();
+    const previous = { ...look, previousDigest: "lock" };
+    expect(await grab("1", look)).toEqual({
+      kind: "lock_frame",
+      jpeg: picture.jpeg,
+      width: 100,
+      height: 100,
+      digest: "lock",
+      pointer: { x: 2, y: 8 },
+    });
+    state.result = SAME_PICTURE;
+    expect(await grab("1", previous)).toEqual({ kind: "lock_same" });
+    expect(await grab("2", previous)).toEqual(noPicture);
+    state.result = null;
+    expect(await grab("1", previous)).toEqual(noPicture);
+    state.result = SAME_PICTURE;
+    expect(await grab("1", previous)).toEqual(noPicture);
+  });
+
+  it("refuses the last desktop bitmap on that display, including a skipped encode", async () => {
+    const { state, grab } = fixture();
+    state.before = state.after = "unlocked";
+    state.result = { ...picture, digest: "desktop" };
+    expect(await grab("1")).toMatchObject({ kind: "frame", digest: "desktop" });
+    state.before = state.after = "locked";
+    expect(await grab("1", look)).toEqual(noPicture);
+    expect(await grab("2", look)).toMatchObject({ kind: "lock_frame" });
+    state.result = SAME_PICTURE;
+    expect(await grab("1", { ...look, previousDigest: "desktop" })).toEqual(noPicture);
+  });
+
+  it("reports no picture on a failed, missing, empty, unmeasured or dark capture", async () => {
+    const { state, grab } = fixture();
+    for (const result of [
+      null,
+      { ...picture, jpeg: new Uint8Array(0) },
+      { jpeg: picture.jpeg, width: 100, height: 100 },
+      { ...picture, nonBlack: 0 },
+      { ...picture, nonBlack: 0.019 },
+    ]) {
+      state.result = result;
+      expect(await grab("1", look)).toEqual(noPicture);
+    }
+    state.failed = true;
+    expect(await grab("1", look)).toEqual(noPicture);
+  });
+
+  it("requires a locked reading on both sides and never takes an unknown picture", async () => {
+    for (const other of ["unknown", "unlocked"] as const) {
+      const { state, grab } = fixture();
+      state.before = other;
+      expect(await grab("1", look)).toEqual(noPicture);
+      expect(state.taken).toBe(0);
+      state.before = "locked";
+      state.after = other;
+      expect(await grab("1", look)).toEqual(noPicture);
+      expect(state.taken).toBe(1);
+    }
+  });
+
+  it("drops a frame across a short unlock even when both readings are locked", async () => {
+    let answer = "unknown";
+    const watch = makeLockWatch(() => answer);
+    watch.onLock();
+    expect(watch.state()).toBe("unknown");
+    answer = "locked";
+    const grab = makeFrameGrabber({
+      lockState: watch.state,
+      generation: watch.generation,
+      still: () => {
+        watch.onUnlock();
+        watch.onLock();
+        return Promise.resolve(picture);
+      },
+      pointer: () => undefined,
+      digest: () => "jpeg",
+    });
+    expect(await grab("1", look)).toEqual(noPicture);
   });
 });
 
