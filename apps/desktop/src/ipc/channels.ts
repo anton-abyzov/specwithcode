@@ -229,6 +229,9 @@ export const LIVE_AGENT_ROUTE_CHECK_CHANNEL = "desktop:live-agent-route-check";
 export const LIVE_AGENT_STATUS_CHANNEL = "desktop:live-agent-status";
 export const LIVE_AGENT_PLAN_STATUS_CHANNEL = "desktop:live-agent-plan-status";
 export const LIVE_AGENT_PLAN_CHOICE_CHANNEL = "desktop:live-agent-plan-choice";
+export const LIVE_AGENT_PLAN_VOICE_CHECK_CHANNEL = "desktop:live-agent-plan-voice-check";
+/** Main -> the window that asked: the step the ChatGPT voice check is on. */
+export const LIVE_AGENT_PLAN_VOICE_CHECK_STEP_CHANNEL = "desktop:live-agent-plan-voice-check-step";
 export const LIVE_AGENT_PERMISSIONS_CHANNEL = "desktop:live-agent-permissions";
 export const LIVE_AGENT_PERMISSION_ACTION_CHANNEL = "desktop:live-agent-permission-action";
 export const LIVE_AGENT_SHORTCUT_TEST_CHANNEL = "desktop:live-agent-shortcut-test";

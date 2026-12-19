@@ -3,6 +3,7 @@ import {
   LIVE_AGENT_CLOUD_SPEECH_USD_PER_MINUTE,
   LIVE_AGENT_LIVE_USD_PER_MINUTE,
   LIVE_AGENT_LIVE_VOICE,
+  LIVE_AGENT_PLAN_VOICE,
   LIVE_AGENT_RECOMMENDED_MODEL,
   LIVE_AGENT_VISION_MODELS,
   STEP_TIME_PHRASE,
@@ -101,6 +102,12 @@ const HEARS: {
     mark: null,
     why: "Paid with your OpenAI API key, {price} a minute while open. A ChatGPT plan does not cover it.",
   },
+  "chatgpt-voice": {
+    value: "ChatGPT voice, on your ChatGPT plan",
+    payer: "chatgpt-plan",
+    mark: null,
+    why: "Uses your ChatGPT plan's voice allowance, not an API key.",
+  },
   "parakeet-v3": {
     value: "Local speech model on this Mac",
     payer: "this-mac",
@@ -133,6 +140,7 @@ export function jarvisModelRoles(
     readonly cloud?: boolean;
     readonly local?: boolean;
     readonly live?: boolean;
+    readonly plan?: boolean;
   },
   tx: Tx,
 ): readonly JarvisJobRow[] {
@@ -151,6 +159,7 @@ export function jarvisModelRoles(
     options.cloud ?? LIVE_AGENT_CLOUD_SPEECH,
     options.local,
     options.live ?? LIVE_AGENT_LIVE_VOICE,
+    options.plan ?? LIVE_AGENT_PLAN_VOICE,
   );
   const backend =
     (chosen === "openai-realtime" || chosen === "openai-live") && !hasSpeechKey(config)

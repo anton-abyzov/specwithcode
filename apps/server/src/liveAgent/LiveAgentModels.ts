@@ -49,6 +49,8 @@ import {
   LIVE_AGENT_CLOUD_SPEECH,
   LIVE_AGENT_LIVE_AUDIO_RECIPIENT,
   LIVE_AGENT_LIVE_VOICE,
+  LIVE_AGENT_PLAN_VOICE,
+  LIVE_AGENT_PLAN_VOICE_AUDIO_RECIPIENT,
   LIVE_AGENT_CLOUD_SPEECH_MODEL,
   LIVE_AGENT_MAX_TURN_TEXT,
   LIVE_AGENT_VISION_MODELS,
@@ -138,6 +140,7 @@ import {
 } from "./LiveAgentPlan.ts";
 import { checkConnection, checkVision } from "./LiveAgentRouteCheck.ts";
 import { LiveAgentLiveVoice } from "./LiveAgentLiveVoice.ts";
+import { LiveAgentPlanVoice } from "./LiveAgentPlanVoice.ts";
 import { LiveAgentCloudSpeech } from "./LiveAgentSpeechSecret.ts";
 import * as LiveAgentSpend from "./LiveAgentSpend.ts";
 import { VISION_PROBES } from "./visionProbes.ts";
@@ -228,17 +231,20 @@ function plannerRecipient(config: LiveAgentConfig): string {
  * config. OpenAI speech sends the microphone audio of each request to OpenAI, so consent names it.
  * GPT-Live voice (1953) hears the whole open session and gets Persi's replies, which describe the
  * screen, as text to speak, so consent names "OpenAI GPT-Live" even beside a non-OpenAI planner.
+ * ChatGPT voice (route B) does the same through Codex, so consent names "OpenAI ChatGPT voice".
  */
 export function recipientsOf(
   config: LiveAgentConfig,
   jev: string | null,
   cloudSpeech: boolean = LIVE_AGENT_CLOUD_SPEECH,
   liveVoice: boolean = LIVE_AGENT_LIVE_VOICE,
+  planVoice: boolean = LIVE_AGENT_PLAN_VOICE,
 ): string[] {
   const list = [plannerRecipient(config)];
-  const speech = speechBackendOf(config, cloudSpeech, false, liveVoice);
+  const speech = speechBackendOf(config, cloudSpeech, false, liveVoice, planVoice);
   if (speech === "openai-realtime") list.push("OpenAI");
   if (speech === "openai-live") list.push(LIVE_AGENT_LIVE_AUDIO_RECIPIENT);
+  if (speech === "chatgpt-voice") list.push(LIVE_AGENT_PLAN_VOICE_AUDIO_RECIPIENT);
   if (config.decider === "openai-decisions") list.push("OpenAI");
   if (config.decider === "jev" && jev !== null) list.push(jev);
   return [...new Set(list)];
@@ -653,6 +659,8 @@ export class LiveAgentModels extends Context.Service<
     ) => Effect.Effect<LiveAgentPlanStatus | "bad_request">;
     /** Speech started: a warm thread for this live grant. No screen or request is sent. */
     readonly planWarm: (session: string) => Effect.Effect<LiveAgentPlanWarm | LiveAgentRouteError>;
+    /** The Codex home Settings name now; null for Codex's own default. */
+    readonly codexHome: Effect.Effect<string | null>;
   }
 >()("specweave-studio/liveAgent/LiveAgentModels") {}
 
@@ -675,6 +683,7 @@ const make = Effect.gen(function* () {
   const connect = (yield* LiveAgentConnect) ?? pinnedConnect;
   const cloudSpeech = yield* LiveAgentCloudSpeech;
   const liveVoice = yield* LiveAgentLiveVoice;
+  const planVoice = yield* LiveAgentPlanVoice;
   const grants = new Map<string, GrantState>();
   let codex: CodexPlanClient | null = null;
   /**
@@ -782,16 +791,33 @@ const make = Effect.gen(function* () {
       return permitted.map((entry) => entry.value).filter((id) => ids.has(id));
     });
 
-  // OpenAI speech also needs consent that named OpenAI for the microphone audio.
+  const onPlanVoice = (config: LiveAgentConfig) =>
+    speechBackendOf(config, cloudSpeech, false, liveVoice, planVoice) === "chatgpt-voice";
+
+  // OpenAI speech also needs consent that named OpenAI for the microphone audio. ChatGPT voice
+  // also needs that consent bound to the Codex home Settings name now: another home is cleared.
   const covers = (config: LiveAgentConfig, recipients: readonly string[]) =>
-    consentCovers(config, recipients, speechAudioRecipients(config, cloudSpeech, liveVoice));
+    Effect.gen(function* () {
+      if (
+        !consentCovers(
+          config,
+          recipients,
+          speechAudioRecipients(config, cloudSpeech, liveVoice, planVoice),
+        )
+      )
+        return false;
+      return onPlanVoice(config) ? yield* store.planVoiceConsent(yield* codexHomeNow) : true;
+    });
 
   const speechRefusal = (config: LiveAgentConfig) =>
     Effect.gen(function* () {
       const refused = yield* policy(config);
       if (refused !== null) return refused;
       const jev = config.decider === "jev" ? yield* jevProvider : null;
-      return covers(config, recipientsOf(config, labelOf(jev), cloudSpeech, liveVoice))
+      return (yield* covers(
+        config,
+        recipientsOf(config, labelOf(jev), cloudSpeech, liveVoice, planVoice),
+      ))
         ? null
         : ("consent_required" as const);
     });
@@ -821,12 +847,12 @@ const make = Effect.gen(function* () {
       // A generic settings change can move or turn on the Jev destination without a new config
       // version: the recipients must still be the ones the grant was issued for.
       const jev = config.decider === "jev" ? yield* jevProvider : null;
-      const recipients = recipientsOf(config, labelOf(jev), cloudSpeech, liveVoice);
+      const recipients = recipientsOf(config, labelOf(jev), cloudSpeech, liveVoice, planVoice);
       const moved =
         jev !== state.jev ||
         recipients.length !== grant.recipients.length ||
         recipients.some((name) => !grant.recipients.includes(name)) ||
-        !covers(config, recipients);
+        !(yield* covers(config, recipients));
       if (
         config.version !== grant.configVersion ||
         !sameLiveAgentShare(config.share, grant.share) ||
@@ -840,7 +866,8 @@ const make = Effect.gen(function* () {
         return "grant_revoked" as const;
       // The key, model or rules of the chosen check changed in the generic settings.
       if ((yield* jevReason(grant)) !== null) return "grant_revoked" as const;
-      // Codex turned off, or its home moved to another account, ends a plan grant.
+      // Codex turned off, or its home moved to another account, ends a plan grant. With ChatGPT
+      // voice the voice falls back on its own, and a moved home clears consent (`covers`).
       if (
         grant.provider === "codex-plan" &&
         (!(yield* codexAvailable) || (yield* codexHomeNow) !== state.codexHome)
@@ -855,12 +882,12 @@ const make = Effect.gen(function* () {
 
   const status = Effect.gen(function* () {
     const config = yield* store.read;
-    const recipients = recipientsOf(config, yield* jevLabel, cloudSpeech, liveVoice);
+    const recipients = recipientsOf(config, yield* jevLabel, cloudSpeech, liveVoice, planVoice);
     const codex = yield* codexAvailable;
     let reason: LiveAgentStatusReason | null = configReason(config, codex);
     if (reason === null) reason = yield* jevReason(config);
     if (reason === null && (yield* policy(config)) !== null) reason = "rules_hold";
-    if (reason === null && !covers(config, recipients)) reason = "consent_required";
+    if (reason === null && !(yield* covers(config, recipients))) reason = "consent_required";
     const now = yield* Clock.currentTimeMillis;
     let live = [...grants.values()].find(
       (state) => !state.revoked && now - state.lastUsedMs <= LIVE_AGENT_GRANT_IDLE_MS,
@@ -990,8 +1017,9 @@ const make = Effect.gen(function* () {
       const refused = yield* policy(config);
       if (refused !== null) return { ok: false, error: refused } as const;
       const jev = config.decider === "jev" ? yield* jevProvider : null;
-      const recipients = recipientsOf(config, labelOf(jev), cloudSpeech, liveVoice);
-      if (!covers(config, recipients)) return { ok: false, error: "consent_required" } as const;
+      const recipients = recipientsOf(config, labelOf(jev), cloudSpeech, liveVoice, planVoice);
+      if (!(yield* covers(config, recipients)))
+        return { ok: false, error: "consent_required" } as const;
       // Recheck the saved key, version, allowed model and image capability at each start.
       // No screenshot can be submitted with a stale or invented discovery result.
       if (config.provider === "anthropic") {
@@ -1600,6 +1628,7 @@ const make = Effect.gen(function* () {
     planStatus,
     planChoose,
     planWarm,
+    codexHome: codexHomeNow,
   });
 });
 

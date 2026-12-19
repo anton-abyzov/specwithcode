@@ -348,6 +348,44 @@ model, access, voice and the summary. Nothing opens Settings.
    Persi Jarvis uses speech recognition and the voice on this Mac for the rest
    of the session and shows a note.
 
+   **ChatGPT voice, on your ChatGPT plan** appears only in builds that offer
+   it, and Persi never picks it for you. ChatGPT voice hears you through your
+   ChatGPT sign-in in Codex, and the voice on this Mac speaks Persi's answers.
+   It uses your ChatGPT
+   plan's voice allowance, not an API key, and Persi cannot see how much is
+   left. Persi still plans and acts, and confirmations stay clicks. It needs
+   the Codex CLI on this Mac, signed in with ChatGPT, on a Codex version that
+   was checked with it. Settings > Persi Jarvis lists the checked versions and
+   says when Codex is missing, signed out or on another version. For voice,
+   Persi starts its own Codex with every MCP server in your Codex settings
+   turned off, and leaves your Codex configuration file as it is. Voice stays
+   off if an MCP server would still start, if your Codex configuration changes
+   its realtime voice settings, or if a `.env` file in the Codex home folder
+   could add an API key. Persi can turn off only an MCP server whose name uses
+   letters, digits, hyphens and underscores. To use voice, rename any other
+   server in your Codex `config.toml` (a name with a dot, for example), remove
+   those realtime settings or that `.env` file, then check again.
+
+   You can choose it only after **Check ChatGPT voice** passes on this Mac.
+   The check runs only when you select the button. It plays a short test
+   sentence that Persi makes on this Mac, never your microphone, and takes
+   about 20 seconds. It uses a little of your plan's voice allowance. It
+   passes when ChatGPT voice hears the sentence as said, Codex does not act
+   on it, and voice and Codex stop cleanly. Persi asks for a new check after
+   you update Codex or change the Codex home folder, and after a Persi update
+   that changes how voice works. A check is not tied to one ChatGPT account:
+   it still counts after you sign Codex in to another ChatGPT account, and
+   each session checks again that Codex is signed in with ChatGPT on a plan
+   that charges no credits.
+
+   Microphone audio streams to OpenAI ChatGPT voice for the whole open
+   session. Persi's replies stay on this Mac. Persi uses whichever ChatGPT
+   account Codex is signed in to,
+   so you agree again when you choose it or change the Codex home folder. An
+   agreement to GPT-Live voice does not cover it. When ChatGPT voice cannot
+   serve a request, Persi Jarvis uses speech recognition and the voice on this
+   Mac for it and shows a note.
+
    **Continue** takes you to review.
 
 5. Review the model, safety check, data sharing, cost and voice settings.

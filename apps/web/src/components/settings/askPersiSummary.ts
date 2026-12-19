@@ -4,6 +4,8 @@ import {
   LIVE_AGENT_CLOUD_SPEECH,
   LIVE_AGENT_LIVE_AUDIO_RECIPIENT,
   LIVE_AGENT_LIVE_VOICE,
+  LIVE_AGENT_PLAN_VOICE,
+  LIVE_AGENT_PLAN_VOICE_AUDIO_RECIPIENT,
   speechAudioRecipients,
   type LiveAgentConfig,
 } from "@specweave-studio/shared/liveAgent/protocol";
@@ -12,6 +14,8 @@ import {
   hasSpeechKey,
   liveVoiceBilling,
   liveVoiceConsent,
+  planVoiceBilling,
+  planVoiceConsent,
   speechBilling,
   speechKeySource,
 } from "./jarvisSpeech";
@@ -41,6 +45,8 @@ interface SummaryInput {
   cap: string;
   /** Whether this build offers GPT-Live voice; tests set it so they do not depend on the build. */
   live?: boolean;
+  /** Whether this build offers ChatGPT voice; tests set it so they do not depend on the build. */
+  plan?: boolean;
 }
 
 /** Display names only. Consent uses the server's exact recipient strings, including local servers. */
@@ -52,6 +58,7 @@ export function setupSummary(
     cap,
     hearAllowed,
     live = LIVE_AGENT_LIVE_VOICE,
+    plan = LIVE_AGENT_PLAN_VOICE,
     appleSpeech = true,
   }: SummaryInput,
   tx: Tx,
@@ -60,10 +67,12 @@ export function setupSummary(
   const { decider, prices } = config;
   const check = decider === "openai-decisions" ? "OpenAI" : decider === "jev" ? jev : null;
   const separate = check && check !== route.recipient ? check : null;
-  const audio = speechAudioRecipients(config, LIVE_AGENT_CLOUD_SPEECH, live);
+  const audio = speechAudioRecipients(config, LIVE_AGENT_CLOUD_SPEECH, live, plan);
   const cloud = audio.length > 0;
   // GPT-Live hears the whole open session and speaks Persi's replies: its own price and text.
   const talking = audio.includes(LIVE_AGENT_LIVE_AUDIO_RECIPIENT);
+  // ChatGPT voice does the same on the ChatGPT plan through Codex: no key and no dollar price.
+  const planned = audio.includes(LIVE_AGENT_PLAN_VOICE_AUDIO_RECIPIENT);
   const destinations = [
     ...new Set([route.recipient, separate, ...audio].filter((name): name is string => !!name)),
   ];
@@ -151,7 +160,11 @@ export function setupSummary(
         " " +
         (talking
           ? liveVoiceConsent(tx)
-          : tx("OpenAI receives microphone audio for each spoken request when a key is available."))
+          : planned
+            ? planVoiceConsent(tx)
+            : tx(
+                "OpenAI receives microphone audio for each spoken request when a key is available.",
+              ))
       : screen;
 
   const priced = prices && (prices.inputPerM > 0 || prices.outputPerM > 0);
@@ -207,16 +220,22 @@ export function setupSummary(
             " ") +
         liveVoiceBilling(tx) +
         (!hearAllowed && hasSpeechKey(config) ? " " + speechKeySource(config, tx) : "")
-      : cloud
+      : planned
         ? (hearAllowed
             ? ""
-            : tx("If you enable the microphone later, OpenAI can transcribe your speech.") + " ") +
-          speechBilling(tx) +
-          " " +
-          tx("Your ChatGPT subscription does not cover transcription.") +
-          // Typing now: the key that will pay once the microphone is allowed is named here.
-          (!hearAllowed && hasSpeechKey(config) ? " " + speechKeySource(config, tx) : "")
-        : "",
+            : tx("If you enable the microphone later, OpenAI ChatGPT voice can hear you.") + " ") +
+          planVoiceBilling(tx)
+        : cloud
+          ? (hearAllowed
+              ? ""
+              : tx("If you enable the microphone later, OpenAI can transcribe your speech.") +
+                " ") +
+            speechBilling(tx) +
+            " " +
+            tx("Your ChatGPT subscription does not cover transcription.") +
+            // Typing now: the key that will pay once the microphone is allowed is named here.
+            (!hearAllowed && hasSpeechKey(config) ? " " + speechKeySource(config, tx) : "")
+          : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -227,11 +246,15 @@ export function setupSummary(
       ? appleSpeech
         ? tx("GPT-Live voice, with this Mac as backup.")
         : tx("GPT-Live voice. Turn on Speech Recognition on this Mac before speaking.")
-      : cloud && hasSpeechKey(config)
+      : planned
         ? appleSpeech
-          ? tx("GPT-Live Transcribe, with this Mac as backup.")
-          : tx("GPT-Live Transcribe. Speech Recognition is off, so this Mac is not a backup.")
-        : tx("Speech to text on this Mac.");
+          ? tx("ChatGPT voice, with this Mac as backup.")
+          : tx("ChatGPT voice. Turn on Speech Recognition on this Mac before speaking.")
+        : cloud && hasSpeechKey(config)
+          ? appleSpeech
+            ? tx("GPT-Live Transcribe, with this Mac as backup.")
+            : tx("GPT-Live Transcribe. Speech Recognition is off, so this Mac is not a backup.")
+          : tx("Speech to text on this Mac.");
   const replies =
     // Speak replies stays the person's choice: with it off, GPT-Live only listens.
     talking && hearAllowed && hasSpeechKey(config) && config.speak
@@ -239,7 +262,11 @@ export function setupSummary(
       : config.speak
         ? tx("Replies spoken with your Mac voice.")
         : tx("Text replies only.");
-  const voice = [input, hearAllowed && cloud ? speechKeySource(config, tx) : "", replies]
+  const voice = [
+    input,
+    hearAllowed && cloud && !planned ? speechKeySource(config, tx) : "",
+    replies,
+  ]
     .filter(Boolean)
     .join(" ");
 

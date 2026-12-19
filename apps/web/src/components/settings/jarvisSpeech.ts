@@ -1,4 +1,5 @@
 import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
+import { LIVE_AGENT_VOICE_TESTED_CODEX } from "@specweave-studio/shared/liveAgent/planStatus";
 import {
   LIVE_AGENT_CLOUD_SPEECH_USD_PER_MINUTE,
   LIVE_AGENT_LIVE_MIN_SECONDS,
@@ -67,6 +68,47 @@ export function liveVoiceConsent(tx: Tx) {
 export function liveVoiceFallback(tx: Tx) {
   return tx(
     "When GPT-Live cannot run, {name} uses speech recognition and the voice on this Mac for the rest of the session and shows a note.",
+    { name: LIVE_AGENT_NAME },
+  );
+}
+
+/**
+ * ChatGPT voice (1953, route B): the person's own Codex sign-in hears them, on their ChatGPT
+ * plan's voice allowance. It only listens: the voice on this Mac speaks Persi's lines, since the
+ * live check heard it say words of its own for a line it was given. No API key, no price in
+ * dollars, no model name: nothing reports one.
+ */
+export const PLAN_VOICE_LABEL = "ChatGPT voice, on your ChatGPT plan";
+export const PLAN_VOICE_DETAIL =
+  "ChatGPT voice hears you, and the voice on this Mac speaks Persi's answers. It uses your ChatGPT sign-in in Codex. Persi still plans and acts.";
+
+/** The plan line, always shown with ChatGPT voice. */
+export function planVoiceBilling(tx: Tx) {
+  return tx(
+    "Uses your ChatGPT plan's voice allowance, not an API key. Persi cannot see how much is left.",
+  );
+}
+
+/** The Codex releases ChatGPT voice was checked with, as a phrase. */
+export function planVoiceTested(tx: Tx) {
+  const all = LIVE_AGENT_VOICE_TESTED_CODEX;
+  const list = all.length < 2 ? (all[0] ?? "") : `${all.slice(0, -1).join(", ")} and ${all.at(-1)}`;
+  return tx("Works with Codex {versions}.", { versions: list });
+}
+
+/** What ChatGPT voice adds to the consent text. It names its own recipient. */
+export function planVoiceConsent(tx: Tx) {
+  return [
+    tx(
+      "Microphone audio streams to OpenAI ChatGPT voice for the whole open session, not only during requests.",
+    ),
+    tx("Persi uses whichever ChatGPT account Codex is signed in to."),
+  ].join(" ");
+}
+
+export function planVoiceFallback(tx: Tx) {
+  return tx(
+    "When ChatGPT voice cannot serve a request, {name} uses speech recognition and the voice on this Mac for it and shows a note.",
     { name: LIVE_AGENT_NAME },
   );
 }

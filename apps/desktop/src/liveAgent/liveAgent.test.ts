@@ -113,7 +113,7 @@ const {
   voiceFallbackText,
   isLateWords,
 } = await import("./liveAgentVoice.ts");
-const { LIVE_VOICE_HELPER_TEXT } = await import("./LiveAgentSession.ts");
+const { LIVE_VOICE_HELPER_TEXT, PLAN_VOICE_HELPER_TEXT } = await import("./LiveAgentSession.ts");
 type HelperRequestBody = import("./LiveAgentPipe.ts").HelperRequestBody;
 type LoopGrants = import("./liveAgentLoop.ts").LoopGrants;
 type LoopServer = import("./liveAgentLoop.ts").LoopServer;
@@ -9080,6 +9080,157 @@ describe("a session on this Mac", () => {
         child.emit("close", 0);
         cancel = Promise.withResolvers<void>();
       }
+    });
+  });
+
+  describe("ChatGPT voice at session start (1953, route B)", () => {
+    type Chunk = import("@specweave-studio/shared/liveAgent/voiceSession").LiveAgentPlanVoiceChunk;
+    type Handlers = import("./LiveAgentVoiceWindow.ts").VoiceWindowHandlers;
+    const SDP = "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\n";
+    const planConfig: LiveAgentConfig = {
+      ...config,
+      speak: true,
+      speechBackend: "chatgpt-voice",
+      consent: { ...config.consent!, audio: ["OpenAI ChatGPT voice"] },
+    };
+    const begin = async (
+      planVoice: boolean | undefined,
+      capabilities: readonly LiveAgentCapability[],
+      saved: LiveAgentConfig = planConfig,
+    ) => {
+      wire = helperWire(cancel.promise, undefined, granted, { capabilities });
+      child.stdio[3] = wire.socket;
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const emit: ((chunk: Chunk) => void)[] = [];
+      const planVoiceStream = vi.fn(
+        (_session: string, _sdp: string, _signal: AbortSignal, onChunk: (chunk: Chunk) => void) => {
+          emit.push(onChunk);
+          return new Promise<never>(() => undefined);
+        },
+      );
+      const planVoiceSend = vi.fn(
+        async (_body: unknown) => ({ ok: true, value: { ok: true } }) as const,
+      );
+      const windows: {
+        handlers: Handlers;
+        answer: ReturnType<typeof vi.fn>;
+        pcm: ReturnType<typeof vi.fn>;
+        line: ReturnType<typeof vi.fn>;
+        playing: ReturnType<typeof vi.fn>;
+        close: ReturnType<typeof vi.fn>;
+      }[] = [];
+      const voiceWindow = vi.fn((handlers: Handlers) => {
+        const made = {
+          handlers,
+          offer: vi.fn(async () => SDP),
+          answer: vi.fn(),
+          pcm: vi.fn(),
+          line: vi.fn(),
+          interrupt: vi.fn(),
+          playing: vi.fn(),
+          close: vi.fn(),
+          closed: false,
+        };
+        windows.push(made);
+        return made;
+      });
+      const sessions = new LiveAgentSessions({
+        host: mac,
+        server: {
+          ...server,
+          getConfig: vi.fn(async () => ({ ok: true, value: saved }) as const),
+          planVoice: planVoiceStream,
+          planVoiceSend,
+        } as never,
+        notify,
+        record: () => undefined,
+        voiceWindow,
+        ...(planVoice === undefined ? {} : { planVoice }),
+      });
+      const result = await sessions.start();
+      await flush();
+      await flush();
+      return { sessions, result, planVoiceStream, planVoiceSend, emit, windows, voiceWindow };
+    };
+    const hello = () => wire.received.find((request) => request.op === "hello")!;
+
+    it("opens no window and sends no audio while the build switch is off", async () => {
+      const off = await begin(undefined, ["liveVoice"]);
+      expect(hello()).not.toHaveProperty("speechBackend");
+      await off.sessions.listen(true);
+      wire.socket.push(encodeHelperMessage({ event: "voiceIn", seq: 1, pcm: "AAAAAAAAAAA=" })!);
+      await flush();
+      expect(off.voiceWindow).not.toHaveBeenCalled();
+      expect(off.planVoiceStream).not.toHaveBeenCalled();
+      off.sessions.stop();
+      cancel.resolve();
+    });
+
+    it("never starts on a consent that names only GPT-Live for audio", async () => {
+      const r = await begin(true, ["liveVoice"], {
+        ...planConfig,
+        consent: { ...planConfig.consent!, audio: ["OpenAI GPT-Live"] },
+      });
+      expect(wire.ops()).not.toContain("start");
+      expect(notify).toHaveBeenCalledWith(
+        "Confirm in Settings that OpenAI ChatGPT voice receives your voice first.",
+      );
+      expect(r.voiceWindow).not.toHaveBeenCalled();
+      cancel.resolve();
+    });
+
+    it("uses this Mac with a note when the helper cannot stream audio", async () => {
+      const r = await begin(true, []);
+      expect(notify.mock.calls).toEqual([[PLAN_VOICE_HELPER_TEXT]]);
+      await r.sessions.listen(true);
+      expect(r.voiceWindow).not.toHaveBeenCalled();
+      r.sessions.stop();
+      cancel.resolve();
+    });
+
+    it("runs a turn on its words, speaks the released line on this Mac, and closes on Stop", async () => {
+      const r = await begin(true, ["liveVoice"]);
+      expect(r.result).toEqual({ ok: true, value: { state: "started" } });
+      // The helper streams and plays audio as in its GPT-Live mode; only the desktop knows more.
+      expect(hello()).toMatchObject({ speechBackend: "openai-live" });
+      await r.sessions.listen(true);
+      for (let i = 0; i < 4; i++) await flush();
+      expect(r.voiceWindow).toHaveBeenCalledTimes(1);
+      expect(r.planVoiceStream.mock.calls[0]!.slice(0, 2)).toEqual([grant.session, SDP]);
+      r.emit[0]!({ t: "answer", voice: "voice-1", sdp: SDP });
+      r.windows[0]!.handlers.connected();
+      expect(r.windows[0]!.answer).toHaveBeenCalledWith(SDP);
+      const push = (event: HelperEvent) => wire.socket.push(encodeHelperMessage(event)!);
+      push({ event: "voiceIn", seq: 1, pcm: "AAAAAAAAAAA=" });
+      push({ event: "partial", utterance: 1, revision: 1, text: "what is to" });
+      // This Mac misheard; the turn runs on ChatGPT voice's words.
+      push({ event: "final", utterance: 1, revision: 2, text: "what is to plus to" });
+      await flush();
+      expect(r.windows[0]!.pcm).toHaveBeenCalled();
+      r.emit[0]!({
+        t: "transcript",
+        utterance: 1,
+        revision: 1,
+        text: "What is 2 + 2?",
+        final: true,
+      });
+      for (let i = 0; i < 6; i++) await flush();
+      const sent = r.planVoiceSend.mock.calls.map(([body]) => body as { m: string });
+      expect(sent.slice(0, 2)).toEqual([
+        expect.objectContaining({ m: "utterance", utterance: 1, open: true }),
+        expect.objectContaining({ m: "utterance", utterance: 1, open: false }),
+      ]);
+      // ChatGPT voice only listens: the voice on this Mac says the answer, and no line goes up.
+      const say = wire.received.find((request) => request.op === "say");
+      expect(say).toMatchObject({ op: "say", text: "2 + 2 is 4.", speak: true });
+      expect(sent.filter((body) => body.m === "say")).toEqual([]);
+      push({ event: "voicePlaying", on: true });
+      await flush();
+      expect(r.windows[0]!.playing).toHaveBeenCalledWith(true);
+      r.sessions.stop();
+      expect(r.planVoiceSend.mock.calls.at(-1)![0]).toMatchObject({ m: "close", voice: "voice-1" });
+      expect(r.windows[0]!.close).toHaveBeenCalled();
+      cancel.resolve();
     });
   });
 

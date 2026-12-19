@@ -57,8 +57,12 @@ vi.mock("../ui/radio-group", () => ({
   Radio: ({ value }: { value: string }) => <span data-radio={value} />,
 }));
 
+import type { LiveAgentPlanVoiceCheck } from "@specweave-studio/shared/liveAgent/voiceSession";
+
+import * as jarvisSpeech from "./jarvisSpeech";
 import { OPENAI_KEYS_URL, OPENAI_PLAN_LIMITS_URL } from "./jarvisSpeech";
-import { SpeechBackendChoice } from "./SpeechBackendChoice";
+import type { HandsBridge } from "./liveAgentBridge";
+import { planVoiceCheckNote, SpeechBackendChoice, usePlanVoiceCheck } from "./SpeechBackendChoice";
 
 const SECRET = "sk-test-SYNTHETIC-0000";
 const PLANNER_KEY_LINE = "Uses the OpenAI API key saved for the model.";
@@ -78,19 +82,28 @@ const PRICE_LINE =
 let renderer: ReactTestRenderer;
 
 /** Renders the row over an in-memory config that a save patches, as the server would. */
-async function render(initial: Partial<LiveAgentConfig>, cloud: boolean, live = false) {
+async function render(
+  initial: Partial<LiveAgentConfig>,
+  cloud: boolean,
+  live = false,
+  /** ChatGPT voice: its build switch and the desktop bridge that reads and runs its check. */
+  plan: { readonly on: boolean; readonly bridge?: HandsBridge } = { on: false },
+) {
   const save = vi.fn(async (_patch: LiveAgentConfigPatch) => true);
   function Harness() {
     const [config, setConfig] = useState<LiveAgentConfig>({
       ...LIVE_AGENT_DEFAULT_CONFIG,
       ...initial,
     });
+    const planCheck = usePlanVoiceCheck(plan.bridge ?? ({} as HandsBridge), plan.on);
     return (
       <SpeechBackendChoice
         config={config}
         busy={false}
         cloud={cloud}
         live={live}
+        plan={plan.on}
+        planCheck={planCheck}
         save={async (patch) => {
           await save(patch);
           const { speechApiKey, ...rest } = patch;
@@ -304,5 +317,272 @@ describe("SpeechBackendChoice", () => {
     expect(text()).not.toContain("Speak replies is off");
     // No speed claim: the measurement does not back one.
     expect(text()).not.toMatch(/fast|speed|experimental|beta/i);
+  });
+
+  describe("ChatGPT voice", () => {
+    const LABEL = "ChatGPT voice, on your ChatGPT plan";
+    const DETAIL =
+      "ChatGPT voice hears you, and the voice on this Mac speaks Persi's answers. It uses your ChatGPT sign-in in Codex. Persi still plans and acts.";
+    const PLAN_LINE =
+      "Uses your ChatGPT plan's voice allowance, not an API key. Persi cannot see how much is left.";
+    const status = (
+      state: LiveAgentPlanVoiceCheck["state"],
+      version: string | null = "0.177.3",
+    ) => ({
+      ok: true as const,
+      value: { state, version, checkedAtMs: state === "passed" ? 1 : null },
+    });
+    /** A bridge whose check answers `read` when read and `ran` when run. */
+    const checkBridge = (read: unknown, ran: unknown = read) =>
+      ({
+        planVoiceCheck: vi.fn(async (run: boolean) => (run ? ran : read)),
+      }) as unknown as HandsBridge & { planVoiceCheck: ReturnType<typeof vi.fn> };
+
+    it("is hidden while its switch is off, and a saved choice reads as this Mac", async () => {
+      const bridge = checkBridge(status("passed"));
+      await render({ speechBackend: "chatgpt-voice" }, true, true, { on: false, bridge });
+      expect(radios("Speech to text")).toEqual(["apple", "openai-realtime", "openai-live"]);
+      expect(group().props["data-value"]).toBe("apple");
+      expect(text()).not.toContain("ChatGPT voice");
+      // Nothing is read, and no check runs, for a choice the build does not offer.
+      expect(bridge.planVoiceCheck).not.toHaveBeenCalled();
+      await render({ speechBackend: "chatgpt-voice" }, false, false, { on: false, bridge });
+      expect(hosts((node) => node.props.role === "radiogroup")).toHaveLength(0);
+    });
+
+    it("cannot be chosen until its check passed, and only a click runs the check", async () => {
+      const bridge = checkBridge(status("needed"), status("passed"));
+      const save = await render({}, false, false, { on: true, bridge });
+      expect(radios("Speech to text")).toEqual(["apple", "chatgpt-voice"]);
+      expect(group().props["data-value"]).toBe("apple");
+      expect(text()).toContain(LABEL);
+      expect(text()).toContain(`${DETAIL} ${PLAN_LINE}`);
+      expect(text()).toContain("Works with Codex 0.177.3.");
+      expect(text()).toContain(
+        "Check ChatGPT voice before you use it. The check uses a little of your plan's voice allowance and no microphone.",
+      );
+      // Opening Settings only reads the last result: a check uses plan allowance.
+      expect(bridge.planVoiceCheck.mock.calls).toEqual([[false]]);
+      await choose("chatgpt-voice");
+      expect(save).not.toHaveBeenCalled();
+      expect(group().props["data-value"]).toBe("apple");
+
+      await click("Check ChatGPT voice");
+      expect(bridge.planVoiceCheck.mock.calls).toEqual([[false], [true, expect.any(Function)]]);
+      expect(text()).toContain("ChatGPT voice passed its check on this Mac with Codex 0.177.3.");
+      await choose("chatgpt-voice");
+      expect(save).toHaveBeenCalledExactlyOnceWith({ speechBackend: "chatgpt-voice" });
+      expect(group().props["data-value"]).toBe("chatgpt-voice");
+      expect(text()).toContain(
+        "When ChatGPT voice cannot serve a request, Persi Jarvis uses speech recognition and the voice on this Mac for it and shows a note.",
+      );
+      expect(text()).toContain("Speak replies is off, so replies show as text.");
+      // No API key, no GPT-Live model and no price: the plan pays.
+      expect(text()).not.toContain("OpenAI API key for speech");
+      expect(groupNamed("GPT-Live model")).toBeUndefined();
+      expect(text()).not.toContain("$");
+      expect(text()).toContain("Check again");
+    });
+
+    it("keeps a saved choice shown as chosen when the check no longer covers this Mac, and says how to stop it", async () => {
+      const STALE =
+        "ChatGPT voice is still chosen, but its check has not passed on this Mac as it is now. Check again, or choose On this Mac.";
+      for (const answer of [
+        status("needed"),
+        status("failed"),
+        status("untested_version", "0.178.0"),
+        { ok: true as const, value: { state: "passed" } },
+        { ok: false as const, error: "unavailable" },
+      ]) {
+        const save = await render({ speechBackend: "chatgpt-voice" }, false, false, {
+          on: true,
+          bridge: checkBridge(answer),
+        });
+        // Nothing moves a saved choice back to this Mac, so the row never claims it did.
+        expect(group().props["data-value"]).toBe("chatgpt-voice");
+        expect(text()).toContain(STALE);
+        await choose("apple");
+        expect(save).toHaveBeenCalledExactlyOnceWith({ speechBackend: "apple" });
+        expect(text()).not.toContain(STALE);
+      }
+      await render({ speechBackend: "chatgpt-voice" }, false, false, {
+        on: true,
+        bridge: checkBridge(status("passed")),
+      });
+      expect(group().props["data-value"]).toBe("chatgpt-voice");
+      expect(text()).not.toContain(STALE);
+    });
+
+    it("says plainly when Codex is missing, signed out, on an unchecked version or cannot check", async () => {
+      const cases: ReadonlyArray<readonly [unknown, string]> = [
+        [
+          status("codex_missing", null),
+          "ChatGPT voice needs the Codex CLI on this Mac. Install it in Settings > Providers > Codex, then check again.",
+        ],
+        [
+          status("signed_out", "0.177.3"),
+          "Codex is not signed in. Run codex login in Terminal, choose Sign in with ChatGPT, then check again.",
+        ],
+        [
+          status("not_chatgpt"),
+          "Codex is not signed in with ChatGPT. Run codex login in Terminal, choose Sign in with ChatGPT, then check again.",
+        ],
+        [
+          status("untested_version", "0.178.0"),
+          "Codex 0.178.0 was not checked with ChatGPT voice, so it is off.",
+        ],
+        [
+          status("not_isolated"),
+          "ChatGPT voice is off. Persi turns off your Codex MCP servers for voice, but one would still start, your Codex config.toml changes its realtime settings, or a .env file in the Codex home folder could add an API key. Rename any MCP server whose name has a character other than letters, digits, hyphens and underscores, such as a dot. Remove those realtime settings or the .env file, then check again.",
+        ],
+        [
+          status("failed"),
+          "The last check did not pass, so ChatGPT voice is off. You can check again.",
+        ],
+        // A version that is not a plain release is never shown; nor is an unread answer.
+        [
+          {
+            ok: true as const,
+            value: { state: "untested_version", version: "<b>", checkedAtMs: null },
+          },
+          "Persi could not read the ChatGPT voice check. Try again.",
+        ],
+      ];
+      for (const [answer, note] of cases) {
+        await render({}, false, false, { on: true, bridge: checkBridge(answer) });
+        expect(text()).toContain(note);
+        expect(group().props["data-value"]).toBe("apple");
+      }
+      // A desktop build without the check: the choice shows, cannot be made, and has no button.
+      const save = await render({}, false, false, { on: true, bridge: {} as HandsBridge });
+      expect(text()).toContain(
+        "This version of the Persi app cannot check ChatGPT voice yet, so it cannot be chosen.",
+      );
+      expect(hosts((node) => node.type === "button")).toHaveLength(0);
+      await choose("chatgpt-voice");
+      expect(save).not.toHaveBeenCalled();
+    });
+
+    it("shows each step of a running check, then why it did not pass", async () => {
+      let step: (name: string) => void = () => undefined;
+      let finish: (value: unknown) => void = () => undefined;
+      const bridge = {
+        planVoiceCheck: vi.fn((run: boolean, onStep?: (name: string) => void) => {
+          if (!run) return Promise.resolve(status("needed"));
+          step = onStep ?? (() => undefined);
+          return new Promise((resolve) => {
+            finish = resolve;
+          });
+        }),
+      } as unknown as HandsBridge;
+      await render({}, false, false, { on: true, bridge });
+      await click("Check ChatGPT voice");
+      expect(text()).toContain("Checking ChatGPT voice. This takes about 20 seconds");
+      for (const [name, shown] of [
+        ["starting", "Checking ChatGPT voice: starting Codex"],
+        ["connecting", "Checking ChatGPT voice: connecting"],
+        ["listening", "Checking ChatGPT voice: playing a test sentence"],
+        ["stopping", "Checking ChatGPT voice: stopping"],
+      ] as const) {
+        await act(async () => step(name));
+        expect(text()).toContain(shown);
+      }
+      // A step name the app does not know changes nothing.
+      await act(async () => step("acting"));
+      expect(text()).toContain("Checking ChatGPT voice: stopping");
+      await act(async () =>
+        finish({
+          ok: true,
+          value: { state: "failed", version: "0.177.3", checkedAtMs: 3, failure: "not_heard" },
+        }),
+      );
+      expect(text()).toContain(
+        "The last check did not pass: ChatGPT voice did not hear the test sentence as it was said. You can check again.",
+      );
+      await choose("chatgpt-voice");
+      expect(group().props["data-value"]).toBe("apple");
+    });
+
+    it("drops a slow read that answers after a check the person ran", async () => {
+      let answerRead: (value: unknown) => void = () => undefined;
+      const bridge = {
+        planVoiceCheck: vi.fn((run: boolean) =>
+          run
+            ? Promise.resolve(status("passed"))
+            : new Promise((resolve) => {
+                answerRead = resolve;
+              }),
+        ),
+      } as unknown as HandsBridge;
+      await render({}, false, false, { on: true, bridge });
+      expect(text()).toContain("Reading the ChatGPT voice check");
+      expect(hosts((node) => node.type === "button")[0]!.props.disabled).toBe(true);
+      // The button is held while the read runs; a click that still arrives runs the check.
+      await act(async () => hosts((node) => node.type === "button")[0]!.props.onClick());
+      await act(async () => answerRead(status("needed")));
+      expect(text()).toContain("ChatGPT voice passed its check on this Mac");
+    });
+
+    it("keeps to the copy rules: no build words, brands, speed, price or model name", () => {
+      const tx = (phrase: string, values?: Record<string, string>) =>
+        phrase.replace(/\{(\w+)\}/g, (_, name: string) => values?.[name] ?? "");
+      const notes = (
+        [
+          "passed",
+          "needed",
+          "failed",
+          "codex_missing",
+          "signed_out",
+          "not_chatgpt",
+          "untested_version",
+          "not_isolated",
+        ] as const
+      ).map((state) =>
+        planVoiceCheckNote(
+          { kind: "read", check: { state, version: "0.177.3", checkedAtMs: null } },
+          tx,
+        ),
+      );
+      const failures = (
+        ["start", "credits", "limit_reached", "connect", "not_heard", "handoff", "stop"] as const
+      ).map((failure) =>
+        planVoiceCheckNote(
+          {
+            kind: "read",
+            check: { state: "failed", version: "0.177.3", checkedAtMs: 1, failure },
+          },
+          tx,
+        ),
+      );
+      const steps = (["starting", "connecting", "listening", "stopping"] as const).map((step) =>
+        planVoiceCheckNote({ kind: "checking", last: null, step }, tx),
+      );
+      // Every failed step has its own sentence.
+      expect(new Set(failures).size).toBe(failures.length);
+      const all = [
+        ...failures,
+        ...steps,
+        jarvisSpeech.PLAN_VOICE_LABEL,
+        jarvisSpeech.PLAN_VOICE_DETAIL,
+        jarvisSpeech.planVoiceBilling(tx),
+        jarvisSpeech.planVoiceConsent(tx),
+        jarvisSpeech.planVoiceFallback(tx),
+        jarvisSpeech.planVoiceTested(tx),
+        ...notes,
+        planVoiceCheckNote({ kind: "unsupported" }, tx),
+        planVoiceCheckNote({ kind: "failed" }, tx),
+      ];
+      expect(jarvisSpeech.PLAN_VOICE_LABEL).toBe("ChatGPT voice, on your ChatGPT plan");
+      for (const line of all) {
+        expect(line).not.toMatch(
+          /experimental|beta|studio|specwithcode|fast|speed|gpt-live|\$|\u2014/i,
+        );
+        expect(line).not.toMatch(/claude|gemini|anthropic/i);
+      }
+      // The consent names its own recipient, and says the account is whichever Codex uses.
+      expect(jarvisSpeech.planVoiceConsent(tx)).toBe(
+        "Microphone audio streams to OpenAI ChatGPT voice for the whole open session, not only during requests. Persi uses whichever ChatGPT account Codex is signed in to.",
+      );
+    });
   });
 });

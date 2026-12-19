@@ -167,6 +167,7 @@ function fakeBridge(initial: LiveAgentConfig, liveVoice = true) {
         ? ["Anthropic", ...(config.speechBackend === "openai-realtime" ? ["OpenAI"] : [])]
         : ["OpenAI"]),
     ...(liveVoice && config.speechBackend === "openai-live" ? ["OpenAI GPT-Live"] : []),
+    ...(liveVoice && config.speechBackend === "chatgpt-voice" ? ["OpenAI ChatGPT voice"] : []),
   ];
   const bridge = {
     getConfig: vi.fn(async () => ({ ok: true as const, value: config })),
@@ -210,13 +211,14 @@ function fakeBridge(initial: LiveAgentConfig, liveVoice = true) {
 
 let renderer: ReactTestRenderer;
 
-async function render(onThisMac = true, cloud?: boolean, live?: boolean) {
+async function render(onThisMac = true, cloud?: boolean, live?: boolean, plan?: boolean) {
   await act(async () => {
     renderer = create(
       <LiveAgentSettings
         onThisMac={onThisMac}
         {...(cloud === undefined ? {} : { cloud })}
         {...(live === undefined ? {} : { live })}
+        {...(plan === undefined ? {} : { plan })}
       />,
     );
   });
@@ -1137,6 +1139,102 @@ describe("LiveAgentSettings", () => {
       expect(text()).toContain("Your speech settings changed. Review them and agree again.");
       expect(button("Start").props.disabled).toBe(true);
       expect(text()).not.toContain(SECRET);
+    });
+  });
+
+  describe("ChatGPT voice", () => {
+    const PLAN_AUDIO = `${SENT} ${CHECKS} Microphone audio streams to OpenAI ChatGPT voice for the whole open session, not only during requests. Persi uses whichever ChatGPT account Codex is signed in to. Persi's own windows and password fields are never sent. Uses your ChatGPT plan's voice allowance, not an API key. Persi cannot see how much is left.`;
+    const planConsent = {
+      recipients: ["OpenAI", "OpenAI ChatGPT voice"],
+      audio: ["OpenAI ChatGPT voice"],
+      version: LIVE_AGENT_CONSENT_VERSION,
+      share: LIVE_AGENT_SHARE_SCREEN,
+    };
+    const passed = { state: "passed", version: "0.177.3", checkedAtMs: 1 };
+    const withCheck = (config: LiveAgentConfig, offered = true) => ({
+      ...fakeBridge(config, offered),
+      planVoiceCheck: vi.fn(async (_run: boolean) => ({ ok: true as const, value: passed })),
+    });
+
+    it("names its own recipient for the audio and replies, and a GPT-Live agreement does not cover it", async () => {
+      const bridge = withCheck({
+        ...configured,
+        speechBackend: "chatgpt-voice",
+        consent: {
+          recipients: ["OpenAI", "OpenAI GPT-Live"],
+          audio: ["OpenAI GPT-Live"],
+          version: LIVE_AGENT_CONSENT_VERSION,
+          share: LIVE_AGENT_SHARE_SCREEN,
+        },
+      });
+      setBridge(bridge);
+      await render(true, false, false, true);
+      expect(text()).toContain("Who receives your screen and audio");
+      expect(text()).toContain(PLAN_AUDIO);
+      expect(text()).not.toContain("Audio, Persi's own windows");
+      expect(text()).not.toContain("OpenAI API key for speech");
+      expect(text()).toContain(
+        "Off by default. Reads short replies aloud with your Mac voice. Listening pauses while it speaks.",
+      );
+      expect(button("Start").props.disabled).toBe(true);
+      await click("Agree and allow");
+      expect(bridge.saveConfig).toHaveBeenLastCalledWith({
+        expectedVersion: expect.any(Number),
+        consent: planConsent,
+      });
+      expect(button("Start").props.disabled).toBe(false);
+      // Opening Settings only reads the last check; none ran.
+      expect(bridge.planVoiceCheck).toHaveBeenCalled();
+      expect(bridge.planVoiceCheck.mock.calls.every(([run]) => run === false)).toBe(true);
+    });
+
+    it("asks to agree again when status reports consent_required despite stale cached consent", async () => {
+      const bridge = withCheck({
+        ...configured,
+        speechBackend: "chatgpt-voice",
+        consent: planConsent,
+      });
+      const baseStatus = bridge.status;
+      bridge.status = vi.fn(async () => {
+        const res = await baseStatus();
+        return res.ok
+          ? {
+              ok: true as const,
+              value: {
+                ...res.value,
+                ready: false,
+                reason: "consent_required" as const,
+                recipients: ["OpenAI", PLAN_AUDIO],
+              },
+            }
+          : res;
+      });
+      setBridge(bridge);
+      await render(true, false, false, true);
+      expect(text()).toContain("Agree and allow");
+      expect(button("Start").props.disabled).toBe(true);
+    });
+
+    it("offers no check, and asks no bridge, while Settings shows another machine", async () => {
+      const bridge = withCheck({ ...configured, speechBackend: "chatgpt-voice" });
+      setBridge(bridge);
+      // The switch on, but a remote target: the check can only run on this Mac's own app.
+      await render(false, false, false, true);
+      expect(text()).not.toContain("Check ChatGPT voice");
+      expect(bridge.planVoiceCheck).not.toHaveBeenCalled();
+      expect(bridge.getConfig).not.toHaveBeenCalled();
+    });
+
+    it("is not shown while its switch is off, and a saved choice keeps screen-only consent", async () => {
+      const bridge = withCheck(
+        { ...configured, consent: null, speechBackend: "chatgpt-voice" },
+        false,
+      );
+      setBridge(bridge);
+      await render(true, true, false, false);
+      expect(text()).not.toContain("ChatGPT voice");
+      expect(text()).toContain(SCREEN_ONLY);
+      expect(bridge.planVoiceCheck).not.toHaveBeenCalled();
     });
   });
 

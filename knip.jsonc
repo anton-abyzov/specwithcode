@@ -72,6 +72,7 @@
         "src/preview-pip-preload.ts!",
         "src/mac-permission-preload.ts!",
         "src/screen-share-preload.ts!",
+        "src/live-agent-voice-preload.ts!",
         "src/preview/Annotation.css!",
       ],
       // The injected runtime resolves Playwright by string; release tooling runs

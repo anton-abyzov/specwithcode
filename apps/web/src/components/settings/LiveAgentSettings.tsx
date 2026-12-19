@@ -10,6 +10,7 @@ import {
   LIVE_AGENT_CONSENT_VERSION,
   LIVE_AGENT_LIVE_VOICE,
   LIVE_AGENT_PERMISSION_NAMES,
+  LIVE_AGENT_PLAN_VOICE,
   LIVE_AGENT_REVEAL_PERMISSIONS,
   consentCovers,
   isAllowedBaseUrl,
@@ -87,12 +88,14 @@ import {
   hasSpeechKey,
   liveVoiceBilling,
   liveVoiceConsent,
+  planVoiceBilling,
+  planVoiceConsent,
   speechBilling,
   speechKeyFrom,
   speechKeySource,
   usesSpeechKey,
 } from "./jarvisSpeech";
-import { SpeechBackendChoice } from "./SpeechBackendChoice";
+import { SpeechBackendChoice, usePlanVoiceCheck } from "./SpeechBackendChoice";
 import { JarvisJobsGlance, type JarvisGlanceRow } from "./JarvisJobsGlance";
 import { jarvisModelRoles } from "./jarvisModelRoles";
 import { localSpeechOption, WithLocalSpeech } from "./LocalSpeechModel";
@@ -220,6 +223,8 @@ export function LiveAgentSettings(props: {
   readonly cloud?: boolean;
   /** Whether this build offers GPT-Live voice; tests set it so they do not depend on the build. */
   readonly live?: boolean;
+  /** Whether this build offers ChatGPT voice; tests set it so they do not depend on the build. */
+  readonly plan?: boolean;
 }) {
   const tx = useTx();
   const bridge = props.onThisMac ? readLiveAgentBridge() : null;
@@ -244,6 +249,7 @@ export function LiveAgentSettings(props: {
           bridge={bridge}
           cloud={props.cloud ?? LIVE_AGENT_CLOUD_SPEECH}
           live={props.live ?? LIVE_AGENT_LIVE_VOICE}
+          planVoice={props.plan ?? LIVE_AGENT_PLAN_VOICE}
         />
       )}
     </SettingsSection>
@@ -254,10 +260,12 @@ function LiveAgentControls({
   bridge,
   cloud,
   live,
+  planVoice,
 }: {
   readonly bridge: HandsBridge;
   readonly cloud: boolean;
   readonly live: boolean;
+  readonly planVoice: boolean;
 }) {
   const tx = useTx();
   // Callbacks read the translator through a ref, so a language change never reloads the bridge.
@@ -293,6 +301,8 @@ function LiveAgentControls({
   >("idle");
   const voicePractice = useVoicePractice(bridge);
   const plan = usePlanStatus(bridge, config?.provider === "codex-plan");
+  // Only reads the last ChatGPT voice check; a new one runs only from its button.
+  const planVoiceCheck = usePlanVoiceCheck(bridge, planVoice);
   // Jev's provider, key and model live in the generic settings on this Mac. A change there (the
   // Decision model section on this page) changes the recipients, the consent and whether Start
   // can work, so this page reads its status again.
@@ -317,9 +327,10 @@ function LiveAgentControls({
 
   const refreshStatus = useCallback(async () => {
     const result = await bridge.status();
-    if (!alive.current) return;
+    if (!alive.current) return null;
     setStatus(result.ok ? result.value : null);
     if (!result.ok) setError(errorText(result.error));
+    return result.ok ? result.value : null;
   }, [bridge, errorText]);
 
   const receivePermissions = useCallback((report: LiveAgentPermissionReport) => {
@@ -337,7 +348,14 @@ function LiveAgentControls({
   }, [bridge, errorText, receivePermissions]);
 
   const load = useCallback(async () => {
-    const [read] = await Promise.all([bridge.getConfig(), refreshStatus()]);
+    const [initialRead, nextStatus] = await Promise.all([bridge.getConfig(), refreshStatus()]);
+    if (!alive.current) return;
+    const read =
+      initialRead.ok &&
+      initialRead.value.consent !== null &&
+      nextStatus?.reason === "consent_required"
+        ? await bridge.getConfig()
+        : initialRead;
     if (!alive.current) return;
     if (read.ok) {
       setConfig(read.value);
@@ -663,10 +681,13 @@ function LiveAgentControls({
   }
 
   const recipients = status?.recipients ?? [];
-  const speech = speechBackendOf(config, cloud, false, live);
-  const audio = speechAudioRecipients(config, cloud, live);
+  const speech = speechBackendOf(config, cloud, false, live, planVoice);
+  const audio = speechAudioRecipients(config, cloud, live, planVoice);
   // OpenAI speech and GPT-Live also need consent that named them for the microphone audio.
-  const consented = recipients.length > 0 && consentCovers(config, recipients, audio);
+  const consented =
+    recipients.length > 0 &&
+    status?.reason !== "consent_required" &&
+    consentCovers(config, recipients, audio);
   // Replacing the model key can change the API account that pays for speech. Changing only the
   // GPT-Live model keeps the recipient and the price, so it is not a speech change.
   const saveSpeechChoice = async (patch: LiveAgentConfigPatch) => {
@@ -756,7 +777,7 @@ function LiveAgentControls({
   const buildGlanceRows = (local: boolean): readonly JarvisGlanceRow[] => {
     const [plansJob, hearsJob, speaksJob] = jarvisModelRoles(
       config,
-      { planner: modelNow, cloud, local, live },
+      { planner: modelNow, cloud, local, live, plan: planVoice },
       tx,
     );
     return [
@@ -867,6 +888,8 @@ function LiveAgentControls({
               busy={busy}
               cloud={cloud}
               live={live}
+              plan={planVoice}
+              planCheck={planVoiceCheck}
               save={saveSpeechChoice}
               extra={local ? [localSpeechOption(local, config, tx)] : []}
             />
@@ -2182,7 +2205,7 @@ export function ConsentRow(props: {
       title={
         props.speech === "openai-live"
           ? tx("Who receives your screen, audio and replies")
-          : props.speech === "openai-realtime"
+          : props.speech === "openai-realtime" || props.speech === "chatgpt-voice"
             ? tx("Who receives your screen and audio")
             : tx("Who receives your screen")
       }
@@ -2203,18 +2226,25 @@ export function ConsentRow(props: {
             ]
               .filter(Boolean)
               .join(" ")
-          : props.speech === "openai-realtime"
-            ? [
-                tx(
-                  "The microphone audio of each spoken request goes to OpenAI for speech to text. Persi's own windows and password fields are never sent.",
-                ),
-                speechBilling(tx),
-                tx("Your ChatGPT subscription does not cover transcription."),
-                props.speechKeyNote,
-              ]
-                .filter(Boolean)
-                .join(" ")
-            : tx("Audio, Persi's own windows and password fields are never sent."))
+          : props.speech === "chatgpt-voice"
+            ? // Paid by the ChatGPT plan through Codex: no key, so no key note.
+              [
+                planVoiceConsent(tx),
+                tx("Persi's own windows and password fields are never sent."),
+                planVoiceBilling(tx),
+              ].join(" ")
+            : props.speech === "openai-realtime"
+              ? [
+                  tx(
+                    "The microphone audio of each spoken request goes to OpenAI for speech to text. Persi's own windows and password fields are never sent.",
+                  ),
+                  speechBilling(tx),
+                  tx("Your ChatGPT subscription does not cover transcription."),
+                  props.speechKeyNote,
+                ]
+                  .filter(Boolean)
+                  .join(" ")
+              : tx("Audio, Persi's own windows and password fields are never sent."))
       }
     >
       <div className="grid gap-2 pb-2">

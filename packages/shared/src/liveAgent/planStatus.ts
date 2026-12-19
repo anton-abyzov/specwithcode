@@ -234,6 +234,19 @@ export function planCodexTested(version: string): boolean {
   return LIVE_AGENT_PLAN_TESTED_CODEX.includes(version);
 }
 
+/**
+ * The Codex CLI releases ChatGPT voice (route B, 1953) ran on end to end: `thread/realtime/*` over
+ * WebRTC with a ChatGPT sign-in and no API key. Separate from the planner list: 0.177.4, 0.178.0
+ * and 0.179.0 are planner-tested, not voice-tested, and 0.178.0 and 0.179.0 changed realtime voice.
+ * A release is added only after the fake app-server tests and the voice check pass on it.
+ */
+export const LIVE_AGENT_VOICE_TESTED_CODEX: readonly string[] = ["0.177.3"];
+
+/** Whether a plain Codex release is one ChatGPT voice ran on. Exact match: no patch, no pre-release. */
+export function voiceCodexTested(version: string): boolean {
+  return LIVE_AGENT_VOICE_TESTED_CODEX.includes(version);
+}
+
 /** A Codex release ("0.177.3") with an optional pre-release ("-alpha.1"). */
 const CODEX_RELEASE = /^(\d{1,9})\.(\d{1,9})\.(\d{1,9})(-[0-9A-Za-z.-]+)?$/u;
 
