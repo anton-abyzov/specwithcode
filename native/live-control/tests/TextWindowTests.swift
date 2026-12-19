@@ -151,6 +151,13 @@ struct TextWindowTests {
     window.setRequest("  open mail  ")
     window.setRequest("")
     expect(window.request == "open mail", "request trimmed; empty keeps it")
+    // "Show what Persi Jarvis heard" off: the request goes, and none shows until it is on again.
+    window.setShowsRequest(false)
+    window.setRequest("open notes")
+    expect(window.request.isEmpty, "the person's words hidden: \(window.request)")
+    window.setShowsRequest(true)
+    window.setRequest("open notes")
+    expect(window.request == "open notes", "the person's words shown again")
     window.setReply(String(repeating: "x", count: 5_000))
     expect(window.reply.count == 2_000, "reply capped")
     // Clicks on the words reach the card even though the panel never becomes key.

@@ -15,6 +15,10 @@
  * Decisions check can both have a key. OpenAI speech to text has one too, for the same reason.
  * Choosing where speech becomes text (`speechBackend`) moves a recipient, so it clears consent.
  * Changing what is shared (`share`) clears consent too: consent names the choice it was given for.
+ * GPT-Live voice (`openai-live`, 1953) can be saved only while its build switch is on. Choosing it
+ * clears consent like any speech choice, and so does changing which key pays while it is chosen.
+ * Its model (`liveModel`) moves no recipient, so changing only the model keeps consent. The
+ * default model is saved as no model at all, and a model is kept only beside `openai-live`.
  *
  * The safety check follows the planner until someone picks one: OpenAI Decisions for an OpenAI
  * planner when the team rules allow its model, else Same model (`defaultDecider`). The file marks
@@ -39,7 +43,15 @@
  */
 import {
   LIVE_AGENT_DEFAULT_CONFIG,
+  LIVE_AGENT_LIVE_DEFAULT_MODEL,
+  LIVE_AGENT_LIVE_TEAM_RULE,
+  LIVE_AGENT_LIVE_VOICE,
+  LIVE_AGENT_LIVE_VOICE_BACKEND,
   LIVE_AGENT_SHARE_SCREEN,
+  liveModelOf,
+  speechBackendOf,
+  type LiveAgentLiveModel,
+  type LiveAgentVoiceFallbackReason,
   isLiveAgentShare,
   sameLiveAgentShare,
   defaultDecider,
@@ -57,6 +69,11 @@ import {
 } from "@specweave-studio/shared/liveAgent/modelRoutes";
 import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
 import { LIVE_AGENT_PLAN_DEFAULT_MODEL } from "@specweave-studio/shared/liveAgent/planStatus";
+import {
+  teamRulesModelAllowed,
+  teamRulesProviderAllowed,
+  type TeamRulesState,
+} from "@specweave-studio/shared/teamRules";
 import * as Context from "effect/Context";
 import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
@@ -70,6 +87,7 @@ import * as Semaphore from "effect/Semaphore";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
+import { LiveAgentLiveVoice } from "./LiveAgentLiveVoice.ts";
 
 /** The planner's key slots: `<name>.a` and `<name>.b`. */
 export const LIVE_AGENT_KEY_SECRET = "live-agent-api-key";
@@ -280,15 +298,32 @@ const PRICE_FIELDS = ["provider", "baseUrl", "model"] as const;
  * The config after a patch, or null when the patch cannot apply. Pure. With `followDefault` (no
  * check was ever picked and the patch picks none), the check follows `defaultDecider`.
  */
+/**
+ * "Show what Persi Jarvis heard" is saved only when off: on is the default, and a build from before
+ * the setting refuses a settings file that names it, and would lose every other setting with it.
+ */
+const heardSaved = (config: Stored): Stored => {
+  if (config.showHeard !== true) return config;
+  const { showHeard: _on, ...shown } = config;
+  return shown;
+};
+
 export function applyPatch(
   current: Stored,
   patch: LiveAgentConfigPatch,
   followDefault: { readonly decisionsAllowed: boolean } | null = null,
+  /** Whether GPT-Live voice is offered (`LiveAgentLiveVoice`); while off it cannot be saved. */
+  liveVoice: boolean = LIVE_AGENT_LIVE_VOICE,
 ): Stored | null {
   if (patch.expectedVersion !== undefined && patch.expectedVersion !== current.version) return null;
+  if (
+    !liveVoice &&
+    (patch.speechBackend === LIVE_AGENT_LIVE_VOICE_BACKEND || patch.liveModel !== undefined)
+  )
+    return null;
   // Display only: nothing else moves, not even a check that follows its default, and the version
   // stays, so no grant or consent depends on it.
-  if (isDisplayOnlyPatch(patch)) return { ...current, ...patch };
+  if (isDisplayOnlyPatch(patch)) return heardSaved({ ...current, ...patch });
   if (Object.hasOwn(patch, "share") && !isLiveAgentShare(patch.share)) return null;
   const {
     apiKey: _apiKey,
@@ -305,7 +340,7 @@ export function applyPatch(
     fields.provider === "codex-plan" &&
     current.provider !== "codex-plan" &&
     fields.model === undefined;
-  const merged: Stored = {
+  const merged: Stored = heardSaved({
     ...current,
     ...fields,
     ...(toPlan ? { model: LIVE_AGENT_PLAN_DEFAULT_MODEL } : {}),
@@ -318,11 +353,20 @@ export function applyPatch(
       : {}),
     mode: "act",
     version: current.version + 1,
-  };
+  });
   // The recognizer on this Mac is saved as no choice at all: a build from before speech choices
   // refuses a settings file that names one, and would lose every other setting with it.
   const { speechBackend, ...onThisMac } = merged;
-  const next: Stored = speechBackend === "apple" ? onThisMac : merged;
+  const spoken: Stored = speechBackend === "apple" ? onThisMac : merged;
+  // The default model, or any model beside another choice, is saved as none: a build from before
+  // GPT-Live refuses a settings file that names one. Picking a model again is one click.
+  const { liveModel, ...noModel } = spoken;
+  const next: Stored =
+    liveModel === undefined ||
+    liveModel === LIVE_AGENT_LIVE_DEFAULT_MODEL ||
+    spoken.speechBackend !== LIVE_AGENT_LIVE_VOICE_BACKEND
+      ? noModel
+      : spoken;
   const decided =
     followDefault !== null &&
     patch.decider === undefined &&
@@ -365,6 +409,34 @@ export function applyPatch(
     : checked;
 }
 
+/**
+ * Whether GPT-Live voice may serve a turn for this config, before the key, consent and spend are
+ * checked: the GPT-Live model to run, or why the turn falls back to the recognizer on this Mac.
+ * Null: GPT-Live is not the choice (or not offered), so nothing about it applies. Pure; the voice
+ * service asks it for every session it would open.
+ */
+export function liveVoiceChoice(
+  config: Pick<LiveAgentConfig, "speechBackend" | "liveModel">,
+  liveVoice: boolean,
+  rules: TeamRulesState,
+):
+  | { readonly model: LiveAgentLiveModel }
+  | { readonly fallback: Extract<LiveAgentVoiceFallbackReason, "not_built" | "team_rules"> }
+  | null {
+  if (config.speechBackend !== LIVE_AGENT_LIVE_VOICE_BACKEND) return null;
+  if (speechBackendOf(config, false, false, liveVoice) !== LIVE_AGENT_LIVE_VOICE_BACKEND)
+    return { fallback: "not_built" };
+  const model = liveModelOf(config);
+  // The team rule that turns GPT-Live off for the phone turns it off here too, and so does a
+  // model list that leaves this model out.
+  if (
+    !teamRulesProviderAllowed(rules, LIVE_AGENT_LIVE_TEAM_RULE) ||
+    !teamRulesModelAllowed(rules, model)
+  )
+    return { fallback: "team_rules" };
+  return { model };
+}
+
 export class LiveAgentConfigStore extends Context.Service<
   LiveAgentConfigStore,
   {
@@ -389,9 +461,10 @@ export class LiveAgentConfigStore extends Context.Service<
       config: LiveAgentConfig,
     ) => Effect.Effect<Redacted.Redacted<string> | null>;
     /**
-     * The OpenAI key for real-time transcription: its own slot, else the OpenAI key saved for the
-     * model (also once the model moved to a plan), else the one saved for safety checks. Never
-     * another endpoint's key. Only the speech secret route reads it.
+     * The OpenAI key for speech (real-time transcription and GPT-Live voice): its own slot, else
+     * the OpenAI key saved for the model (also once the model moved to a plan), else the one saved
+     * for safety checks. Never another endpoint's key, and never the phone's voice key. Only the
+     * speech secret route and the voice service read it.
      */
     readonly speechKey: (
       config: LiveAgentConfig,
@@ -407,6 +480,7 @@ const make = Effect.gen(function* () {
   const { stateDir } = yield* ServerConfig.ServerConfig;
   const file = path.join(stateDir, LIVE_AGENT_CONFIG_FILE);
   const lock = yield* Semaphore.make(1);
+  const liveVoice = yield* LiveAgentLiveVoice;
   let cached: Published | null = null;
   // Setup holds one unsaved choice per route, so probing a second route keeps the first.
   const drafts = new Map<ReturnType<typeof compatibleRouteId>, LiveAgentVisionCheck>();
@@ -433,9 +507,12 @@ const make = Effect.gen(function* () {
    * own key, or the model's while the model is OpenAI). A key that only pays from M3-06 on was
    * never named on the consent page, so that consent is asked for again once, with the key named.
    */
+  const usesOpenAISpeechKey = (backend: LiveAgentConfig["speechBackend"]) =>
+    backend === "openai-realtime" || backend === LIVE_AGENT_LIVE_VOICE_BACKEND;
+
   const agreedOnLoad = (read: Published) =>
     Effect.gen(function* () {
-      if (read.stored.speechBackend !== "openai-realtime" || read.stored.consent === null)
+      if (!usesOpenAISpeechKey(read.stored.speechBackend) || read.stored.consent === null)
         return { ...read, speechAgreed: null };
       const payer = yield* speechPayer(read);
       const agreed =
@@ -534,7 +611,7 @@ const make = Effect.gen(function* () {
   const speechKeyFor = (published: Published) =>
     Effect.map(speechKeyWithSource(published), (found) =>
       found === null ||
-      (published.stored.speechBackend === "openai-realtime" &&
+      (usesOpenAISpeechKey(published.stored.speechBackend) &&
         payerOf(published, found) !== published.speechAgreed)
         ? null
         : found.key,
@@ -626,6 +703,7 @@ const make = Effect.gen(function* () {
             current.stored,
             patch,
             current.deciderChosen ? null : { decisionsAllowed: context.decisionsAllowed === true },
+            liveVoice,
           );
           if (next === null) return yield* new LiveAgentConfigError({ reason: "invalid" });
           // A setup draft can disappear on restart or be replaced by another check. Check the
@@ -672,13 +750,13 @@ const make = Effect.gen(function* () {
           // saved OpenAI key can pay, so the payer is compared, not the keys the patch names:
           // another payer under the agreement made for the one before asks again.
           const payer =
-            next.speechBackend === "openai-realtime" && next.consent !== null
+            usesOpenAISpeechKey(next.speechBackend) && next.consent !== null
               ? yield* speechPayer({ ...current, stored: next, refs })
               : null;
           // New consent covers the payer the client named; a client that was not shown the
           // payer (an older desktop) agrees only to a key that paid on 1.3.8 too.
           const kept =
-            next.speechBackend !== "openai-realtime" ||
+            !usesOpenAISpeechKey(next.speechBackend) ||
             next.consent === null ||
             (patch.consent !== undefined
               ? context.keySources === true || paidBefore(payer, next.provider)

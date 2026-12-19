@@ -6,49 +6,12 @@ import * as Redacted from "effect/Redacted";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
-import { makeSocketGptLive, sessionStartEvent } from "./gptLivePort.ts";
+import { fakeSocketPort } from "./gptLive.testkit.ts";
+import { sessionStartEvent } from "./gptLivePort.ts";
 
 const KEY = "sk-test-voice-0000000000000000000000";
 
-/** A WebSocket the test drives by hand. */
-class FakeSocket {
-  readonly sent: Array<Record<string, unknown>> = [];
-  readyState = 0;
-  closed = false;
-  private readonly listeners = new Map<string, Array<(event: { data?: unknown }) => void>>();
-  readonly url: string;
-  readonly headers: Record<string, string>;
-  constructor(url: string, headers: Record<string, string>) {
-    this.url = url;
-    this.headers = headers;
-  }
-  addEventListener(type: string, listener: (event: { data?: unknown }) => void) {
-    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
-  }
-  send(text: string) {
-    this.sent.push(JSON.parse(text) as Record<string, unknown>);
-  }
-  close() {
-    this.closed = true;
-    this.readyState = 3;
-  }
-  emit(type: string, data?: unknown) {
-    if (type === "open") this.readyState = 1;
-    for (const listener of this.listeners.get(type) ?? []) {
-      listener(data === undefined ? {} : { data: JSON.stringify(data) });
-    }
-  }
-}
-
-const portWith = () => {
-  const sockets: Array<FakeSocket> = [];
-  const port = makeSocketGptLive((url, headers) => {
-    const socket = new FakeSocket(url, headers);
-    sockets.push(socket);
-    return socket as unknown as WebSocket;
-  });
-  return { port, sockets };
-};
+const portWith = fakeSocketPort;
 
 const session = { instructions: "Be brief.", history: [{ role: "user" as const, text: "Hi" }] };
 
@@ -107,6 +70,31 @@ describe("the GPT-Live WebSocket port", () => {
         }),
       );
       expect(sockets[0]!.closed).toBe(true);
+    }),
+  );
+
+  it.effect("starts the model the session names, and the phone's model when it names none", () =>
+    Effect.gen(function* () {
+      const { port, sockets } = portWith();
+      for (const model of [undefined, "gpt-live-1.2"] as const) {
+        const cancel = new AbortController();
+        const connecting = yield* Effect.forkChild(
+          Effect.scoped(
+            port.connect({
+              key: Redacted.make(KEY),
+              session: model === undefined ? session : { ...session, model },
+              cancel: cancel.signal,
+            }),
+          ),
+        );
+        yield* Effect.yieldNow;
+        sockets.at(-1)!.emit("open");
+        cancel.abort();
+        yield* Fiber.await(connecting);
+      }
+      expect(
+        sockets.map((socket) => (socket.sent[0]?.session as { model?: string }).model),
+      ).toEqual(["gpt-live-1.1", "gpt-live-1.2"]);
     }),
   );
 

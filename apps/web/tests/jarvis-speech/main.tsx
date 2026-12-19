@@ -2,11 +2,13 @@
 //   ?state=<a key of STATES>&theme=light|dark
 //   &localmodel=<a key of LOCAL_MODEL_STATES in ../hands-welcome/localSpeech.tsx>   the local
 //   model offered too, in that state; &localsaved=1 starts with it as the saved choice
+// The `live-*` states force the GPT-Live voice switch on, as a build that offers it would.
 // The real row sits in the Persi Jarvis section, beside Speak replies.
 // Saves patch the config in memory the way the server does: a key is only reported as saved.
 import { LIVE_AGENT_SETTINGS_LABEL } from "@specweave-studio/shared/liveAgent/names";
 import {
   LIVE_AGENT_DEFAULT_CONFIG,
+  speechAudioRecipients,
   speechBackendOf,
   type LiveAgentConfig,
   type LiveAgentConfigPatch,
@@ -33,7 +35,11 @@ const base: LiveAgentConfig = {
   hasKey: false,
 };
 const openai = { speechBackend: "openai-realtime" } as const;
-const STATES: Record<string, { cloud: boolean; config: LiveAgentConfig; consent?: true }> = {
+const live = { speechBackend: "openai-live" } as const;
+const STATES: Record<
+  string,
+  { cloud: boolean; live?: true; config: LiveAgentConfig; consent?: true }
+> = {
   "flag-off": { cloud: false, config: { ...base, ...openai, hasKey: true } },
   "on-this-mac": { cloud: true, config: base },
   "on-this-mac-saved-key": { cloud: true, config: { ...base, hasSpeechKey: true } },
@@ -48,6 +54,14 @@ const STATES: Record<string, { cloud: boolean; config: LiveAgentConfig; consent?
   // The consent row below, after the speech choice cleared an earlier agreement.
   "consent-on-this-mac": { cloud: true, config: { ...base, hasKey: true }, consent: true },
   "consent-openai": { cloud: true, config: { ...base, ...openai, hasKey: true }, consent: true },
+  "live-on-this-mac": { cloud: true, live: true, config: base },
+  "live-voice": { cloud: true, live: true, config: { ...base, ...live, hasKey: true } },
+  "consent-live": {
+    cloud: true,
+    live: true,
+    config: { ...base, ...live, hasKey: true },
+    consent: true,
+  },
 };
 const picked = STATES[params.get("state") ?? "on-this-mac"] ?? STATES["on-this-mac"]!;
 const chosen =
@@ -82,17 +96,24 @@ function Page() {
               busy={false}
               save={save}
               cloud={chosen.cloud}
+              live={chosen.live === true}
               extra={local ? [localSpeechOption(local, config, tx)] : []}
             />
           )}
         </WithLocalSpeech>
         {chosen.consent ? (
           <ConsentRow
-            recipients={["OpenAI"]}
+            recipients={[
+              "OpenAI",
+              ...speechAudioRecipients(config, chosen.cloud, chosen.live === true),
+            ]}
             consented={false}
             changed
-            speechChanged={speechBackendOf(config, chosen.cloud) === "openai-realtime"}
-            speech={speechBackendOf(config, chosen.cloud)}
+            speechChanged={
+              speechBackendOf(config, chosen.cloud, false, chosen.live === true) !== "apple"
+            }
+            speech={speechBackendOf(config, chosen.cloud, false, chosen.live === true)}
+            audio={speechAudioRecipients(config, chosen.cloud, chosen.live === true)}
             statusRead
             disabled={false}
             onRetry={() => undefined}

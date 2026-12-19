@@ -1,5 +1,7 @@
 import {
   LIVE_AGENT_CLOUD_SPEECH,
+  LIVE_AGENT_LIVE_VOICE,
+  LIVE_AGENT_LIVE_VOICE_BACKEND,
   speechBackendOf,
   type LiveAgentConfig,
   type LiveAgentConfigPatch,
@@ -11,10 +13,14 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import {
   hasSpeechKey,
+  LIVE_VOICE_DETAIL,
+  LIVE_VOICE_LABEL,
+  liveVoiceBilling,
   OPENAI_SPEECH_DETAIL,
   OPENAI_SPEECH_LABEL,
   speechBilling,
   speechKeySource,
+  usesSpeechKey,
 } from "./jarvisSpeech";
 import {
   localSpeechListModel,
@@ -32,15 +38,18 @@ export function JarvisSpeechSetup({
   local,
   busy,
   save,
+  live = LIVE_AGENT_LIVE_VOICE,
 }: {
   config: LiveAgentConfig;
   local: LocalSpeechModel | null;
   busy: boolean;
   save: (patch: LiveAgentConfigPatch) => void;
+  /** Whether this build offers GPT-Live voice; tests set it so they do not depend on the build. */
+  live?: boolean;
 }) {
   const tx = useTx();
   const [draft, setDraft] = useState("");
-  const backend = speechBackendOf(config, LIVE_AGENT_CLOUD_SPEECH, !!local);
+  const backend = speechBackendOf(config, LIVE_AGENT_CLOUD_SPEECH, !!local, live);
   const missing = local && localSpeechMissing(config, local);
   const models: SpeechModel[] = [MAC_SPEECH_MODEL];
   if (local) models.push(localSpeechListModel(local, tx));
@@ -54,6 +63,17 @@ export function JarvisSpeechSetup({
       note: speechBilling(tx),
     });
   }
+  if (live) {
+    // Its model is picked in Settings > Persi Jarvis; the default is the recommended one.
+    models.push({
+      id: LIVE_AGENT_LIVE_VOICE_BACKEND,
+      kind: "cloud",
+      state: "ready",
+      name: LIVE_VOICE_LABEL,
+      detail: LIVE_VOICE_DETAIL,
+      note: liveVoiceBilling(tx),
+    });
+  }
   return (
     <>
       <SpeechModelList
@@ -64,7 +84,12 @@ export function JarvisSpeechSetup({
         onUse={(id) => {
           setDraft("");
           if (id === MAC_SPEECH_MODEL.id) save({ speechBackend: "apple" });
-          else if (id === "openai-realtime" || id === "parakeet-v3") save({ speechBackend: id });
+          else if (
+            id === "openai-realtime" ||
+            id === "parakeet-v3" ||
+            (live && id === LIVE_AGENT_LIVE_VOICE_BACKEND)
+          )
+            save({ speechBackend: id });
         }}
         onDownload={() => local && retryLocalSpeech(local)}
         onCancel={() => local?.cancel()}
@@ -73,7 +98,7 @@ export function JarvisSpeechSetup({
       {local && local.failure !== null && local.status !== null && (
         <p className="text-xs text-error-foreground">{local.failure}</p>
       )}
-      {backend === "openai-realtime" && (
+      {usesSpeechKey(backend) && (
         <>
           <p className="text-sm text-muted-foreground">{speechKeySource(config, tx)}</p>
           <SpeechKeyWhy config={config} />

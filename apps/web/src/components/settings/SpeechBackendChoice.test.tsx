@@ -68,13 +68,17 @@ const NO_KEY_LINE =
 // The fallback and price lines name what really happens and the setting the cap really has.
 const FALLBACK_LINE =
   "When OpenAI cannot transcribe a request, Persi Jarvis uses speech recognition on this Mac for that request and shows a note.";
+const LIVE_PRICE_LINE =
+  "$0.05 a minute while the session is open, billed to your OpenAI API key, not your ChatGPT plan. It counts toward the spend cap per session.";
+const LIVE_FALLBACK_LINE =
+  "When GPT-Live cannot run, Persi Jarvis uses speech recognition and the voice on this Mac for the rest of the session and shows a note.";
 const PRICE_LINE =
   "An OpenAI API key is required. Audio costs $0.017 per minute, outside the session cap.";
 
 let renderer: ReactTestRenderer;
 
 /** Renders the row over an in-memory config that a save patches, as the server would. */
-async function render(initial: Partial<LiveAgentConfig>, cloud: boolean) {
+async function render(initial: Partial<LiveAgentConfig>, cloud: boolean, live = false) {
   const save = vi.fn(async (_patch: LiveAgentConfigPatch) => true);
   function Harness() {
     const [config, setConfig] = useState<LiveAgentConfig>({
@@ -86,6 +90,7 @@ async function render(initial: Partial<LiveAgentConfig>, cloud: boolean) {
         config={config}
         busy={false}
         cloud={cloud}
+        live={live}
         save={async (patch) => {
           await save(patch);
           const { speechApiKey, ...rest } = patch;
@@ -108,7 +113,13 @@ async function render(initial: Partial<LiveAgentConfig>, cloud: boolean) {
 const text = () => JSON.stringify(renderer.toJSON());
 const hosts = (match: (node: ReactTestInstance) => boolean) =>
   renderer.root.findAll((node) => typeof node.type === "string" && match(node));
-const group = () => hosts((node) => node.props.role === "radiogroup")[0]!;
+const groupNamed = (label: string) =>
+  hosts((node) => node.props.role === "radiogroup" && node.props["aria-label"] === label)[0];
+const group = () => groupNamed("Speech to text")!;
+const radios = (label: string) =>
+  groupNamed(label)!
+    .findAll((node) => typeof node.props["data-radio"] === "string")
+    .map((node) => node.props["data-radio"] as string);
 const choose = (value: string) => act(async () => group().props["data-change"](value));
 const click = (label: string) =>
   act(async () =>
@@ -162,7 +173,11 @@ describe("SpeechBackendChoice", () => {
 
   // M3-06: on the plan, a saved OpenAI key is named as the one that pays, never asked for again.
   it("names a borrowed OpenAI key on the plan and what removing speech's own key does", async () => {
-    const plan = { speechBackend: "openai-realtime", provider: "codex-plan", hasKey: false } as const;
+    const plan = {
+      speechBackend: "openai-realtime",
+      provider: "codex-plan",
+      hasKey: false,
+    } as const;
     await render({ ...plan, hasDecisionsKey: true, speechKeyFrom: "decisions" }, true);
     expect(text()).toContain("Uses the OpenAI API key saved for safety checks.");
     expect(text()).toContain("No separate key saved");
@@ -244,5 +259,50 @@ describe("SpeechBackendChoice", () => {
     await click("Remove");
     expect(save).toHaveBeenLastCalledWith({ speechApiKey: "" });
     expect(text()).toContain("No key saved");
+  });
+
+  it("hides GPT-Live voice while its switch is off, and a saved choice reads as this Mac", async () => {
+    await render({ speechBackend: "openai-live", liveModel: "gpt-live-1.1" }, true, false);
+    expect(radios("Speech to text")).toEqual(["apple", "openai-realtime"]);
+    expect(group().props["data-value"]).toBe("apple");
+    expect(groupNamed("GPT-Live model")).toBeUndefined();
+    expect(text()).not.toContain("GPT-Live voice");
+    expect(text()).not.toContain("$0.05");
+    // With no other choice offered either, the row only says where speech runs.
+    await render({ speechBackend: "openai-live" }, false, false);
+    expect(hosts((node) => node.props.role === "radiogroup")).toHaveLength(0);
+    expect(text()).not.toContain("GPT-Live");
+  });
+
+  it("offers GPT-Live voice with its price only by its own option, and keeps this Mac the default", async () => {
+    const save = await render({ provider: "anthropic", hasKey: true }, true, true);
+    expect(radios("Speech to text")).toEqual(["apple", "openai-realtime", "openai-live"]);
+    expect(group().props["data-value"]).toBe("apple");
+    expect(text()).toContain("GPT-Live voice");
+    expect(text()).toContain(
+      "OpenAI GPT-Live listens to you. With Speak replies on, it also speaks Persi's answers. Persi still plans and acts.",
+    );
+    expect(text()).toContain(LIVE_PRICE_LINE);
+    expect(groupNamed("GPT-Live model")).toBeUndefined();
+    expect(save).not.toHaveBeenCalled();
+    await choose("openai-live");
+    expect(save).toHaveBeenCalledExactlyOnceWith({ speechBackend: "openai-live" });
+    expect(group().props["data-value"]).toBe("openai-live");
+    expect(text()).toContain("OpenAI API key for speech");
+    expect(text()).toContain(NO_KEY_LINE);
+    expect(text()).toContain("OpenAI bills at least 15 seconds of every session.");
+    expect(text()).toContain(LIVE_FALLBACK_LINE);
+    expect(text()).not.toContain(FALLBACK_LINE);
+    // Speak replies is off by default: GPT-Live then only listens. The row says so and offers it,
+    // and nothing turns it on but that click.
+    expect(text()).toContain("Speak replies is off, so GPT-Live only listens.");
+    expect(save).toHaveBeenCalledTimes(1);
+    await click("Turn on Speak replies");
+    expect(save).toHaveBeenLastCalledWith({ speak: true });
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(text()).not.toContain("Turn on Speak replies");
+    expect(text()).not.toContain("Speak replies is off");
+    // No speed claim: the measurement does not back one.
+    expect(text()).not.toMatch(/fast|speed|experimental|beta/i);
   });
 });

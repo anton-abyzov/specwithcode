@@ -114,7 +114,12 @@ export function replyTimeoutMs(request: HelperRequestBody): number {
     case "showInput":
     case "recordable":
     case "textWindow":
+    case "heard":
     case "speechKey":
+    // Capability `liveVoice`: the helper queues a reply chunk or drops its queue and answers at
+    // once; the desktop sends one chunk at a time, so a missing answer is a stuck helper.
+    case "voicePlay":
+    case "voiceStop":
       return 2_000;
     case "cancel":
       // The helper answers after the input in flight ends; an Accessibility action may wait 1 s.

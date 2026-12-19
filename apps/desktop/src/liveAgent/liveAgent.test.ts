@@ -104,6 +104,16 @@ const {
   speechUnavailableText,
 } = await import("./LiveAgentSession.ts");
 const { RecentTargets, targetOf: followUpTarget } = await import("./liveAgentFollowUp.ts");
+const {
+  VoiceRelay,
+  VOICE_FINAL_WAIT_MS,
+  VOICE_LINE_WAIT_MS,
+  VOICE_OPEN_WAIT_MS,
+  VOICE_SLOW_TEXT,
+  voiceFallbackText,
+  isLateWords,
+} = await import("./liveAgentVoice.ts");
+const { LIVE_VOICE_HELPER_TEXT } = await import("./LiveAgentSession.ts");
 type HelperRequestBody = import("./LiveAgentPipe.ts").HelperRequestBody;
 type LoopGrants = import("./liveAgentLoop.ts").LoopGrants;
 type LoopServer = import("./liveAgentLoop.ts").LoopServer;
@@ -355,6 +365,21 @@ describe("the helper pipe", () => {
     },
   );
 
+  it("sends GPT-Live reply audio at once while a spoken line is still open (1953)", async () => {
+    const r = pipeRig();
+    let said = false;
+    const say = r.pipe.request({ op: "say", text: "Opening it.", speak: true }).then(() => {
+      said = true;
+    });
+    const play = r.pipe.request({ op: "voicePlay", seq: 1, pcm: "AAAAAAAAAAA=" });
+    expect(r.written.map((line) => JSON.parse(line).op)).toEqual(["say", "voicePlay"]);
+    r.socket.push(encodeHelperMessage({ id: 2, op: "voicePlay", ok: true })!);
+    await expect(play).resolves.toMatchObject({ ok: true });
+    expect(said).toBe(false);
+    r.socket.push(encodeHelperMessage({ id: 1, op: "say", spoken: true, t: 5 })!);
+    await say;
+  });
+
   it("applies a release only to input sent before that cancellation", async () => {
     const r = pipeRig();
     const first = r.pipe.request(keyAct);
@@ -489,7 +514,11 @@ const defaults: Record<HelperReplyOp, Answer> = {
   showInput: () => ({ shown: true }),
   recordable: (body) => ({ on: body.op === "recordable" && body.on }),
   textWindow: (body) => ({ visible: body.op === "textWindow" && body.visible }),
+  heard: (body) => ({ visible: body.op === "heard" && body.visible }),
   speechKey: () => ({ error: "unsupported" }),
+  // Capability `liveVoice`: a helper that has it queues reply audio and stops it at once.
+  voicePlay: () => ({ ok: true }),
+  voiceStop: () => ({ ok: true }),
   labels: () => ({ error: "unsupported" }),
 };
 
@@ -512,6 +541,8 @@ function loopRig(
 ) {
   const clock = { now: 1_000 };
   const sent: HelperRequestBody[] = [];
+  /** Every line said, with what it reports: a GPT-Live voice may reword only a `result`. */
+  const spoken: { text: string; kind: string | undefined }[] = [];
   const states: LiveAgentState[] = [];
   const labels: string[] = [];
   /** Every state sent to the pill with its label and when, so a label can be read per state. */
@@ -537,8 +568,9 @@ function loopRig(
   const loop = new LiveAgentLoop(
     {
       helper: {
-        request: (body) => {
+        request: (body, say) => {
           sent.push(body);
+          if (body.op === "say") spoken.push({ text: body.text, kind: say?.kind });
           const answer = options.answers?.[body.op] ?? defaults[body.op];
           return Promise.resolve(answer(body)).then(
             (value) => ({ id: sent.length, op: body.op, ...value }) as never,
@@ -595,6 +627,7 @@ function loopRig(
     loop,
     clock,
     sent,
+    spoken,
     states,
     labels,
     shown,
@@ -1460,6 +1493,20 @@ describe("the turn loop", () => {
       expect(r.sent.filter((x) => x.op === "say")).toMatchObject([{ text: NOTHING_DONE_TEXT }]);
       expect(r.count("act")).toBe(0);
     }
+  });
+
+  it("says what blocks an action that did not happen in Persi's words, never GPT-Live's", async () => {
+    const r = loopRig("act", {
+      answers: { observe: () => frameBody({ controlsComplete: false }) },
+      turns: [stream('say "The Edit button is greyed out."\ndone\n')],
+    });
+    r.typed("click Edit");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    // A said line is the answer: no corrective turn, and nothing was pressed.
+    expect(r.server.turn).toHaveBeenCalledTimes(1);
+    expect(r.count("act")).toBe(0);
+    expect(r.rows[0]).toMatchObject({ outcome: "asked" });
+    expect(r.spoken).toEqual([{ text: "The Edit button is greyed out.", kind: "exact" }]);
   });
   it("falls through to vision for a descriptive target absent from a partial control list", async () => {
     const r = loopRig("act", {
@@ -2553,6 +2600,9 @@ describe("review round 1 fixes in the turn loop", () => {
     expect(r.rows[0]).toMatchObject({ outcome: "done" });
     expect(says(r).join(" ")).toContain(SCROLL_END_TEXT);
     expect(says(r).join(" ")).not.toContain("not sure");
+    // "Nothing more to scroll" reports less than asked: GPT-Live never rewords it.
+    expect(r.spoken.find((line) => line.text === SCROLL_END_TEXT)?.kind).toBe("exact");
+    expect(r.spoken.find((line) => line.text === "Scrolled down.")?.kind).toBe("result");
   });
 
   it("joins scrolls in a row at one point into one scroll with one proof (t98)", async () => {
@@ -6580,7 +6630,12 @@ function helperWire(
           reply({ id: request.id, op: "recordable", on: request.on });
         if (request.op === "textWindow")
           reply({ id: request.id, op: "textWindow", visible: request.visible });
+        if (request.op === "heard")
+          reply({ id: request.id, op: "heard", visible: request.visible });
         if (request.op === "speechKey") reply({ id: request.id, op: "speechKey", ok: true });
+        if (request.op === "voicePlay") reply({ id: request.id, op: "voicePlay", ok: true });
+        if (request.op === "voiceStop") reply({ id: request.id, op: "voiceStop", ok: true });
+        if (request.op === "say") reply({ id: request.id, op: "say", spoken: false, t: 1 });
         if (request.op === "showInput") reply({ id: request.id, op: "showInput", shown: true });
         // A request the person makes as the panel appears can share a read with the reply.
         if (request.op === "start")
@@ -7079,22 +7134,25 @@ describe("a session on this Mac", () => {
   it.each([
     ["held", "Control+Alt+H", "Control+Alt+H"],
     ["taken by another app", null, null],
-  ])("names the talk shortcut in start only while this app holds it (%s)", async (_, held, sent) => {
-    wire = helperWire(cancel.promise, undefined, granted, { capabilities: ["talkShortcut"] });
-    child.stdio[3] = wire.socket;
-    const sessions = new LiveAgentSessions({
-      host: mac,
-      server: server as never,
-      notify,
-      record: () => undefined,
-      talkShortcut: () => held,
-    });
-    expect((await sessions.startForPanel()).ok).toBe(true);
-    const start = wire.received.find((r) => r.op === "start") as Record<string, unknown>;
-    expect(start.talkShortcut).toBe(sent ?? undefined);
-    sessions.stop();
-    cancel.resolve();
-  });
+  ])(
+    "names the talk shortcut in start only while this app holds it (%s)",
+    async (_, held, sent) => {
+      wire = helperWire(cancel.promise, undefined, granted, { capabilities: ["talkShortcut"] });
+      child.stdio[3] = wire.socket;
+      const sessions = new LiveAgentSessions({
+        host: mac,
+        server: server as never,
+        notify,
+        record: () => undefined,
+        talkShortcut: () => held,
+      });
+      expect((await sessions.startForPanel()).ok).toBe(true);
+      const start = wire.received.find((r) => r.op === "start") as Record<string, unknown>;
+      expect(start.talkShortcut).toBe(sent ?? undefined);
+      sessions.stop();
+      cancel.resolve();
+    },
+  );
 
   it("forgets a queued turn if Stop wins the grant race", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -7119,23 +7177,26 @@ describe("a session on this Mac", () => {
     [1, 1],
     [2, 0],
     [3, 1],
-  ])("keeps the parity of %i shortcut presses before the panel attaches", async (presses, listens) => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    const grant = Promise.withResolvers<Awaited<ReturnType<typeof server.startSession>>>();
-    server.startSession.mockReturnValueOnce(grant.promise);
-    const sessions = new LiveAgentSessions({
-      host: mac,
-      server: server as never,
-      notify,
-      record: () => undefined,
-    });
-    expect((await sessions.start()).ok).toBe(true);
-    for (let i = 0; i < presses; i++) await sessions.listen(true, true);
-    grant.resolve(await server.startSession());
-    await flush();
-    expect(wire.ops().filter((op) => op === "listen")).toHaveLength(listens);
-    sessions.stop();
-  });
+  ])(
+    "keeps the parity of %i shortcut presses before the panel attaches",
+    async (presses, listens) => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const grant = Promise.withResolvers<Awaited<ReturnType<typeof server.startSession>>>();
+      server.startSession.mockReturnValueOnce(grant.promise);
+      const sessions = new LiveAgentSessions({
+        host: mac,
+        server: server as never,
+        notify,
+        record: () => undefined,
+      });
+      expect((await sessions.start()).ok).toBe(true);
+      for (let i = 0; i < presses; i++) await sessions.listen(true, true);
+      grant.resolve(await server.startSession());
+      await flush();
+      expect(wire.ops().filter((op) => op === "listen")).toHaveLength(listens);
+      sessions.stop();
+    },
+  );
 
   it("waits for the grant and panel before opening a single turn", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -7678,6 +7739,50 @@ describe("a session on this Mac", () => {
     expect(notify).toHaveBeenCalledWith(SETTINGS_CHANGED);
     expect(wire.ops().at(-1)).toBe("cancel");
     cancel.resolve();
+  });
+
+  it("hides the person's words in the bubble when Show what Persi Jarvis heard is off, and nothing else changes", async () => {
+    wire = helperWire(cancel.promise, undefined, granted, { capabilities: ["heard"] });
+    child.stdio[3] = wire.socket;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    server.turn.mockImplementation((_request: unknown, signal: AbortSignal, onChunk: never) =>
+      stream("say: Hello.")(onChunk, signal),
+    );
+    const sessions = new LiveAgentSessions({
+      host: mac,
+      server: server as never,
+      notify,
+      record: () => undefined,
+    });
+    expect(await sessions.start()).toEqual({ ok: true, value: { state: "started" } });
+    await flush();
+    // A config saved before the setting existed shows them.
+    const heard = () =>
+      wire.received.flatMap((request) => (request.op === "heard" ? [request.visible] : []));
+    expect(heard()).toEqual([true]);
+    // Off in Settings: applied at once, and the session goes on (display only, same consent).
+    sessions.configSaved({ ...config, showHeard: false });
+    await flush();
+    expect(heard()).toEqual([true, false]);
+    expect(sessions.running).toBe(true);
+    expect(notify).not.toHaveBeenCalledWith(SETTINGS_CHANGED);
+    wire.socket.push(encodeHelperMessage({ event: "typed", text: "summarize this page" })!);
+    await flush();
+    const observe = wire.received.find((request) => request.op === "observe")!;
+    wire.socket.push(encodeHelperMessage({ ...frameBody(), id: observe.id, op: "observe" })!);
+    for (let i = 0; i < 6; i++) await flush();
+    // The planner still gets the words; the bubble gets the state without them.
+    expect(server.turn.mock.calls[0]![0]).toMatchObject({ task: "summarize this page" });
+    const states = wire.received.filter((request) => request.op === "state");
+    expect(states.some((request) => request.state === "thinking")).toBe(true);
+    expect(states.every((request) => request.transcript === undefined)).toBe(true);
+    // On again: the words show with the next state.
+    sessions.configSaved({ ...config, showHeard: true });
+    await flush();
+    expect(heard()).toEqual([true, false, true]);
+    sessions.stop();
+    cancel.resolve();
+    server.turn.mockReset();
   });
 
   it("gives the helper the text window settings, applies changes live and saves the person's toggle", async () => {
@@ -8291,36 +8396,39 @@ describe("a session on this Mac", () => {
     it.each([
       [["cloudSpeech", "micStop"] as LiveAgentCapability[], true],
       [["cloudSpeech"] as LiveAgentCapability[], false],
-    ])("a later refusal forgets the key and turns a mic that stays on off (%j)", async (caps, stops) => {
-      speechSecret
-        .mockResolvedValueOnce(secretOf(SECRET))
-        .mockResolvedValueOnce({ ok: false, error: "budget" });
-      const sessions = await begin(true, caps);
-      await fire(SPEECH_KEY_REFRESH_MS);
-      const offs = wire.received.filter((r) => r.op === "listen");
-      expect(offs).toEqual(
-        stops
-          ? [
-              expect.objectContaining({
-                on: false,
-                forgetKey: true,
-                reason:
-                  "OpenAI speech stopped. This session reached its spending limit. Turning the mic on again uses this Mac's speech.",
-              }),
-            ]
-          : [],
-      );
-      if (stops) {
-        // Turning the mic back on after a refusal never mints another OpenAI key.
-        expect(await sessions.listen(true, true)).toBe(true);
-        clock.now += SPEECH_KEY_FORCED_EVERY_MS;
-        wire.socket.push(keyLostEvent("no_key"));
-        await flush();
-        expect(speechSecret).toHaveBeenCalledTimes(2);
-      }
-      sessions.stop();
-      cancel.resolve();
-    });
+    ])(
+      "a later refusal forgets the key and turns a mic that stays on off (%j)",
+      async (caps, stops) => {
+        speechSecret
+          .mockResolvedValueOnce(secretOf(SECRET))
+          .mockResolvedValueOnce({ ok: false, error: "budget" });
+        const sessions = await begin(true, caps);
+        await fire(SPEECH_KEY_REFRESH_MS);
+        const offs = wire.received.filter((r) => r.op === "listen");
+        expect(offs).toEqual(
+          stops
+            ? [
+                expect.objectContaining({
+                  on: false,
+                  forgetKey: true,
+                  reason:
+                    "OpenAI speech stopped. This session reached its spending limit. Turning the mic on again uses this Mac's speech.",
+                }),
+              ]
+            : [],
+        );
+        if (stops) {
+          // Turning the mic back on after a refusal never mints another OpenAI key.
+          expect(await sessions.listen(true, true)).toBe(true);
+          clock.now += SPEECH_KEY_FORCED_EVERY_MS;
+          wire.socket.push(keyLostEvent("no_key"));
+          await flush();
+          expect(speechSecret).toHaveBeenCalledTimes(2);
+        }
+        sessions.stop();
+        cancel.resolve();
+      },
+    );
 
     it("names Settings instead of this Mac's speech on refusal when Speech Recognition is denied", async () => {
       speechSecret
@@ -8678,6 +8786,300 @@ describe("a session on this Mac", () => {
       await flush();
       child.emit("close", 0);
       await reading.catch(() => undefined);
+    });
+  });
+
+  describe("GPT-Live voice at session start (1953)", () => {
+    type Chunk = import("@specweave-studio/shared/liveAgent/protocol").LiveAgentVoiceChunk;
+    const liveConfig: LiveAgentConfig = {
+      ...config,
+      speak: true,
+      speechBackend: "openai-live",
+      consent: {
+        ...config.consent!,
+        recipients: ["OpenAI", "OpenAI GPT-Live"],
+        audio: ["OpenAI GPT-Live"],
+      },
+    };
+    const liveGrant = { ...grant, recipients: ["OpenAI", "OpenAI GPT-Live"] };
+    const begin = async (
+      liveVoice: boolean | undefined,
+      capabilities: readonly LiveAgentCapability[],
+      saved: LiveAgentConfig = liveConfig,
+    ) => {
+      wire = helperWire(cancel.promise, undefined, granted, { capabilities });
+      child.stdio[3] = wire.socket;
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const emit: ((chunk: Chunk) => void)[] = [];
+      const voice = vi.fn(
+        (_session: string, _signal: AbortSignal, onChunk: (chunk: Chunk) => void) => {
+          emit.push(onChunk);
+          return new Promise<never>(() => undefined);
+        },
+      );
+      const voiceSend = vi.fn(
+        async (_body: unknown) => ({ ok: true, value: { ok: true } }) as const,
+      );
+      const sessions = new LiveAgentSessions({
+        host: mac,
+        server: {
+          ...server,
+          getConfig: vi.fn(async () => ({ ok: true, value: saved }) as const),
+          startSession: vi.fn(async () => ({ ok: true, value: liveGrant }) as const),
+          voice,
+          voiceSend,
+        } as never,
+        notify,
+        record: () => undefined,
+        ...(liveVoice === undefined ? {} : { liveVoice }),
+      });
+      const result = await sessions.start();
+      await flush();
+      await flush();
+      return { sessions, result, voice, voiceSend, emit };
+    };
+    const hello = () => wire.received.find((request) => request.op === "hello")!;
+
+    it("sends no audio anywhere while the build switch is off or the helper cannot stream", async () => {
+      // The default build: the saved choice reads as the recognizer on this Mac.
+      const off = await begin(undefined, ["liveVoice"]);
+      expect(hello()).not.toHaveProperty("speechBackend");
+      await off.sessions.listen(true);
+      wire.socket.push(encodeHelperMessage({ event: "voiceIn", seq: 1, pcm: "AAAAAAAAAAA=" })!);
+      await flush();
+      expect(off.voice).not.toHaveBeenCalled();
+      expect(notify).not.toHaveBeenCalled();
+      off.sessions.stop();
+      cancel.resolve();
+      await flush();
+      child.emit("close", 0);
+
+      cancel = Promise.withResolvers<void>();
+      const old = await begin(true, []);
+      expect(hello()).toMatchObject({ speechBackend: "openai-live" });
+      expect(notify.mock.calls).toEqual([[LIVE_VOICE_HELPER_TEXT]]);
+      expect(old.sessions.running).toBe(true);
+      await old.sessions.listen(true);
+      expect(old.voice).not.toHaveBeenCalled();
+      old.sessions.stop();
+      cancel.resolve();
+    });
+
+    it("never starts on a consent that names only OpenAI for audio", async () => {
+      const r = await begin(true, ["liveVoice"], {
+        ...liveConfig,
+        consent: { ...liveConfig.consent!, audio: ["OpenAI"] },
+      });
+      expect(wire.ops()).not.toContain("start");
+      expect(notify).toHaveBeenCalledWith(
+        "Confirm in Settings that OpenAI GPT-Live receives your voice first.",
+      );
+      expect(r.voice).not.toHaveBeenCalled();
+      cancel.resolve();
+    });
+
+    it("opens on a talk press, relays the helper, speaks a released line once and closes on Stop", async () => {
+      const r = await begin(true, ["liveVoice"]);
+      expect(r.result).toEqual({ ok: true, value: { state: "started" } });
+      expect(hello()).toMatchObject({ speechBackend: "openai-live" });
+      await r.sessions.listen(true);
+      expect(r.voice).toHaveBeenCalledTimes(1);
+      expect(r.voice.mock.calls[0]![0]).toBe(liveGrant.session);
+      expect(wire.ops()).toContain("voiceStop");
+      r.emit[0]!({ t: "open", voice: "voice-1", model: "gpt-live-1.2" });
+      const push = (event: HelperEvent) => wire.socket.push(encodeHelperMessage(event)!);
+      push({ event: "voiceIn", seq: 1, pcm: "AAAAAAAAAAA=" });
+      push({ event: "partial", utterance: 1, revision: 1, text: "what is to" });
+      // This Mac misheard; the turn runs on GPT-Live's words.
+      push({ event: "final", utterance: 1, revision: 2, text: "what is to plus to" });
+      await flush();
+      r.emit[0]!({ t: "transcript", item: 1, text: "What is 2 + 2?", final: true });
+      for (let i = 0; i < 6; i++) await flush();
+      const sent = r.voiceSend.mock.calls.map(([body]) => body as { m: string });
+      expect(sent[0]).toMatchObject({ m: "audio", seq: 1, voice: "voice-1" });
+      // The answer is shown by the helper and spoken by GPT-Live, never by both.
+      const say = wire.received.find((request) => request.op === "say");
+      expect(say).toMatchObject({ op: "say", text: "2 + 2 is 4.", speak: false });
+      expect(sent).toContainEqual(
+        expect.objectContaining({ m: "say", item: 1, text: "2 + 2 is 4." }),
+      );
+      push({ event: "voicePlaying", on: true });
+      await flush();
+      expect(r.voiceSend.mock.calls.at(-1)![0]).toMatchObject({ m: "mute" });
+      r.sessions.stop();
+      expect(r.voiceSend.mock.calls.at(-1)![0]).toMatchObject({ m: "close", voice: "voice-1" });
+      cancel.resolve();
+    });
+
+    it("keeps a held final when the helper mutes right after it", async () => {
+      const r = await begin(true, ["liveVoice"]);
+      await r.sessions.listen(true);
+      r.emit[0]!({ t: "open", voice: "voice-1", model: "gpt-live-1.2" });
+      const push = (event: HelperEvent) => wire.socket.push(encodeHelperMessage(event)!);
+      push({ event: "partial", utterance: 1, revision: 1, text: "what is to" });
+      // A single press: the helper sends its final, then mutes at once.
+      push({ event: "final", utterance: 1, revision: 2, text: "what is to plus to" });
+      push({ event: "mute", on: true });
+      await flush();
+      r.emit[0]!({ t: "transcript", item: 1, text: "What is 2 + 2?", final: true });
+      for (let i = 0; i < 6; i++) await flush();
+      expect(wire.received.find((request) => request.op === "say")).toMatchObject({
+        op: "say",
+        text: "2 + 2 is 4.",
+      });
+      r.sessions.stop();
+      cancel.resolve();
+    });
+
+    it("never gives GPT-Live a line that reports a failure: this Mac speaks Persi's words", async () => {
+      const r = await begin(true, ["liveVoice"]);
+      server.turn.mockResolvedValueOnce({ ok: false, error: "unreachable" });
+      await r.sessions.listen(true);
+      r.emit[0]!({ t: "open", voice: "voice-1", model: "gpt-live-1.2" });
+      const push = (event: HelperEvent) => wire.socket.push(encodeHelperMessage(event)!);
+      push({ event: "partial", utterance: 1, revision: 1, text: "summarize this page" });
+      push({ event: "final", utterance: 1, revision: 2, text: "summarize this page" });
+      await flush();
+      r.emit[0]!({ t: "transcript", item: 1, text: "Summarize this page.", final: true });
+      for (let i = 0; i < 6; i++) await flush();
+      const observe = wire.received.find((request) => request.op === "observe")!;
+      wire.socket.push(encodeHelperMessage({ ...frameBody(), id: observe.id, op: "observe" })!);
+      for (let i = 0; i < 12; i++) await flush();
+      expect(server.turn).toHaveBeenCalledTimes(1);
+      const says = wire.received.filter((request) => request.op === "say");
+      expect(says).toHaveLength(1);
+      expect(says[0]).toMatchObject({
+        op: "say",
+        speak: true,
+        text: "Persi Jarvis lost the model's answer. Try again.",
+      });
+      expect(r.voiceSend.mock.calls.map(([body]) => (body as { m: string }).m)).not.toContain(
+        "say",
+      );
+      r.sessions.stop();
+      cancel.resolve();
+    });
+
+    it("speaks an exact line on this Mac only after GPT-Live said the line before it", async () => {
+      const r = await begin(true, ["liveVoice"]);
+      server.turn.mockResolvedValueOnce({ ok: false, error: "unreachable" });
+      await r.sessions.listen(true);
+      r.emit[0]!({ t: "open", voice: "voice-1", model: "gpt-live-1.2" });
+      const push = (event: HelperEvent) => wire.socket.push(encodeHelperMessage(event)!);
+      push({ event: "partial", utterance: 1, revision: 1, text: "what is to" });
+      push({ event: "final", utterance: 1, revision: 2, text: "what is to plus to" });
+      await flush();
+      r.emit[0]!({ t: "transcript", item: 1, text: "What is 2 + 2?", final: true });
+      for (let i = 0; i < 6; i++) await flush();
+      // GPT-Live took the answer and is still saying it when a typed request fails.
+      push({ event: "typed", text: "summarize this page" });
+      for (let i = 0; i < 6; i++) await flush();
+      const observe = wire.received.find((request) => request.op === "observe")!;
+      wire.socket.push(encodeHelperMessage({ ...frameBody(), id: observe.id, op: "observe" })!);
+      for (let i = 0; i < 12; i++) await flush();
+      const says = () =>
+        wire.received.flatMap((request) =>
+          request.op === "say" ? [{ text: request.text, speak: request.speak }] : [],
+        );
+      const failure = "Persi Jarvis lost the model's answer. Try again.";
+      // The failure shows at once and waits for this Mac's voice: the two never overlap.
+      expect(says()).toEqual([
+        { text: "2 + 2 is 4.", speak: false },
+        { text: failure, speak: false },
+      ]);
+      const sent = r.voiceSend.mock.calls.map(([body]) => body as { m: string; line?: number });
+      expect(sent.filter((body) => body.m === "say")).toHaveLength(1);
+      // GPT-Live said its line: only now does this Mac speak the failure, in Persi's words.
+      r.emit[0]!({ t: "line", line: sent.find((body) => body.m === "say")!.line!, spoken: true });
+      for (let i = 0; i < 6; i++) await flush();
+      expect(says()).toEqual([
+        { text: "2 + 2 is 4.", speak: false },
+        { text: failure, speak: false },
+        { text: failure, speak: true },
+      ]);
+      r.sessions.stop();
+      cancel.resolve();
+    });
+
+    it("speaks a released line on this Mac when the server did not take it", async () => {
+      const r = await begin(true, ["liveVoice"]);
+      await r.sessions.listen(true);
+      r.emit[0]!({ t: "open", voice: "voice-1", model: "gpt-live-1.2" });
+      // The server drops the line (a newer utterance made it stale).
+      r.voiceSend.mockImplementation(async (body: unknown) =>
+        (body as { m: string }).m === "say"
+          ? ({ ok: false, error: "not_found" } as never)
+          : ({ ok: true, value: { ok: true } } as const),
+      );
+      const push = (event: HelperEvent) => wire.socket.push(encodeHelperMessage(event)!);
+      push({ event: "partial", utterance: 1, revision: 1, text: "what is to" });
+      push({ event: "final", utterance: 1, revision: 2, text: "what is to plus to" });
+      await flush();
+      r.emit[0]!({ t: "transcript", item: 1, text: "What is 2 + 2?", final: true });
+      for (let i = 0; i < 6; i++) await flush();
+      expect(r.voiceSend.mock.calls.map(([body]) => body)).toContainEqual(
+        expect.objectContaining({ m: "say", text: "2 + 2 is 4." }),
+      );
+      const say = wire.received.find((request) => request.op === "say");
+      expect(say).toMatchObject({ op: "say", text: "2 + 2 is 4.", speak: true });
+      r.sessions.stop();
+      cancel.resolve();
+    });
+
+    it("speaks the exact line on this Mac when GPT-Live did not say it", async () => {
+      const r = await begin(true, ["liveVoice"]);
+      await r.sessions.listen(true);
+      r.emit[0]!({ t: "open", voice: "voice-1", model: "gpt-live-1.2" });
+      const push = (event: HelperEvent) => wire.socket.push(encodeHelperMessage(event)!);
+      push({ event: "partial", utterance: 1, revision: 1, text: "what is to" });
+      push({ event: "final", utterance: 1, revision: 2, text: "what is to plus to" });
+      await flush();
+      r.emit[0]!({ t: "transcript", item: 1, text: "What is 2 + 2?", final: true });
+      for (let i = 0; i < 6; i++) await flush();
+      const says = () => wire.received.filter((request) => request.op === "say");
+      // Taken: the bubble shows it, and nobody speaks it yet.
+      expect(says()).toEqual([expect.objectContaining({ text: "2 + 2 is 4.", speak: false })]);
+      const line = (
+        r.voiceSend.mock.calls.map(([body]) => body) as Array<{ m: string; line?: number }>
+      ).find((body) => body.m === "say") as { line: number };
+      // GPT-Live reworded it: the guard gives it back, and this Mac says the exact words.
+      r.emit[0]!({ t: "line", line: line.line, spoken: false });
+      for (let i = 0; i < 6; i++) await flush();
+      expect(says()).toEqual([
+        expect.objectContaining({ text: "2 + 2 is 4.", speak: false }),
+        expect.objectContaining({ text: "2 + 2 is 4.", speak: true }),
+      ]);
+      r.sessions.stop();
+      cancel.resolve();
+    });
+
+    it("drops a line meant for this Mac's voice when a talk press or Stop comes before it", async () => {
+      for (const then of ["talk", "stop"] as const) {
+        const r = await begin(true, ["liveVoice"]);
+        await r.sessions.listen(true);
+        r.emit[0]!({ t: "open", voice: "voice-1", model: "gpt-live-1.2" });
+        const push = (event: HelperEvent) => wire.socket.push(encodeHelperMessage(event)!);
+        push({ event: "partial", utterance: 1, revision: 1, text: "what is to" });
+        push({ event: "final", utterance: 1, revision: 2, text: "what is to plus to" });
+        await flush();
+        r.emit[0]!({ t: "transcript", item: 1, text: "What is 2 + 2?", final: true });
+        for (let i = 0; i < 6; i++) await flush();
+        const line = (
+          r.voiceSend.mock.calls.map(([body]) => body) as Array<{ m: string; line?: number }>
+        ).find((body) => body.m === "say") as { line: number };
+        // The verdict gives the line to this Mac, and the person acts before it is spoken.
+        r.emit[0]!({ t: "line", line: line.line, spoken: false });
+        if (then === "talk") void r.sessions.listen(true);
+        else r.sessions.stop();
+        for (let i = 0; i < 6; i++) await flush();
+        const spoken = wire.received.filter((request) => request.op === "say" && request.speak);
+        expect(spoken, then).toEqual([]);
+        r.sessions.stop();
+        cancel.resolve();
+        await flush();
+        child.emit("close", 0);
+        cancel = Promise.withResolvers<void>();
+      }
     });
   });
 
@@ -9883,6 +10285,8 @@ describe("opening by name and the progress rule (t80)", () => {
       expect(r.says()).toEqual([
         "I found Visual Studio Code and Visual Studio Code - Insiders. Which one?",
       ]);
+      // A question between two found apps may be reworded; "not found" never is.
+      expect(r.spoken.map((line) => line.kind)).toEqual(["result"]);
       expect(r.rows[0]).toMatchObject({
         outcome: "asked",
         ended: "ambiguous",
@@ -9927,6 +10331,7 @@ describe("opening by name and the progress rule (t80)", () => {
     r.typed("open Photoshop");
     await vi.waitFor(() => expect(r.rows).toHaveLength(1));
     expect(r.says()).toEqual(["I couldn't find an app called Photoshop on this Mac."]);
+    expect(r.spoken.map((line) => line.kind)).toEqual(["exact"]);
     expect(r.acts()).toHaveLength(0);
     expect(r.server.turn).not.toHaveBeenCalled();
     expect(r.rows[0]).toMatchObject({ outcome: "asked", ended: "not_found" });
@@ -10341,27 +10746,30 @@ describe("opening by name and the progress rule (t80)", () => {
   const said = (r: ReturnType<typeof loopRig>) =>
     r.sent.flatMap((body) => (body.op === "say" ? [body.text] : []));
 
-  it.each(["stable", "quiet"])("keeps a %s mic check local through the final (M3-12)", async (trigger) => {
-    const r = loopRig("act");
-    const partial = { utterance: 1, revision: 1, text: "Can you hear me" };
-    r.loop.handle({ event: "partial", ...partial });
-    if (trigger === "stable") r.advance(360);
-    else r.loop.handle({ event: "quiet", utterance: 1, revision: 1 });
-    await flush();
-    expect(r.count("observe")).toBe(0);
-    expect(r.turnRequests).toHaveLength(0);
-    r.loop.handle({
-      event: "final",
-      utterance: 1,
-      revision: 2,
-      text: trigger === "stable" ? partial.text : "Can you hear me.",
-    });
-    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
-    expect(said(r)).toEqual(["Yes, I can hear you."]);
-    expect(r.count("observe")).toBe(0);
-    expect(r.turnRequests).toHaveLength(0);
-    r.loop.close();
-  });
+  it.each(["stable", "quiet"])(
+    "keeps a %s mic check local through the final (M3-12)",
+    async (trigger) => {
+      const r = loopRig("act");
+      const partial = { utterance: 1, revision: 1, text: "Can you hear me" };
+      r.loop.handle({ event: "partial", ...partial });
+      if (trigger === "stable") r.advance(360);
+      else r.loop.handle({ event: "quiet", utterance: 1, revision: 1 });
+      await flush();
+      expect(r.count("observe")).toBe(0);
+      expect(r.turnRequests).toHaveLength(0);
+      r.loop.handle({
+        event: "final",
+        utterance: 1,
+        revision: 2,
+        text: trigger === "stable" ? partial.text : "Can you hear me.",
+      });
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(said(r)).toEqual(["Yes, I can hear you."]);
+      expect(r.count("observe")).toBe(0);
+      expect(r.turnRequests).toHaveLength(0);
+      r.loop.close();
+    },
+  );
 
   it("answers a mic check at once, with no screenshot and no model (M3-12)", async () => {
     const r = loopRig("act");
@@ -10391,7 +10799,15 @@ describe("opening by name and the progress rule (t80)", () => {
     await vi.waitFor(() => expect(talk.rows).toHaveLength(2));
     expect(talk.turnRequests[1]?.recent?.[0]?.said).toContain("Confirmed mic");
     // A filler line is no answer: the summary after it is the answer and is spoken.
-    for (const line of ["OK.", "Let me check.", "Let's see.", "I'll check.", "Wait a second.", "Sure thing.", "On it."]) {
+    for (const line of [
+      "OK.",
+      "Let me check.",
+      "Let's see.",
+      "I'll check.",
+      "Wait a second.",
+      "Sure thing.",
+      "On it.",
+    ]) {
       const filler = loopRig("act", {
         turns: [stream(`say "${line}"\ndone "It has four files."\n`)],
       });
@@ -10491,18 +10907,21 @@ describe("opening by name and the progress rule (t80)", () => {
       },
     );
 
-    it.each(["cancel", "timeout"])("ends stopped with nothing sent when the card answers %s", async (answer) => {
-      const r = loopRig("act", {
-        answers: { observe: mail, confirm: () => ({ answer }) },
-        turns: [stream("press #2\n")],
-      });
-      r.typed("send the reply to Anna");
-      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
-      expect(r.rows[0]).toMatchObject({ outcome: "stopped" });
-      expect(r.count("confirm")).toBe(1);
-      expect(acts(r)).toEqual([]);
-      r.loop.close();
-    });
+    it.each(["cancel", "timeout"])(
+      "ends stopped with nothing sent when the card answers %s",
+      async (answer) => {
+        const r = loopRig("act", {
+          answers: { observe: mail, confirm: () => ({ answer }) },
+          turns: [stream("press #2\n")],
+        });
+        r.typed("send the reply to Anna");
+        await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+        expect(r.rows[0]).toMatchObject({ outcome: "stopped" });
+        expect(r.count("confirm")).toBe(1);
+        expect(acts(r)).toEqual([]);
+        r.loop.close();
+      },
+    );
 
     it("still shows the card when a spoken yes answers a question in words", async () => {
       const r = loopRig("act", {
@@ -10887,6 +11306,7 @@ describe("opening by name and the progress rule (t80)", () => {
       r.typed("open the main file");
       await vi.waitFor(() => expect(r.rows).toHaveLength(1));
       expect(r.says()).toEqual(["I found main.py and app.py. Which one?"]);
+      expect(r.spoken.map((line) => line.kind)).toEqual(["result"]);
       expect(r.acts()).toEqual([]);
       r.typed("the second one");
       await vi.waitFor(() => expect(r.rows).toHaveLength(2));
@@ -10899,6 +11319,7 @@ describe("opening by name and the progress rule (t80)", () => {
       missing.typed("open index.ts");
       await vi.waitFor(() => expect(missing.rows).toHaveLength(1));
       expect(missing.says()).toEqual(["I didn't find index.ts in Billing."]);
+      expect(missing.spoken.map((line) => line.kind)).toEqual(["exact"]);
       expect(missing.acts()).toEqual([]);
       onlyOpened(missing);
     });
@@ -12376,6 +12797,7 @@ describe("running tests in VS Code (1939)", () => {
       },
     ]);
     expect(said(r)).toEqual(["test_adds_two_numbers passed."]);
+    expect(r.spoken).toEqual([{ text: "test_adds_two_numbers passed.", kind: "result" }]);
     expect(r.rows.map((row) => row.outcome)).toEqual(["done"]);
     expect(r.labels).toContain("Run the test at the cursor");
     expect(r.server.turn).not.toHaveBeenCalled();
@@ -12571,6 +12993,8 @@ describe("running tests in VS Code (1939)", () => {
     expect(said(r)).toEqual([
       "VS Code's window changed while the tests ran, so I can't say how they went.",
     ]);
+    // An outcome that is not `done` is said in Persi's words, never GPT-Live's.
+    expect(r.spoken.map((line) => line.kind)).toEqual(["exact"]);
     expect(r.rows.map((row) => row.outcome)).toEqual(["unverified"]);
     r.loop.close();
   });
@@ -13302,5 +13726,642 @@ describe("words that run tests never open an app (1939)", () => {
     expect(r.count("apps")).toBe(0);
     expect(r.turnRequests[0]?.task).toBe("launch the tests");
     r.loop.close();
+  });
+});
+
+describe("GPT-Live voice on the desktop (1953)", () => {
+  type Chunk = import("@specweave-studio/shared/liveAgent/protocol").LiveAgentVoiceChunk;
+  type Send = import("@specweave-studio/shared/liveAgent/protocol").LiveAgentVoiceSend;
+  type Stream = import("./LiveAgentServer.ts").VoiceStreamResult;
+  type Final = import("./liveAgentVoice.ts").FinalEvent;
+  /** `bytes` of 24 kHz PCM16 silence, as base64. */
+  const pcm = (bytes: number) => Buffer.alloc(bytes).toString("base64");
+  const final = (utterance: number, text: string): Final => ({
+    event: "final",
+    utterance,
+    revision: 2,
+    text,
+    audioEndMsAgo: 300,
+  });
+
+  const rig = (session: () => string | null = () => grant.session) => {
+    const clock = { now: 0 };
+    const timers: { at: number; run: () => void; live: boolean }[] = [];
+    const streams: {
+      session: string;
+      signal: AbortSignal;
+      emit: (chunk: Chunk) => void;
+      end: (result: Stream) => void;
+    }[] = [];
+    const sent: Send[] = [];
+    const sends: PromiseWithResolvers<void>[] = [];
+    let hold = false;
+    const server = {
+      voice: vi.fn(
+        (session: string, signal: AbortSignal, onChunk: (chunk: Chunk) => void) =>
+          new Promise<Stream>((end) => streams.push({ session, signal, emit: onChunk, end })),
+      ),
+      voiceSend: vi.fn(async (body: Send) => {
+        sent.push(body);
+        if (hold) {
+          const gate = Promise.withResolvers<void>();
+          sends.push(gate);
+          await gate.promise;
+        }
+        return { ok: true, value: { ok: true } } as const;
+      }),
+    };
+    const helper = vi.fn(async (_request: unknown) => ({ ok: true }));
+    const fallback = vi.fn();
+    const note = vi.fn();
+    const delivered: Final[] = [];
+    const relay = new VoiceRelay({
+      server,
+      session,
+      helper,
+      now: () => clock.now,
+      after: (ms, run) => {
+        const timer = { at: clock.now + ms, run, live: true };
+        timers.push(timer);
+        return () => {
+          timer.live = false;
+        };
+      },
+      fallback,
+      note,
+    });
+    const advance = async (ms: number) => {
+      clock.now += ms;
+      for (const timer of timers)
+        if (timer.live && timer.at <= clock.now) {
+          timer.live = false;
+          timer.run();
+        }
+      await flush();
+    };
+    const opened = async () => {
+      relay.open();
+      streams.at(-1)!.emit({ t: "open", voice: "voice-1", model: "gpt-live-1.2" });
+      await flush();
+    };
+    const played = () =>
+      helper.mock.calls.filter(([request]) => (request as { op: string }).op === "voicePlay");
+    return {
+      clock,
+      server,
+      streams,
+      sent,
+      sends,
+      holdSends: (on: boolean) => {
+        hold = on;
+      },
+      helper,
+      fallback,
+      note,
+      relay,
+      advance,
+      opened,
+      played,
+      delivered,
+      take: (event: Final) => relay.final(event, (ready) => delivered.push(ready)),
+    };
+  };
+
+  it("sends microphone audio only while a session is open, in order, one send at a time", async () => {
+    const r = rig();
+    // Nothing is open: the frame is kept as preroll, nothing leaves.
+    r.relay.input(pcm(960));
+    await flush();
+    expect(r.server.voice).not.toHaveBeenCalled();
+    expect(r.sent).toEqual([]);
+    r.holdSends(true);
+    await r.opened();
+    expect(r.server.voice).toHaveBeenCalledWith(
+      grant.session,
+      expect.any(AbortSignal),
+      expect.any(Function),
+    );
+    expect(r.sent).toHaveLength(1);
+    expect(r.sent[0]).toMatchObject({
+      session: grant.session,
+      voice: "voice-1",
+      m: "audio",
+      seq: 1,
+    });
+    // Twelve frames queue behind the send in flight and go up as two chunks within the cap.
+    for (let i = 0; i < 12; i++) r.relay.input(pcm(960));
+    r.sends.shift()!.resolve();
+    await flush();
+    expect(r.sent).toHaveLength(2);
+    r.holdSends(false);
+    r.sends.shift()!.resolve();
+    await flush();
+    const audio = r.sent.filter((body) => body.m === "audio");
+    expect(audio.map((body) => body.m === "audio" && body.seq)).toEqual([1, 2, 3]);
+    expect(
+      audio.map((body) => body.m === "audio" && Buffer.from(body.pcm, "base64").length),
+    ).toEqual([960, 9_600, 1_920]);
+  });
+
+  it("starts a turn only from the helper's final, with GPT-Live's settled words", async () => {
+    const r = rig();
+    await r.opened();
+    // GPT-Live heard something the helper never ended: nothing starts, and it is forgotten.
+    r.streams[0]!.emit({ t: "transcript", item: 1, text: "open the terminal", final: true });
+    r.relay.utteranceOpened();
+    expect(r.delivered).toEqual([]);
+    r.take(final(1, "open main dot pie"));
+    expect(r.delivered).toEqual([]);
+    r.streams[0]!.emit({ t: "transcript", item: 2, text: "Open main", final: false });
+    r.streams[0]!.emit({
+      t: "transcript",
+      item: 2,
+      text: "Open main dot py in VS Code",
+      final: true,
+    });
+    expect(r.delivered).toEqual([
+      expect.objectContaining({
+        utterance: 1,
+        text: "Open main dot py in VS Code",
+        speech: "openai-live",
+      }),
+    ]);
+    expect(r.relay.turnItem).toBe(2);
+    // Its released line goes to GPT-Live for that utterance.
+    expect(await r.relay.say("Opened main.py in VS Code.").taken).toBe(true);
+    await flush();
+    expect(r.sent.at(-1)).toEqual({
+      session: grant.session,
+      voice: "voice-1",
+      m: "say",
+      item: 2,
+      line: 1,
+      text: "Opened main.py in VS Code.",
+    });
+  });
+
+  it("uses the words from this Mac, with a note, when GPT-Live is slow", async () => {
+    const r = rig();
+    await r.opened();
+    r.relay.utteranceOpened();
+    r.take(final(1, "scroll down"));
+    await r.advance(VOICE_FINAL_WAIT_MS - 1);
+    expect(r.delivered).toEqual([]);
+    await r.advance(1);
+    expect(r.delivered).toEqual([
+      expect.objectContaining({ text: "scroll down", audioEndMsAgo: 300 + VOICE_FINAL_WAIT_MS }),
+    ]);
+    expect(r.delivered[0]!.speech).toBeUndefined();
+    expect(r.note).toHaveBeenCalledWith(VOICE_SLOW_TEXT);
+    // A reply to words GPT-Live did not hear is spoken on this Mac.
+    expect(await r.relay.say("Scrolled.").taken).toBe(false);
+  });
+
+  it("plays reply audio in order, and drops it after a talk press until the next line", async () => {
+    const r = rig();
+    await r.opened();
+    r.relay.utteranceOpened();
+    r.take(final(1, "what is two plus two"));
+    r.streams[0]!.emit({ t: "transcript", item: 1, text: "What is two plus two?", final: true });
+    expect(await r.relay.say("Four.").taken).toBe(true);
+    r.streams[0]!.emit({ t: "audio", seq: 1, pcm: pcm(4_800) });
+    r.streams[0]!.emit({ t: "audio", seq: 2, pcm: pcm(4_800) });
+    await flush();
+    expect(r.played().map(([request]) => (request as { seq: number }).seq)).toEqual([1, 2]);
+    // Half duplex: GPT-Live hears nothing while its reply plays.
+    r.relay.playing(true);
+    r.relay.playing(false);
+    await flush();
+    expect(
+      r.sent.filter((body) => body.m === "mute" || body.m === "unmute").map((body) => body.m),
+    ).toEqual(["mute", "unmute"]);
+    // A talk press stops playback, and the rest of that reply is dropped.
+    r.relay.interrupt();
+    r.streams[0]!.emit({ t: "audio", seq: 3, pcm: pcm(4_800) });
+    await flush();
+    expect(r.played()).toHaveLength(2);
+    expect(r.helper).toHaveBeenCalledWith({ op: "voiceStop" });
+    // The next released line plays again; the helper sees its own play order.
+    expect(await r.relay.say("Still four.").taken).toBe(true);
+    r.streams[0]!.emit({ t: "audio", seq: 4, pcm: pcm(1_200) });
+    await flush();
+    expect(r.played().map(([request]) => (request as { seq: number }).seq)).toEqual([1, 2, 3]);
+    expect(Buffer.from((r.played()[2]![0] as { pcm: string }).pcm, "base64")).toHaveLength(1_200);
+  });
+
+  it("gives each released line a verdict, in order, and one voice at a time", async () => {
+    const r = rig();
+    await r.opened();
+    r.relay.utteranceOpened();
+    r.take(final(1, "open main dot py"));
+    r.streams[0]!.emit({ t: "transcript", item: 1, text: "Open main dot py.", final: true });
+    const first = r.relay.say("Checking.");
+    const second = r.relay.say("Opened main.py.");
+    expect(await first.taken).toBe(true);
+    expect(await second.taken).toBe(true);
+    expect(
+      r.sent.filter((body) => body.m === "say").map((body) => body.m === "say" && body.line),
+    ).toEqual([1, 2]);
+    r.streams[0]!.emit({ t: "line", line: 1, spoken: true });
+    expect(await first.heard).toBe(true);
+    // GPT-Live reworded the second line: this Mac says it, and its GPT-Live audio is dropped.
+    r.streams[0]!.emit({ t: "line", line: 2, spoken: false });
+    expect(await second.heard).toBe(false);
+    r.streams[0]!.emit({ t: "audio", seq: 1, pcm: pcm(4_800) });
+    await flush();
+    expect(r.played()).toHaveLength(0);
+    // A later line of the same turn goes straight to this Mac, after the one before it.
+    expect(await r.relay.say("It is open.").taken).toBe(false);
+  });
+
+  it("settles every waiting line: to this Mac, to nobody, or on its own after the wait", async () => {
+    const r = rig();
+    const state = (line: { heard: Promise<boolean | null> }) =>
+      Promise.race([line.heard, flush().then(() => "waiting" as const)]);
+    await r.opened();
+    r.relay.utteranceOpened();
+    r.take(final(1, "open main dot py"));
+    r.streams[0]!.emit({ t: "transcript", item: 1, text: "Open main dot py.", final: true });
+    // A verdict that comes before the server's answer to its line is kept for it.
+    r.holdSends(true);
+    const early = r.relay.say("Checking.");
+    await flush();
+    r.streams[0]!.emit({ t: "line", line: 1, spoken: true });
+    r.holdSends(false);
+    r.sends.shift()!.resolve();
+    expect(await early.taken).toBe(true);
+    expect(await state(early)).toBe(true);
+    // A line that falls to this Mac takes the later waiting lines of its turn with it.
+    const [a, b, c] = ["Opened main.py.", "Line 3 is selected.", "Done."].map((text) =>
+      r.relay.say(text),
+    );
+    for (const line of [a!, b!, c!]) expect(await line.taken).toBe(true);
+    expect(await state(b!)).toBe("waiting");
+    r.streams[0]!.emit({ t: "line", line: 2, spoken: false });
+    expect([await state(a!), await state(b!), await state(c!)]).toEqual([false, false, false]);
+
+    // New speech: a waiting line goes to nobody, and so does one whose answer comes after it.
+    r.relay.utteranceOpened();
+    r.take(final(2, "scroll down"));
+    r.streams[0]!.emit({ t: "transcript", item: 2, text: "Scroll down.", final: true });
+    const waiting = r.relay.say("Scrolled.");
+    expect(await waiting.taken).toBe(true);
+    r.holdSends(true);
+    const answered = r.relay.say("Scrolled again.");
+    await flush();
+    r.relay.utteranceOpened();
+    expect(await state(waiting)).toBeNull();
+    r.holdSends(false);
+    r.sends.shift()!.resolve();
+    expect(await answered.taken).toBe(true);
+    expect(await state(answered)).toBeNull();
+    expect(answered.passed()).toBe(true);
+
+    // No verdict at all: this Mac speaks it once the wait ran out.
+    r.take(final(3, "go to line 3"));
+    r.streams[0]!.emit({ t: "transcript", item: 3, text: "Go to line 3.", final: true });
+    const silent = r.relay.say("On line 3.");
+    expect(await silent.taken).toBe(true);
+    expect(silent.passed()).toBe(false);
+    await r.advance(VOICE_LINE_WAIT_MS - 1);
+    expect(await state(silent)).toBe("waiting");
+    await r.advance(1);
+    expect(await state(silent)).toBe(false);
+
+    // GPT-Live gives up: a waiting line goes to this Mac.
+    r.take(final(4, "go to line 4"));
+    r.streams[0]!.emit({ t: "transcript", item: 4, text: "Go to line 4.", final: true });
+    const fallen = r.relay.say("On line 4.");
+    expect(await fallen.taken).toBe(true);
+    r.streams[0]!.emit({ t: "fallback", reason: "budget" });
+    expect(await state(fallen)).toBe(false);
+  });
+
+  it("keeps the audio of a line GPT-Live said when the next line falls to this Mac", async () => {
+    const r = rig();
+    await r.opened();
+    r.relay.utteranceOpened();
+    r.take(final(1, "run the tests"));
+    r.streams[0]!.emit({ t: "transcript", item: 1, text: "Run the tests.", final: true });
+    const first = r.relay.say("Tests passed.");
+    const second = r.relay.say("The build is ready.");
+    expect(await first.taken).toBe(true);
+    expect(await second.taken).toBe(true);
+    // The server sends the end of the first line's audio, then both verdicts, at once.
+    for (let seq = 1; seq <= 3; seq++) r.streams[0]!.emit({ t: "audio", seq, pcm: pcm(4_800) });
+    r.streams[0]!.emit({ t: "line", line: 1, spoken: true });
+    r.streams[0]!.emit({ t: "line", line: 2, spoken: false });
+    r.streams[0]!.emit({ t: "audio", seq: 4, pcm: pcm(4_800) });
+    for (let i = 0; i < 6; i++) await flush();
+    expect(r.played()).toHaveLength(3);
+    expect(await first.heard).toBe(true);
+    expect(await second.heard).toBe(false);
+  });
+
+  it("speaks a taken line on this Mac when the stream ends first, and nothing after Stop", async () => {
+    const r = rig();
+    await r.opened();
+    r.relay.utteranceOpened();
+    r.take(final(1, "open main dot py"));
+    r.streams[0]!.emit({ t: "transcript", item: 1, text: "Open main dot py.", final: true });
+    const taken = r.relay.say("Opened main.py.");
+    expect(await taken.taken).toBe(true);
+    // The session closes for quiet before GPT-Live said it (no verdict came).
+    r.streams[0]!.end({ ok: true, end: "idle" });
+    await flush();
+    expect(await taken.heard).toBe(false);
+
+    // Reopened: a talk press passes over a waiting line, and so does Stop.
+    await r.opened();
+    r.relay.utteranceOpened();
+    r.take(final(2, "scroll down"));
+    r.streams[1]!.emit({ t: "transcript", item: 1, text: "Scroll down.", final: true });
+    const pressed = r.relay.say("Scrolled.");
+    expect(await pressed.taken).toBe(true);
+    r.relay.interrupt();
+    expect(await pressed.heard).toBeNull();
+    // Its verdict arriving late changes nothing.
+    r.streams[1]!.emit({ t: "line", line: 1, spoken: false });
+    expect(await pressed.heard).toBeNull();
+    const stopped = r.relay.say("Scrolled again.");
+    expect(await stopped.taken).toBe(true);
+    r.relay.close();
+    expect(await stopped.heard).toBeNull();
+  });
+
+  it("waits for GPT-Live's words when this Mac heard more, as after a pause mid-sentence", async () => {
+    const r = rig();
+    await r.opened();
+    r.relay.utteranceOpened();
+    // GPT-Live settled the words before the pause; this Mac's final has the whole sentence.
+    r.streams[0]!.emit({ t: "transcript", item: 1, text: "Set a timer for", final: true });
+    r.take(final(1, "set a timer for twenty minutes"));
+    expect(r.delivered).toEqual([]);
+    // The rest of the sentence comes as the same utterance's corrected final.
+    r.streams[0]!.emit({
+      t: "transcript",
+      item: 1,
+      text: "Set a timer for twenty minutes.",
+      final: true,
+    });
+    expect(r.delivered).toEqual([
+      expect.objectContaining({ text: "Set a timer for twenty minutes.", speech: "openai-live" }),
+    ]);
+    // When the rest never comes, the words from this Mac go, never the cut-off ones.
+    r.relay.utteranceOpened();
+    r.streams[0]!.emit({ t: "transcript", item: 2, text: "Open the", final: true });
+    r.take(final(2, "open the downloads folder"));
+    await r.advance(VOICE_FINAL_WAIT_MS);
+    expect(r.delivered.at(-1)).toMatchObject({ text: "open the downloads folder" });
+    expect(r.delivered.at(-1)!.speech).toBeUndefined();
+  });
+
+  it("never gives a turn the late words of an earlier utterance", async () => {
+    const r = rig();
+    await r.opened();
+    r.relay.utteranceOpened();
+    r.streams[0]!.emit({ t: "transcript", item: 1, text: "Scroll", final: false });
+    r.take(final(1, "scroll down"));
+    await r.advance(VOICE_FINAL_WAIT_MS);
+    expect(r.delivered).toEqual([expect.objectContaining({ utterance: 1, text: "scroll down" })]);
+    // The next utterance opens before GPT-Live settles the first one.
+    r.relay.utteranceOpened();
+    r.streams[0]!.emit({ t: "transcript", item: 1, text: "Scroll down.", final: true });
+    r.take(final(2, "open safari"));
+    expect(r.delivered).toHaveLength(1);
+    r.streams[0]!.emit({ t: "transcript", item: 2, text: "Open Safari.", final: true });
+    expect(r.delivered[1]).toEqual(
+      expect.objectContaining({ utterance: 2, text: "Open Safari.", speech: "openai-live" }),
+    );
+    expect(r.relay.turnItem).toBe(2);
+  });
+
+  it("drops an earlier turn's words that come only after the next utterance opened", async () => {
+    const r = rig();
+    await r.opened();
+    r.relay.utteranceOpened();
+    r.take(final(1, "scroll down"));
+    // GPT-Live says nothing about it in time: this Mac's words go.
+    await r.advance(VOICE_FINAL_WAIT_MS);
+    expect(r.delivered).toEqual([expect.objectContaining({ utterance: 1, text: "scroll down" })]);
+    r.relay.utteranceOpened();
+    r.take(final(2, "open safari"));
+    r.streams[0]!.emit({ t: "transcript", item: 1, text: "Scroll", final: false });
+    r.streams[0]!.emit({ t: "transcript", item: 1, text: "Scroll down.", final: true });
+    expect(r.delivered).toHaveLength(1);
+    r.streams[0]!.emit({ t: "transcript", item: 2, text: "Open Safari.", final: true });
+    expect(r.delivered[1]).toEqual(
+      expect.objectContaining({ utterance: 2, text: "Open Safari.", speech: "openai-live" }),
+    );
+    expect(r.relay.turnItem).toBe(2);
+  });
+
+  it("takes the next utterance's words when GPT-Live never heard the earlier one", async () => {
+    const r = rig();
+    await r.opened();
+    r.relay.utteranceOpened();
+    r.take(final(1, "scroll down"));
+    await r.advance(VOICE_FINAL_WAIT_MS);
+    r.relay.utteranceOpened();
+    r.take(final(2, "open safari"));
+    r.streams[0]!.emit({ t: "transcript", item: 1, text: "Open Safari.", final: true });
+    expect(r.delivered[1]).toEqual(
+      expect.objectContaining({ utterance: 2, text: "Open Safari.", speech: "openai-live" }),
+    );
+    expect(isLateWords("Scroll down.", "scroll down", "open safari")).toBe(true);
+    expect(isLateWords("Open Safari.", "scroll down", "open safari")).toBe(false);
+  });
+
+  it("does not let an utterance that never settles hold up a later turn", async () => {
+    const r = rig();
+    await r.opened();
+    r.relay.utteranceOpened();
+    r.streams[0]!.emit({ t: "transcript", item: 1, text: "Um", final: false });
+    // The helper never ends that one; the next utterance opens.
+    r.relay.utteranceOpened();
+    r.take(final(2, "close the tab"));
+    r.streams[0]!.emit({ t: "transcript", item: 2, text: "Close the tab.", final: true });
+    expect(r.delivered).toEqual([
+      expect.objectContaining({ utterance: 2, text: "Close the tab.", speech: "openai-live" }),
+    ]);
+  });
+
+  it("falls back to this Mac for the session on a refusal, and never reopens", async () => {
+    const r = rig();
+    await r.opened();
+    r.relay.utteranceOpened();
+    r.take(final(1, "open safari"));
+    r.streams[0]!.emit({ t: "fallback", reason: "budget" });
+    r.streams[0]!.emit({ t: "end", reason: "fallback" });
+    await flush();
+    expect(r.delivered).toEqual([expect.objectContaining({ text: "open safari" })]);
+    expect(r.helper).toHaveBeenCalledWith({ op: "voiceStop", fallback: true });
+    expect(r.fallback).toHaveBeenCalledWith("budget");
+    expect(voiceFallbackText("budget")).toMatch(
+      /spending limit\. Using speech recognition and the voice on this Mac\.$/,
+    );
+    const before = r.sent.length;
+    r.relay.utteranceOpened();
+    r.relay.open();
+    r.relay.input(pcm(960));
+    r.take(final(2, "scroll down"));
+    await flush();
+    expect(r.server.voice).toHaveBeenCalledTimes(1);
+    expect(r.sent).toHaveLength(before);
+    expect(r.delivered.at(-1)).toMatchObject({ utterance: 2, text: "scroll down" });
+    expect(await r.relay.say("Scrolled.").taken).toBe(false);
+  });
+
+  it("reopens after an idle close, and falls back when no session opens in time", async () => {
+    const r = rig();
+    await r.opened();
+    r.streams[0]!.end({ ok: true, end: "idle" });
+    await flush();
+    expect(r.relay.state).toBe("closed");
+    r.relay.utteranceOpened();
+    expect(r.server.voice).toHaveBeenCalledTimes(2);
+    await r.advance(VOICE_OPEN_WAIT_MS);
+    expect(r.fallback).toHaveBeenCalledWith("unreachable");
+    expect(r.streams[1]!.signal.aborted).toBe(true);
+  });
+
+  it("reopens on the new grant after a mode change, and stops when the grant ended", async () => {
+    let current: string | null = grant.session;
+    const r = rig(() => current);
+    await r.opened();
+    // A mode change issues a new grant; the server ends the old one's voice as revoked.
+    current = "hands-next-grant";
+    r.relay.input(pcm(960));
+    await flush();
+    expect(r.sent.at(-1)).toMatchObject({ session: grant.session, m: "audio" });
+    r.streams[0]!.end({ ok: true, end: "revoked" });
+    await flush();
+    expect(r.relay.state).toBe("closed");
+    expect(r.fallback).not.toHaveBeenCalled();
+    r.relay.utteranceOpened();
+    expect(r.streams[1]!.session).toBe("hands-next-grant");
+    r.streams[1]!.emit({ t: "open", voice: "voice-2", model: "gpt-live-1.2" });
+    r.relay.input(pcm(960));
+    await flush();
+    expect(r.sent.at(-1)).toMatchObject({ session: "hands-next-grant", voice: "voice-2" });
+    // The grant itself ended: nothing reopens.
+    r.streams[1]!.end({ ok: true, end: "revoked" });
+    await flush();
+    expect(r.relay.state).toBe("over");
+    r.relay.utteranceOpened();
+    expect(r.server.voice).toHaveBeenCalledTimes(2);
+  });
+
+  it("closes GPT-Live on Stop before the stream is dropped", async () => {
+    const r = rig();
+    await r.opened();
+    r.relay.close();
+    expect(r.sent.at(-1)).toEqual({ session: grant.session, voice: "voice-1", m: "close" });
+    await flush();
+    expect(r.streams[0]!.signal.aborted).toBe(true);
+    expect(r.helper).toHaveBeenCalledWith({ op: "voiceStop" });
+    r.relay.input(pcm(960));
+    expect(await r.relay.say("Done.").taken).toBe(false);
+  });
+
+  it("never runs an earlier command twice when its final went out while GPT-Live was opening", async () => {
+    const r = rig();
+    // GPT-Live takes longer to open than the final waits: this Mac's words go out first.
+    r.relay.utteranceOpened();
+    r.relay.input(pcm(960));
+    await r.advance(1_500);
+    r.take(final(1, "open Safari"));
+    await r.advance(VOICE_FINAL_WAIT_MS);
+    expect(r.delivered).toEqual([expect.objectContaining({ utterance: 1, text: "open Safari" })]);
+    r.streams[0]!.emit({ t: "open", voice: "voice-1", model: "gpt-live-1.2" });
+    await flush();
+    // The next utterance opens before GPT-Live sent anything for the backlog of the first.
+    r.relay.utteranceOpened();
+    r.streams[0]!.emit({ t: "transcript", item: 1, text: "Open Safari.", final: false });
+    r.streams[0]!.emit({ t: "transcript", item: 1, text: "Open Safari.", final: true });
+    r.streams[0]!.emit({ t: "transcript", item: 2, text: "Close it.", final: false });
+    r.take(final(2, "close it"));
+    r.streams[0]!.emit({ t: "transcript", item: 2, text: "Close it.", final: true });
+    await flush();
+    expect(r.delivered[1]).toEqual(
+      expect.objectContaining({ utterance: 2, text: "Close it.", speech: "openai-live" }),
+    );
+  });
+
+  it("shows no slow note when the next utterance releases a waiting final", async () => {
+    const r = rig();
+    await r.opened();
+    r.relay.utteranceOpened();
+    r.take(final(1, "scroll down"));
+    r.relay.utteranceOpened();
+    expect(r.delivered).toEqual([expect.objectContaining({ text: "scroll down" })]);
+    expect(r.note).not.toHaveBeenCalled();
+  });
+
+  it("takes a corrected final for an utterance a waiting turn has not used yet", async () => {
+    const r = rig();
+    await r.opened();
+    r.relay.utteranceOpened();
+    r.streams[0]!.emit({ t: "transcript", item: 1, text: "Open main dot py in VS", final: false });
+    r.streams[0]!.emit({ t: "transcript", item: 1, text: "Open main dot py in VS", final: true });
+    r.streams[0]!.emit({
+      t: "transcript",
+      item: 1,
+      text: "Open main dot py in VS Code",
+      final: true,
+    });
+    r.take(final(1, "open main dot pie in vs code"));
+    expect(r.delivered).toEqual([
+      expect.objectContaining({ text: "Open main dot py in VS Code", speech: "openai-live" }),
+    ]);
+  });
+
+  it("answers a released line false when the server did not take it, so this Mac speaks it", async () => {
+    const r = rig();
+    await r.opened();
+    r.relay.utteranceOpened();
+    r.take(final(1, "open safari"));
+    r.streams[0]!.emit({ t: "transcript", item: 1, text: "Open Safari.", final: true });
+    r.server.voiceSend.mockImplementationOnce(async (body: Send) => {
+      r.sent.push(body);
+      return { ok: false, error: "not_found" } as never;
+    });
+    expect(await r.relay.say("Opened Safari.").taken).toBe(false);
+    // A line still queued when the session ends is spoken on this Mac too.
+    r.holdSends(true);
+    r.relay.input(pcm(960));
+    const queued = r.relay.say("Opened it.");
+    r.streams[0]!.end({ ok: true, end: "idle" });
+    await flush();
+    expect(await queued.taken).toBe(false);
+    expect(await queued.heard).toBe(false);
+  });
+
+  it("reads a voice stream longer than a turn may be, and only up to its end line", async () => {
+    const stream = (body: string) =>
+      new LiveAgentServer({
+        place: async () => ({ httpBaseUrl: new URL("http://127.0.0.1:3773"), proof: "test-proof" }),
+        token: async () => "test-token",
+        fetch: async () =>
+          new Response(body, { status: 200, headers: { "content-type": "application/x-ndjson" } }),
+      });
+    const audio = `${JSON.stringify({ t: "audio", seq: 1, pcm: pcm(9_600) })}\n`;
+    const open = `${JSON.stringify({ t: "open", voice: "voice-1", model: "gpt-live-1.2" })}\n`;
+    const end = `${JSON.stringify({ t: "end", reason: "idle" })}\n`;
+    // 120 audio lines are about 1.5 MiB, more than a turn stream may carry.
+    const long = open + audio.repeat(120) + end;
+    expect(long.length).toBeGreaterThan(1024 * 1024);
+    const chunks: Chunk[] = [];
+    expect(
+      await stream(long).voice(grant.session, new AbortController().signal, (c) => chunks.push(c)),
+    ).toEqual({
+      ok: true,
+      end: "idle",
+    });
+    expect(chunks).toHaveLength(122);
+    const read = (body: string) =>
+      stream(body).voice(grant.session, new AbortController().signal, () => undefined);
+    expect(await read(open)).toEqual({ ok: false, error: "no_end" });
+    expect(await read(open + end + open)).toEqual({ ok: false, error: "malformed" });
   });
 });

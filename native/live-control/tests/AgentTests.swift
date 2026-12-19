@@ -196,7 +196,11 @@ struct AgentTests {
     let nextRequests = fixtures["helperRequestsNext"] as? [AgentJSONObject] ?? []
     let nextMessages = fixtures["helperMessagesNext"] as? [AgentJSONObject] ?? []
     expect(nextRequests.count >= 19 && nextMessages.count >= 17, "next fixture counts")
-    for fixture in requests + nextRequests {
+    // 1953 GPT-Live voice rows, kept in their own lists as protocol.ts keeps its voice ops.
+    let voiceRequests = fixtures["helperRequestsVoice"] as? [AgentJSONObject] ?? []
+    let voiceMessages = fixtures["helperMessagesVoice"] as? [AgentJSONObject] ?? []
+    expect(voiceRequests.count >= 7 && voiceMessages.count >= 10, "voice fixture counts")
+    for fixture in requests + nextRequests + voiceRequests {
       guard let name = fixture["name"] as? String, let line = fixture["line"] as? String,
             let valid = fixture["valid"] as? Bool else {
         expect(false, "request fixture shape")
@@ -211,7 +215,7 @@ struct AgentTests {
         expect(AgentWire.parseRequest(again) != nil, "request \"\(name)\" re-reads")
       }
     }
-    for fixture in messages + nextMessages {
+    for fixture in messages + nextMessages + voiceMessages {
       guard let name = fixture["name"] as? String, let line = fixture["line"] as? String else {
         expect(false, "message fixture shape")
         continue
@@ -1536,7 +1540,7 @@ struct AgentTests {
       expect(offered.contains("textWindow") && offered.contains("recordable"), "hello offers the text window")
       expect(offered.contains("showInput"), "hello offers Show the bar")
       expect(offered.contains("files"), "hello offers opening a file in a code editor")
-      expect(offered.allSatisfy { AgentWire.capabilities.contains($0) || AgentWire.gestureCapabilities.contains($0) },
+      expect(offered.allSatisfy { AgentWire.allCapabilities.contains($0) },
              "hello offers only capabilities the contract lists")
     }
     let suite = "dev.persi.tests.agent.textwindow.\(getpid())"

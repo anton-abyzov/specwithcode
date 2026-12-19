@@ -194,6 +194,65 @@ it("says one app's picture stays on this Mac with a local server, as the whole s
   expect(cloud.leaves).not.toContain("nothing off this Mac");
 });
 
+it("describes GPT-Live voice by its own price, cap and audio, never as transcription", () => {
+  const live = (patch: Partial<LiveAgentConfig>, hearAllowed = true, on = true) =>
+    setupSummary(
+      {
+        config: { ...LIVE_AGENT_DEFAULT_CONFIG, ...patch },
+        model: "Vision",
+        cap: "$8",
+        jev: null,
+        hearAllowed,
+        live: on,
+      },
+      tx,
+    );
+  const row = live({
+    provider: "anthropic",
+    hasKey: true,
+    hasSpeechKey: true,
+    decider: "planner",
+    speechBackend: "openai-live",
+    speak: true,
+  });
+  expect(row.destinations).toEqual(["Anthropic", "OpenAI GPT-Live"]);
+  expect(row.leaves).toContain("for the whole open session");
+  expect(row.cost).toContain("$0.05 a minute while the session is open");
+  expect(row.cost).toContain("Limit $8 per session.");
+  expect(row.cost).not.toMatch(/\$0\.017|transcription/);
+  expect(row.voice).not.toContain("GPT-Live Transcribe");
+  expect(row.voice).toContain("GPT-Live voice, with this Mac as backup.");
+  expect(row.voice).toContain("GPT-Live speaks replies");
+  // With Speak replies off, GPT-Live only listens.
+  const quiet = live({
+    provider: "anthropic",
+    hasKey: true,
+    hasSpeechKey: true,
+    decider: "planner",
+    speechBackend: "openai-live",
+  });
+  expect(quiet.voice).toContain("Text replies only.");
+  expect(quiet.voice).not.toContain("GPT-Live speaks replies");
+  // Without a key that can pay, speech and replies stay on this Mac.
+  const unpaid = live({
+    provider: "anthropic",
+    hasKey: true,
+    decider: "planner",
+    speechBackend: "openai-live",
+  });
+  expect(unpaid.voice).toContain("Speech to text on this Mac.");
+  expect(unpaid.voice).not.toContain("GPT-Live speaks replies");
+  // While the switch is off, a saved choice reads as this Mac and names no audio recipient.
+  const off = live(
+    { provider: "anthropic", hasKey: true, decider: "planner", speechBackend: "openai-live" },
+    true,
+    false,
+  );
+  expect(off.destinations).toEqual(["Anthropic"]);
+  expect(off.cost).not.toContain("GPT-Live");
+  expect(off.voice).toContain("Speech to text on this Mac.");
+});
+
 // M3-06: the review page, where consent is given, names the saved key that will pay for speech.
 it("names the borrowed OpenAI key on the consent page, beside the price outside the cap", () => {
   const plan = { provider: "codex-plan", hasKey: false, speechBackend: "openai-realtime" } as const;
@@ -206,18 +265,28 @@ it("names the borrowed OpenAI key on the consent page, beside the price outside 
   );
   expect(summary(plan).voice).toContain("Speech to text on this Mac.");
   // Typing only: the agreement still names the key that pays once the microphone is allowed.
-  const typing = summary({ ...plan, hasDecisionsKey: true, speechKeyFrom: "decisions" }, null, false);
+  const typing = summary(
+    { ...plan, hasDecisionsKey: true, speechKeyFrom: "decisions" },
+    null,
+    false,
+  );
   expect(typing.cost).toContain("Uses the OpenAI API key saved for safety checks.");
   expect(summary(plan, null, false).cost).not.toContain("Uses the OpenAI API key");
 });
 
 // M3-03: with Speech Recognition off, OpenAI hears alone and the summary never claims a backup.
 it("says this Mac is not a backup when Speech Recognition is off", () => {
-  const config = { ...LIVE_AGENT_DEFAULT_CONFIG, speechBackend: "openai-realtime", hasKey: true } as const;
+  const config = {
+    ...LIVE_AGENT_DEFAULT_CONFIG,
+    speechBackend: "openai-realtime",
+    hasKey: true,
+  } as const;
   const input = { config, model: "Vision", cap: "$8", jev: null, hearAllowed: true };
   expect(setupSummary(input, tx).voice).toContain("GPT-Live Transcribe, with this Mac as backup.");
   const off = setupSummary({ ...input, appleSpeech: false }, tx).voice;
-  expect(off).toContain("GPT-Live Transcribe. Speech Recognition is off, so this Mac is not a backup.");
+  expect(off).toContain(
+    "GPT-Live Transcribe. Speech Recognition is off, so this Mac is not a backup.",
+  );
   expect(off).not.toContain("with this Mac as backup");
   expect(off).not.toContain("Speech to text on this Mac.");
 });

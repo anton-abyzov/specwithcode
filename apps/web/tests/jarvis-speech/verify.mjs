@@ -59,6 +59,12 @@ const MISSING =
   "The local speech model is missing. Speech recognition on this Mac is used until it is downloaded again.";
 const NOT_PUBLISHED =
   "This model is no longer published where the app expects it. Update Persi to download it.";
+const LIVE_LABEL = "GPT-Live voice";
+const LIVE_PRICE =
+  "$0.05 a minute while the session is open, billed to your OpenAI API key, not your ChatGPT plan. It counts toward the spend cap per session.";
+const LIVE_AUDIO =
+  "Microphone audio streams to OpenAI GPT-Live for the whole open session, not only during requests. Persi's replies, which describe the screen, go to OpenAI as text to be spoken.";
+const SPEED = ["Fastest", "fastest", "faster", "speed", "Experimental", "experimental", "Beta"];
 const STATES = {
   "flag-off": {
     expect: ["Speech to text", "On this Mac", "Your audio never leaves this Mac.", "Speak replies"],
@@ -114,6 +120,54 @@ const STATES = {
     expect: ["Who receives your screen", SENDS_AUDIO, SPEECH_AGAIN, "Agree and allow"],
     reject: [NEVER_AUDIO],
     checked: OPENAI_LABEL,
+  },
+  // GPT-Live voice (1953) with its build switch forced on: never chosen by default, its price
+  // line beside it, the model picker only once it is chosen.
+  "live-on-this-mac": {
+    expect: ["On this Mac", OPENAI_LABEL, LIVE_LABEL, LIVE_PRICE],
+    reject: ["GPT-Live model", "OpenAI API key for speech", ...SPEED],
+    checked: "On this Mac",
+  },
+  "live-voice": {
+    expect: [
+      LIVE_LABEL,
+      LIVE_PRICE,
+      "GPT-Live model",
+      "GPT-Live 1.2",
+      "Recommended",
+      "GPT-Live 1.1",
+      "OpenAI API key for speech",
+      PLANNER,
+      "OpenAI bills at least 15 seconds of every session.",
+    ],
+    reject: [FALLBACK, ...SPEED],
+    checked: LIVE_LABEL,
+    // The model picker works from the keyboard and keeps focus inside it.
+    after: async (page, where) => {
+      const group = page.locator("#live-agent-live-model");
+      await group.locator("[role=radio][aria-checked=true]").focus();
+      await page.keyboard.press("ArrowDown");
+      await page.waitForTimeout(100);
+      const picked = await group
+        .locator("label", { has: page.locator("[aria-checked=true]") })
+        .innerText()
+        .catch(() => "");
+      if (!picked.includes("GPT-Live 1.1")) problems.push(`${where}: arrow picked "${picked}"`);
+      const inside = await page.evaluate(
+        () => !!document.activeElement?.closest("#live-agent-live-model"),
+      );
+      if (!inside) problems.push(`${where}: focus left the model picker`);
+    },
+  },
+  "consent-live": {
+    expect: [
+      "Who receives your screen, audio and replies",
+      "OpenAI GPT-Live",
+      LIVE_AUDIO,
+      LIVE_PRICE,
+    ],
+    reject: [NEVER_AUDIO, SENDS_AUDIO, ...SPEED],
+    checked: LIVE_LABEL,
   },
   // The local speech model (1923) beside the Mac's recognizer, cloud speech off. `local` is the
   // model's state in the stand-in host; `localDisabled` whether its option can be chosen yet.

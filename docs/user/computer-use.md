@@ -324,6 +324,30 @@ model, access, voice and the summary. Nothing opens Settings.
    the screen model. The speech key takes priority. Without a usable key,
    or if transcription fails, Jarvis falls back to Apple speech. Keep macOS
    Speech Recognition enabled. You can switch back to **On this Mac** at any time.
+
+   **GPT-Live voice** appears only in builds that offer it, and Persi never
+   picks it for you. OpenAI GPT-Live listens to you, and with **Speak replies**
+   on it also speaks Persi's answers. Persi still plans and acts, and
+   confirmations stay clicks. It costs
+   $0.05 a minute while the session is open, silence included, billed to your
+   OpenAI API key, not your ChatGPT plan. OpenAI bills at least 15 seconds of
+   every session. It counts toward the spend cap per session. Microphone audio
+   streams to OpenAI for the whole open session, and Persi's replies, which
+   describe the screen, go to OpenAI as text to be spoken, so you agree again
+   when you choose it or change the paying key. Choose **GPT-Live 1.2**
+   (Recommended) or **GPT-Live 1.1** in Settings > Persi Jarvis. Changing only
+   the model keeps your agreement. Listening pauses while it speaks. GPT-Live
+   speaks only after Persi has a reply, and it may put the reply in its own
+   words. A sentence of its own that is not part of the reply is not played.
+   Neither is one that adds a number, a "not" or a step still to come. If no
+   sentence it played says the reply, the voice on this Mac reads it. A reply that says a step was refused, failed or was blocked, that
+   nothing was done, or that nothing changed, is always read by the voice on
+   this Mac, word for word. The
+   text in the bubble is always Persi's own reply. If Speak replies is off, the setting offers to
+   turn it on, and changes nothing until you click. If GPT-Live cannot run,
+   Persi Jarvis uses speech recognition and the voice on this Mac for the rest
+   of the session and shows a note.
+
    **Continue** takes you to review.
 
 5. Review the model, safety check, data sharing, cost and voice settings.
@@ -618,6 +642,17 @@ you a question, answer by speaking or typing. A step that sends, pays, deletes
 or similar always shows a separate card. The card names the step and, when it
 is known, what the step does. Only a click on **Approve** on this Mac runs it:
 saying "yes" never does.
+
+### Show what Persi Jarvis heard
+
+The bar, the bubble, the text window and the practice check show your own
+words while you speak and while Persi Jarvis works on them. To see only Persi Jarvis's replies, open
+**More options** in **Settings → Persi Jarvis** and turn off **Show what Persi
+Jarvis heard**. It works with every speech choice. The change applies at once,
+including during a session, and does not end the session.
+
+This setting changes only what shows on this Mac. Your agreement, what Persi
+Jarvis sends to the model and what it records stay the same.
 
 ### Show Persi Jarvis in screen recordings
 

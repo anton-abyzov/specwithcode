@@ -1702,6 +1702,183 @@ private final class CompanionGlass: NSVisualEffectView {
   }
 }
 
+// MARK: GPT-Live reply audio (1953)
+
+/// Which GPT-Live reply chunks play and when the reply counts as over. Chunks come in `seq` order
+/// (a lower or repeated one is late and dropped). Playing starts with the first scheduled chunk
+/// and ends only after the queue stayed empty for `hold`, since OpenAI sends no audio-done event
+/// and chunks arrive about 100 ms apart. Pure; VoicePlayer and LiveVoiceTests drive it.
+struct VoicePlayQueue {
+  enum Change: Equatable { case on, off }
+  static let hold = Double(AgentWire.voicePlayHoldMs) / 1000
+
+  let hold: Double
+  private(set) var lastSeq = 0
+  private(set) var queued = 0
+  private(set) var playing = false
+  private var emptySince: Double?
+
+  init(hold: Double = Self.hold) { self.hold = hold }
+
+  /// A chunk to schedule: true unless it is late.
+  mutating func accept(_ seq: Int) -> Bool {
+    guard seq > lastSeq else { return false }
+    lastSeq = seq
+    return true
+  }
+
+  mutating func scheduled() -> Change? {
+    queued += 1
+    emptySince = nil
+    guard !playing else { return nil }
+    playing = true
+    return .on
+  }
+
+  mutating func finished(at t: Double) {
+    guard queued > 0 else { return }
+    queued -= 1
+    if queued == 0 { emptySince = t }
+  }
+
+  /// When `tick` can next end playing, nil when nothing is owed.
+  var wake: Double? {
+    guard playing, queued == 0, let emptySince else { return nil }
+    return emptySince + hold
+  }
+
+  mutating func tick(at t: Double) -> Change? {
+    guard let wake, t >= wake - 0.000_5 else { return nil }
+    playing = false
+    emptySince = nil
+    return .off
+  }
+
+  /// Stop, a talk press or a fallback: everything queued is dropped now. Later `seq`s still play.
+  mutating func stop() -> Change? {
+    queued = 0
+    emptySince = nil
+    guard playing else { return nil }
+    playing = false
+    return .off
+  }
+}
+
+/// Where reply samples sound. The helper uses `EngineVoiceOutput`; checks use a silent fake.
+/// Main thread; `done` may come on any thread and is hopped back by the player.
+protocol VoiceOutput: AnyObject {
+  /// 24 kHz mono PCM16 samples, played after what is already scheduled.
+  func schedule(_ samples: [Int16], done: @escaping () -> Void)
+  /// Silence now; every scheduled `done` that still comes is ignored by the player.
+  func stop()
+}
+
+/// The Mac's default output through AVAudioEngine, opened at the first chunk and closed when the
+/// reply ends, so no output device stays open between replies. It never touches the microphone.
+final class EngineVoiceOutput: VoiceOutput {
+  private var engine: AVAudioEngine?
+  private var node: AVAudioPlayerNode?
+  private let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Double(AgentWire.voiceSampleRate),
+                                     channels: 1, interleaved: false)!
+
+  func schedule(_ samples: [Int16], done: @escaping () -> Void) {
+    guard !samples.isEmpty, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)),
+          let channel = buffer.floatChannelData?[0] else { done(); return }
+    buffer.frameLength = AVAudioFrameCount(samples.count)
+    for (index, sample) in samples.enumerated() { channel[index] = Float(sample) / 32_768 }
+    guard let node = open() else { done(); return }
+    node.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { _ in done() }
+    if !node.isPlaying { node.play() }
+  }
+
+  func stop() {
+    node?.stop()
+    engine?.stop()
+    if let node { engine?.detach(node) }
+    node = nil
+    engine = nil
+  }
+
+  private func open() -> AVAudioPlayerNode? {
+    if let node, engine?.isRunning == true { return node }
+    stop()
+    let engine = AVAudioEngine()
+    let node = AVAudioPlayerNode()
+    engine.attach(node)
+    engine.connect(node, to: engine.mainMixerNode, format: format)
+    do { try engine.start() } catch { return nil }
+    self.engine = engine
+    self.node = node
+    return node
+  }
+}
+
+/// Plays GPT-Live reply chunks in order and says when the reply starts and ends, so listening is
+/// off for its whole length (half duplex). Main thread.
+final class VoicePlayer {
+  /// True at the first chunk, false once the queue stayed empty for the hold, or on `stop`.
+  var onPlaying: ((Bool) -> Void)?
+  private let output: VoiceOutput
+  private var queue: VoicePlayQueue
+  /// Moves on every stop, so a late `done` of a dropped chunk changes nothing.
+  private var generation = 0
+  private var wakeWork: DispatchWorkItem?
+  private var now: Double { ProcessInfo.processInfo.systemUptime }
+
+  init(output: VoiceOutput, hold: Double = VoicePlayQueue.hold) {
+    self.output = output
+    queue = VoicePlayQueue(hold: hold)
+  }
+
+  var playing: Bool { queue.playing }
+
+  /// One chunk: base64 already checked by the wire, so `pcm` is whole samples.
+  func play(seq: Int, pcm: Data) {
+    guard queue.accept(seq) else { return }
+    let samples = pcm.withUnsafeBytes { raw in
+      raw.bindMemory(to: Int16.self).map { Int16(littleEndian: $0) }
+    }
+    guard !samples.isEmpty else { return }
+    let change = queue.scheduled()
+    wakeWork?.cancel()
+    wakeWork = nil
+    let token = generation
+    output.schedule(samples) { [weak self] in
+      DispatchQueue.main.async {
+        guard let self, self.generation == token else { return }
+        self.queue.finished(at: self.now)
+        self.arm()
+      }
+    }
+    if change == .on { onPlaying?(true) }
+  }
+
+  func stop() {
+    generation += 1
+    wakeWork?.cancel()
+    wakeWork = nil
+    output.stop()
+    if queue.stop() == .off { onPlaying?(false) }
+  }
+
+  private func arm() {
+    wakeWork?.cancel()
+    wakeWork = nil
+    guard let at = queue.wake else { return }
+    let token = generation
+    let work = DispatchWorkItem { [weak self] in
+      guard let self, self.generation == token else { return }
+      self.wakeWork = nil
+      if self.queue.tick(at: self.now) == .off {
+        self.output.stop()
+        self.onPlaying?(false)
+      } else { self.arm() }
+    }
+    wakeWork = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + max(0, at - now), execute: work)
+  }
+}
+
 /// Used on the main thread only; delegate callbacks hop back to main with their line's token.
 private final class Voice: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate, @unchecked Sendable {
   private let synthesizer = AVSpeechSynthesizer()
@@ -2740,7 +2917,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     endNotice(on: .state(state, label: label, was: was.0, wasLabel: was.1))
     if state == .thinking || label != nil { voiceNotice = nil }
     if dictation == nil {
-      if let text { transcript = text }
+      if let text { transcript = showsHeard ? text : "" }
       else if state == .idle || state == .listening { transcript = "" }
     }
     if let name {
@@ -2752,13 +2929,26 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     if panel.isVisible && !confirming && !handingOff { panel.orderFrontRegardless() }
   }
 
+  /// "Show what Persi Jarvis heard": off, the person's words never show here, only Persi's replies.
+  /// Display only: routing and what the desktop gets are unchanged.
+  private(set) var showsHeard = true
+
+  func setShowsHeard(_ on: Bool) {
+    guard on != showsHeard else { return }
+    showsHeard = on
+    if !on && !transcript.isEmpty {
+      transcript = ""
+      render()
+    }
+  }
+
   func setPartial(_ text: String, utterance: Int? = nil) {
     if let current = dictation, let utterance, utterance < current { return }
     if state == .idle || state == .listening { override = nil }
     dictation = text.isEmpty ? nil : utterance
     if dictation != finishing { finishing = nil }
     voiceNotice = nil
-    transcript = text
+    transcript = showsHeard ? text : ""
     if !text.isEmpty { endNotice(on: .words) }
     render()
   }

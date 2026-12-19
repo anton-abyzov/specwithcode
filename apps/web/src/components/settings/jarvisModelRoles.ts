@@ -1,6 +1,8 @@
 import {
   LIVE_AGENT_CLOUD_SPEECH,
   LIVE_AGENT_CLOUD_SPEECH_USD_PER_MINUTE,
+  LIVE_AGENT_LIVE_USD_PER_MINUTE,
+  LIVE_AGENT_LIVE_VOICE,
   LIVE_AGENT_RECOMMENDED_MODEL,
   LIVE_AGENT_VISION_MODELS,
   STEP_TIME_PHRASE,
@@ -93,6 +95,12 @@ const HEARS: {
     mark: null,
     why: "Paid with your OpenAI API key, {price} a minute. A ChatGPT plan does not cover it.",
   },
+  "openai-live": {
+    value: "OpenAI GPT-Live voice",
+    payer: "openai-key",
+    mark: null,
+    why: "Paid with your OpenAI API key, {price} a minute while open. A ChatGPT plan does not cover it.",
+  },
   "parakeet-v3": {
     value: "Local speech model on this Mac",
     payer: "this-mac",
@@ -120,7 +128,12 @@ export function jarvisModelRoles(
     | "speechBackend"
     | "speak"
   >,
-  options: { readonly planner?: string; readonly cloud?: boolean; readonly local?: boolean },
+  options: {
+    readonly planner?: string;
+    readonly cloud?: boolean;
+    readonly local?: boolean;
+    readonly live?: boolean;
+  },
   tx: Tx,
 ): readonly JarvisJobRow[] {
   const recommendedModel = config.model === LIVE_AGENT_RECOMMENDED_MODEL;
@@ -133,8 +146,16 @@ export function jarvisModelRoles(
     recommendedStepMs === null
       ? ""
       : ` ${tx(STEP_TIME_PHRASE, { seconds: stepSeconds(recommendedStepMs) })}`;
-  const chosen = speechBackendOf(config, options.cloud ?? LIVE_AGENT_CLOUD_SPEECH, options.local);
-  const backend = chosen === "openai-realtime" && !hasSpeechKey(config) ? "apple" : chosen;
+  const chosen = speechBackendOf(
+    config,
+    options.cloud ?? LIVE_AGENT_CLOUD_SPEECH,
+    options.local,
+    options.live ?? LIVE_AGENT_LIVE_VOICE,
+  );
+  const backend =
+    (chosen === "openai-realtime" || chosen === "openai-live") && !hasSpeechKey(config)
+      ? "apple"
+      : chosen;
   const hears = HEARS[backend];
   const job = (id: JarvisJob) => ({
     job: id,
@@ -160,16 +181,29 @@ export function jarvisModelRoles(
       value: tx(hears.value),
       payer: hears.payer,
       mark: hears.mark,
-      why: tx(hears.why, { price: `$${LIVE_AGENT_CLOUD_SPEECH_USD_PER_MINUTE.toFixed(3)}` }),
+      why: tx(hears.why, {
+        price:
+          backend === "openai-live"
+            ? `$${LIVE_AGENT_LIVE_USD_PER_MINUTE.toFixed(2)}`
+            : `$${LIVE_AGENT_CLOUD_SPEECH_USD_PER_MINUTE.toFixed(3)}`,
+      }),
     },
     config.speak
-      ? {
-          ...job("speaks"),
-          value: tx("Your Mac voice"),
-          payer: "this-mac",
-          mark: null,
-          why: tx("Free, and it runs on this Mac."),
-        }
+      ? backend === "openai-live"
+        ? {
+            ...job("speaks"),
+            value: tx("OpenAI GPT-Live voice"),
+            payer: "openai-key",
+            mark: null,
+            why: tx("Included in your GPT-Live voice session, with your Mac voice as backup."),
+          }
+        : {
+            ...job("speaks"),
+            value: tx("Your Mac voice"),
+            payer: "this-mac",
+            mark: null,
+            why: tx("Free, and it runs on this Mac."),
+          }
       : {
           ...job("speaks"),
           value: tx("Off"),

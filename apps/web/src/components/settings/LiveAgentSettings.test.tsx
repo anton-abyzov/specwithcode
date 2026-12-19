@@ -8,6 +8,7 @@ import type {
 } from "@specweave-studio/shared/liveAgent/protocol";
 import {
   LIVE_AGENT_CONSENT_VERSION,
+  LIVE_AGENT_LIVE_VOICE,
   LIVE_AGENT_SHARE_SCREEN,
   LIVE_AGENT_DEFAULT_CONFIG,
   sameLiveAgentShare,
@@ -68,10 +69,16 @@ vi.mock("../ui/switch", () => ({
 vi.mock("../ui/radio-group", () => ({
   RadioGroup: (props: {
     "aria-label": string;
+    value: string;
     onValueChange: (value: string) => void;
     children: ReactNode;
   }) => (
-    <div role="radiogroup" aria-label={props["aria-label"]} data-change={props.onValueChange}>
+    <div
+      role="radiogroup"
+      aria-label={props["aria-label"]}
+      data-value={props.value}
+      data-change={props.onValueChange}
+    >
       {props.children}
     </div>
   ),
@@ -149,15 +156,18 @@ const readyStatus = (recipients: readonly string[]): LiveAgentStatus => ({
 });
 
 /** A desktop bridge that keeps config in memory and names recipients by provider. */
-function fakeBridge(initial: LiveAgentConfig) {
+function fakeBridge(initial: LiveAgentConfig, liveVoice = true) {
   let config = initial;
-  // As the server's `recipientsOf`: the planner, then OpenAI when it receives the audio.
-  const recipients = () =>
-    config.provider === "openai-compatible"
+  // As the server's `recipientsOf`: the planner, then OpenAI when it receives the audio, and
+  // "OpenAI GPT-Live" beside any planner while that build offers GPT-Live voice.
+  const recipients = () => [
+    ...(config.provider === "openai-compatible"
       ? ["Local server"]
       : config.provider === "anthropic"
         ? ["Anthropic", ...(config.speechBackend === "openai-realtime" ? ["OpenAI"] : [])]
-        : ["OpenAI"];
+        : ["OpenAI"]),
+    ...(liveVoice && config.speechBackend === "openai-live" ? ["OpenAI GPT-Live"] : []),
+  ];
   const bridge = {
     getConfig: vi.fn(async () => ({ ok: true as const, value: config })),
     saveConfig: vi.fn(async (patch: LiveAgentConfigPatch) => {
@@ -200,10 +210,14 @@ function fakeBridge(initial: LiveAgentConfig) {
 
 let renderer: ReactTestRenderer;
 
-async function render(onThisMac = true, cloud?: boolean) {
+async function render(onThisMac = true, cloud?: boolean, live?: boolean) {
   await act(async () => {
     renderer = create(
-      <LiveAgentSettings onThisMac={onThisMac} {...(cloud === undefined ? {} : { cloud })} />,
+      <LiveAgentSettings
+        onThisMac={onThisMac}
+        {...(cloud === undefined ? {} : { cloud })}
+        {...(live === undefined ? {} : { live })}
+      />,
     );
   });
 }
@@ -1016,6 +1030,116 @@ describe("LiveAgentSettings", () => {
     expect(button("Start").props.disabled).toBe(true);
   });
 
+  describe("GPT-Live voice", () => {
+    const LIVE_AUDIO = `${SENT} ${CHECKS} Microphone audio streams to OpenAI GPT-Live for the whole open session, not only during requests. Persi's replies, which describe the screen, go to OpenAI as text to be spoken. Persi's own windows and password fields are never sent. $0.05 a minute while the session is open, billed to your OpenAI API key, not your ChatGPT plan. It counts toward the spend cap per session.`;
+    const liveConsent = {
+      recipients: ["OpenAI", "OpenAI GPT-Live"],
+      audio: ["OpenAI GPT-Live"],
+      version: LIVE_AGENT_CONSENT_VERSION,
+      share: LIVE_AGENT_SHARE_SCREEN,
+    };
+    const speechGroup = (label: string) =>
+      hosts((node) => node.props.role === "radiogroup" && node.props["aria-label"] === label)[0];
+
+    it("is not offered while its switch is off, and a saved choice keeps screen-only consent", async () => {
+      const bridge = fakeBridge(
+        { ...configured, consent: null, speechBackend: "openai-live" },
+        false,
+      );
+      setBridge(bridge);
+      await render(true, true, false);
+      expect(speechGroup("Speech to text")!.props["data-value"]).toBe("apple");
+      expect(speechGroup("GPT-Live model")).toBeUndefined();
+      expect(text()).not.toContain("GPT-Live voice");
+      expect(text()).toContain(SCREEN_ONLY);
+      await click("Agree and allow");
+      expect(bridge.saveConfig).toHaveBeenLastCalledWith({
+        expectedVersion: expect.any(Number),
+        consent: {
+          recipients: ["OpenAI"],
+          version: LIVE_AGENT_CONSENT_VERSION,
+          share: LIVE_AGENT_SHARE_SCREEN,
+        },
+      });
+    });
+
+    it("names OpenAI GPT-Live for the screen-derived replies and the audio of the whole session", async () => {
+      const bridge = fakeBridge({ ...configured, consent: null, speechBackend: "openai-live" });
+      setBridge(bridge);
+      await render(true, true, true);
+      expect(text()).toContain("Who receives your screen, audio and replies");
+      expect(text()).toContain(LIVE_AUDIO);
+      expect(text()).not.toContain("Audio, Persi's own windows");
+      expect(button("Start").props.disabled).toBe(true);
+      await click("Agree and allow");
+      expect(bridge.saveConfig).toHaveBeenLastCalledWith({
+        expectedVersion: expect.any(Number),
+        consent: liveConsent,
+      });
+      expect(button("Start").props.disabled).toBe(false);
+    });
+
+    it("asks again after switching to it, but not after changing only its model", async () => {
+      const bridge = fakeBridge({
+        ...configured,
+        consent: {
+          recipients: ["OpenAI"],
+          version: LIVE_AGENT_CONSENT_VERSION,
+          share: LIVE_AGENT_SHARE_SCREEN,
+        },
+      });
+      // The server clears consent when the speech choice changes, never for the model alone.
+      const persist = bridge.saveConfig.getMockImplementation()!;
+      bridge.saveConfig.mockImplementation(async (patch) =>
+        persist(patch.speechBackend === undefined ? patch : { ...patch, consent: null }),
+      );
+      setBridge(bridge);
+      await render(true, true, true);
+      expect(button("Start").props.disabled).toBe(false);
+      await act(async () => speechGroup("Speech to text")!.props["data-change"]("openai-live"));
+      expect(bridge.saveConfig).toHaveBeenCalledWith({ speechBackend: "openai-live" });
+      expect(text()).toContain("Your speech settings changed. Review them and agree again.");
+      expect(button("Start").props.disabled).toBe(true);
+      await click("Agree and allow");
+      expect(bridge.saveConfig).toHaveBeenLastCalledWith({
+        expectedVersion: expect.any(Number),
+        consent: liveConsent,
+      });
+      expect(button("Start").props.disabled).toBe(false);
+      expect(speechGroup("GPT-Live model")!.props["data-value"]).toBe("gpt-live-1.2");
+      await act(async () => speechGroup("GPT-Live model")!.props["data-change"]("gpt-live-1.1"));
+      expect(bridge.saveConfig).toHaveBeenLastCalledWith({ liveModel: "gpt-live-1.1" });
+      expect(speechGroup("GPT-Live model")!.props["data-value"]).toBe("gpt-live-1.1");
+      expect(text()).not.toContain("Your speech settings changed.");
+      expect(text()).toContain("You agreed to send to these companies.");
+      expect(button("Start").props.disabled).toBe(false);
+    });
+
+    it("asks again after the paying key changes while it is chosen", async () => {
+      const bridge = fakeBridge({
+        ...configured,
+        speechBackend: "openai-live",
+        consent: liveConsent,
+      });
+      const persist = bridge.saveConfig.getMockImplementation()!;
+      bridge.saveConfig.mockImplementation((patch) =>
+        persist(patch.apiKey === undefined ? patch : { ...patch, consent: null }),
+      );
+      setBridge(bridge);
+      await render(true, true, true);
+      expect(button("Start").props.disabled).toBe(false);
+      await click("Replace");
+      const field = hosts((node) => node.type === "input" && node.props.type === "password")[0]!;
+      await act(async () => field.props.onChange({ target: { value: SECRET } }));
+      const form = hosts((node) => node.type === "form")[0]!;
+      await act(async () => form.props.onSubmit({ preventDefault() {} }));
+      expect(bridge.saveConfig).toHaveBeenCalledWith({ apiKey: SECRET });
+      expect(text()).toContain("Your speech settings changed. Review them and agree again.");
+      expect(button("Start").props.disabled).toBe(true);
+      expect(text()).not.toContain(SECRET);
+    });
+  });
+
   it("opens the plan picker when a saved plan has no model", async () => {
     const bridge = fakeBridge({ ...configured, provider: "codex-plan", model: "", hasKey: false });
     bridge.status.mockResolvedValue({
@@ -1402,8 +1526,9 @@ describe("LiveAgentSettings", () => {
     expect(text()).not.toMatch(/Guide|Dry run|Starts in|\bAct\b/);
     expect(text()).toContain("Speak replies");
     const switches = hosts((node) => node.props.role === "switch");
-    // Use Persi Jarvis, Speak replies, Show Persi Jarvis in screen recordings, then Text window.
-    expect(switches).toHaveLength(4);
+    // Use Persi Jarvis, Speak replies, Show what Persi Jarvis heard, Show Persi Jarvis in screen
+    // recordings, then Text window.
+    expect(switches).toHaveLength(5);
     expect(switches[1]!.props["aria-checked"]).toBe(false);
   });
 
@@ -1443,6 +1568,29 @@ describe("LiveAgentSettings", () => {
     expect(toggle().props["aria-checked"]).toBe(true);
     await act(async () => toggle().props.onClick());
     expect(bridge.saveConfig).toHaveBeenLastCalledWith({ showInRecordings: false });
+    expect(toggle().props["aria-checked"]).toBe(false);
+  });
+
+  it("shows what Persi Jarvis heard by default, for every speech choice, and saves it off as display only", async () => {
+    // The default build: GPT-Live voice is not offered, and the setting still shows.
+    expect(LIVE_AGENT_LIVE_VOICE).toBe(false);
+    const bridge = fakeBridge(configured);
+    setBridge(bridge);
+    await render();
+    const more = text().indexOf("More options");
+    expect(text().indexOf("Show what Persi Jarvis heard")).toBeGreaterThan(more);
+    expect(text()).toContain(
+      "When off, the bar, the bubble and the practice check show only Persi Jarvis's replies, not your words.",
+    );
+    const toggle = () =>
+      hosts(
+        (node) =>
+          node.props.role === "switch" &&
+          node.props["aria-label"] === "Show what Persi Jarvis heard",
+      )[0]!;
+    expect(toggle().props["aria-checked"]).toBe(true);
+    await act(async () => toggle().props.onClick());
+    expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({ showHeard: false });
     expect(toggle().props["aria-checked"]).toBe(false);
   });
 
