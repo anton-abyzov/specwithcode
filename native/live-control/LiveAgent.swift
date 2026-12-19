@@ -5328,7 +5328,7 @@ final class AgentController {
                            spokeUntil: Double?) {
     guard phase == .running, listeningEnabled else { return }
     guard LiveAgentSpeech.authorized else { checkPermissions(); return }
-    let words = AgentText.line(JarvisTerms.correct(text), max: AgentWire.maxText)
+    let words = AgentText.line(JarvisTerms.correct(text, final: kind == "final"), max: AgentWire.maxText)
     let stamp = now
     if kind == "partial", !words.isEmpty {
       lastRequest = stamp

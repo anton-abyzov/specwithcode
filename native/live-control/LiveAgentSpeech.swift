@@ -1304,37 +1304,37 @@ final class LiveAgentSpeech {
 
 /// Fixes "GitHub" and "Persi" in the few spoken command shapes where recognizers were measured to
 /// mishear them (171 generated clips, 9 voices; M3-08). Apple writes "Open the hub releases page
-/// for Persi", "Open up releases page for person" and "Press Jarvis"; the local model writes "for
-/// Percy". A change that alters what the person said is worse than a miss, so each shape below is
-/// one measured pattern:
-/// - it starts the request (after an optional "<wake> Jarvis"), so a later sentence, a clause
-///   after a colon or text dictated into an app is never touched;
+/// for Persi" and "Open up releases page for person"; the local model writes "for Percy" and
+/// "Percy Jarvis". A change that alters what the person said is worse than a miss, so each shape
+/// below is one measured pattern:
+/// - it starts the request, after an optional "<wake> Jarvis" closed by nothing or one comma, so a
+///   later sentence, a clause after a colon or text dictated into an app is never touched;
 /// - its words follow each other across plain spaces only, with no punctuation between them;
+/// - a shape that must end the request ends at ".", "!" or "?", or, on a final only, at the last
+///   word: a partial's last word is not yet the end, so a partial never shows a fix a later word
+///   takes back;
 /// - only the misheard word is replaced, and a word joined to anything else (`person’s`,
-///   `github_token`, `my-guitar-repo`, a URL) never matches.
+///   `github_token`, a URL) never matches.
 /// Everything else in the text stays byte for byte. Pure.
 enum JarvisTerms {
-  /// Wake words heard for "Persi" directly before "Jarvis" at the start: Percy, Press, Hercy,
-  /// Pressy and Firsi were measured.
-  static let wakeHeard: Set<String> = ["percy", "press", "hercy", "pressy", "firsi"]
-  /// "GitHub" as heard right before "releases page": "the hub releases page", "Open up releases page".
-  static let gitHubHeard: Set<String> = ["hub", "up"]
-  /// "Persi" as heard at the end of "releases page for ...": Percy, Pessy and person were measured.
+  /// Wake words heard for "Persi" directly before "Jarvis" at the start. "Press" was heard too,
+  /// but "Press Jarvis" is also a command to press a control, so it stays.
+  static let wakeHeard: Set<String> = ["percy", "hercy", "pressy", "firsi"]
+  /// "Persi" as heard at the end of "releases page(s) for ...": Percy, Pessy and person.
   static let releasesFor: Set<String> = ["percy", "pessy", "person"]
-  /// "Persi" as heard in "Show me ... on GitHub": Percy and pressy were measured.
-  static let showMe: Set<String> = ["percy", "pressy"]
 
   private struct Token {
     /// The word without the punctuation that ends it.
     let core: Range<String.Index>
     let key: String
-    /// Punctuation followed the word: it ends the run of words a shape can match.
-    let closed: Bool
+    /// The punctuation that ends it, empty when none: it ends the run of words a shape can match.
+    let trail: Substring
     /// The text after it, up to the next token, is plain spaces.
     let spaced: Bool
   }
 
   private static let enders: Set<Character> = [".", ",", "!", "?", ";", ":"]
+  private static let stops: Set<Character> = [".", "!", "?"]
 
   private static func tokens(_ text: String) -> [Token] {
     var found: [Token] = []
@@ -1347,58 +1347,52 @@ enum JarvisTerms {
       while end > start, enders.contains(text[text.index(before: end)]) { end = text.index(before: end) }
       var gap = index
       while gap < text.endIndex, text[gap] == " " { gap = text.index(after: gap) }
-      found.append(Token(core: start..<end, key: text[start..<end].lowercased(), closed: end < index,
+      found.append(Token(core: start..<end, key: text[start..<end].lowercased(), trail: text[end..<index],
                          spaced: gap == text.endIndex || !text[gap].isWhitespace))
     }
     return found
   }
 
-  static func correct(_ text: String) -> String {
+  /// `final`: the recognizer's last word for this utterance. On a partial, more words may follow.
+  static func correct(_ text: String, final: Bool) -> String {
     let all = tokens(text)
     var edits: [(Range<String.Index>, String)] = []
     func key(_ i: Int) -> String? { i < all.count ? all[i].key : nil }
     /// Token `i` runs on into token `i + 1`: plain spaces between them and no punctuation.
-    func runs(_ i: Int) -> Bool { i + 1 < all.count && !all[i].closed && all[i].spaced }
+    func runs(_ i: Int) -> Bool { i + 1 < all.count && all[i].trail.isEmpty && all[i].spaced }
     /// Token `i` ends the request or its sentence.
     func ends(_ i: Int) -> Bool {
-      i == all.count - 1 || (all[i].closed && [".", "!", "?"].contains(text[all[i].core.upperBound]))
+      guard i < all.count else { return false }
+      if !all[i].trail.isEmpty { return all[i].trail.allSatisfy(stops.contains) }
+      return final && i == all.count - 1
     }
     var at = 0
-    // "<wake> Jarvis": the wake word itself is the measured mishearing.
     if key(1) == "jarvis", runs(0), let first = key(0), first == "persi" || wakeHeard.contains(first) {
       if first != "persi" { edits.append((all[0].core, "Persi")) }
       at = 2
     } else if key(0) == "jarvis" {
       at = 1
     }
-    // A shape starts right after the wake words; a comma may close "Jarvis,".
-    if at > 0, !all[at - 1].spaced { return apply(text, edits) }
-    let verb = key(at)
-    if verb == "open" || verb == "show" {
+    // Only one comma may close the wake: a colon, a stop or a semicolon starts another clause.
+    if at > 0, !(all[at - 1].trail.isEmpty || all[at - 1].trail == ",") || !all[at - 1].spaced {
+      return apply(text, edits)
+    }
+    // "Open|Show (the) <GitHub|hub|up> releases page(s) ((as|just) for <Persi>)".
+    if let verb = key(at), verb == "open" || verb == "show" {
       var i = at
-      // "Open (the) <GitHub> releases page(s) ((as|just) for <Persi>)".
       if runs(i), key(i + 1) == "the" { i += 1 }
-      if runs(i), let name = key(i + 1), name == "github" || gitHubHeard.contains(name),
-         // "up" only straight after "Open": "Open up releases page", never "Open the up ...".
-         !(name == "up" && (i != at || verb != "open")), runs(i + 1), key(i + 2) == "releases",
-         runs(i + 2), let page = key(i + 3), page == "page" || page == "pages" {
-        if name != "github" { edits.append((all[i + 1].core, "GitHub")) }
+      if runs(i), let name = key(i + 1), name == "github" || name == "hub" || (name == "up" && i == at && verb == "open"),
+         runs(i + 1), key(i + 2) == "releases", runs(i + 2), let page = key(i + 3), page == "page" || page == "pages" {
         var j = i + 3
         if runs(j), let filler = key(j + 1), filler == "as" || filler == "just" { j += 1 }
-        if runs(j), key(j + 1) == "for", runs(j + 1), let heard = key(j + 2), releasesFor.contains(heard),
-           ends(j + 2) {
-          edits.append((all[j + 2].core, "Persi"))
+        var target: Int?
+        if runs(j), key(j + 1) == "for", runs(j + 1), let heard = key(j + 2),
+           heard == "persi" || releasesFor.contains(heard), ends(j + 2) {
+          target = j + 2
         }
-      }
-      // "Open git up" as the whole command: measured from the local model for "open GitHub".
-      if verb == "open", runs(at), key(at + 1) == "git", runs(at + 1), key(at + 2) == "up", ends(at + 2) {
-        edits.append((all[at + 1].core.lowerBound..<all[at + 2].core.upperBound, "GitHub"))
-      }
-      // "Show me <Persi> on GitHub".
-      if verb == "show", runs(at), key(at + 1) == "me", runs(at + 1), let heard = key(at + 2),
-         showMe.contains(heard), runs(at + 2), key(at + 3) == "on", runs(at + 3), key(at + 4) == "github",
-         ends(at + 4) {
-        edits.append((all[at + 2].core, "Persi"))
+        // "up" is also "open up": only the measured whole request "Open up releases page for Persi".
+        if name == "hub" || (name == "up" && target != nil) { edits.append((all[i + 1].core, "GitHub")) }
+        if let target, key(target) != "persi" { edits.append((all[target].core, "Persi")) }
       }
     }
     return apply(text, edits)

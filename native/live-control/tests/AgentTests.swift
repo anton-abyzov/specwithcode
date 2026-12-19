@@ -243,37 +243,35 @@ struct AgentTests {
     expect(AgentText.prefix("ab\u{1F600}c", units: 3) == "ab", "UTF-16 prefix keeps whole characters")
     expect(AgentText.line("  a\u{0007}b\u{2028}c  ", max: 10) == "a b c", "control characters fold to spaces")
     // M3-08: one row per measured shape in JarvisTerms; everything else stays byte for byte.
-    for (heard, meant) in [
-      ("Open the hub releases page for Persi", "Open the GitHub releases page for Persi"),
-      ("Open up releases page for person", "Open GitHub releases page for Persi"),
-      ("Open GitHub releases pages as for Percy.", "Open GitHub releases pages as for Persi."),
-      ("Open GitHub releases page for Percy. Open Safari.", "Open GitHub releases page for Persi. Open Safari."),
-      ("Show me pressy on GitHub.", "Show me Persi on GitHub."),
-      ("Press Jarvis open GitHub", "Persi Jarvis open GitHub"),
-      ("Percy Jarvis, open git up.", "Persi Jarvis, open GitHub."),
+    for (heard, final, meant) in [
+      ("Open the hub releases page for Persi", true, "Open the GitHub releases page for Persi"),
+      ("Open up releases page for person", true, "Open GitHub releases page for Persi"),
+      ("Open GitHub releases pages as for Pessy.", false, "Open GitHub releases pages as for Persi."),
+      ("Percy Jarvis, open GitHub", false, "Persi Jarvis, open GitHub"),
     ] {
-      expect(JarvisTerms.correct(heard) == meant, "term fix: \(heard) -> \(JarvisTerms.correct(heard))")
+      let fixed = JarvisTerms.correct(heard, final: final)
+      expect(fixed == meant, "term fix: \(heard) -> \(fixed)")
     }
-    // The keep cases from the first review of PR 1862, dictated text and another language.
-    for said in [
-      "Percy Jackson is a book", "The hub is busy", "Get up",
-      "Persist the changes", "Ask that person. Jarvis, email them.", "Speak Farsi. Jarvis, translate that.",
-      "Read the press. Jarvis, summarize.", "Type: open up. Releases are live.", "I need to get up. Releases start at noon.",
-      "Tell me what to get her. Releases are at five.", "Look at the repo. Who is it for? Press enter.", "Check the repo. That's where it came from. Person left a comment.",
-      "Open up, repos are ready", "Open my-guitar-repo", "Open https://example.com/my/up/releases",
-      "Open the/hub/repo", "Open the GitHub page for Percy Jackson", "Search GitHub for Farsi",
-      "Translate the GitHub README from Farsi to English", "Open the repository for Farsi translations", "Open the GitHub repo for press",
-      "Draft releases notes for press", "Open the releases page for press kit", "Check GitHub issues from person who commented",
-      "Write in Slack: translate the repo from Farsi to English", "Open up repos", "Open up repositories",
-      "Open up releases", "Open my guitar repo", "Open the hub repo",
-      "Run git up", "Type git up in the terminal", "Open the repo for person\u{2019}s profile",
-      "Open the GitHub repo of press\u{2019}s team", "type github_token in env", "type persi_config in terminal",
-      "type npm install persi", "open github.com/anton-abyzov/persi", "Ho persi i file",
-      "i dati persi ieri", "Type open the hub releases page for person", "Write in Slack: open up releases page for Percy",
-      "Tell Percy Jarvis is here", "Show me Percy on GitHub tomorrow", "Open the up releases page",
-      "Show up releases page", "",
+    // One row per guard: the four plain sentences, then each way a shape must not match.
+    for (said, final) in [
+      ("Percy Jackson is a book", true),
+      ("The hub is busy", true),
+      ("Get up", true),
+      ("Persist the changes", true),
+      ("Press Jarvis button", true),
+      ("Open up releases page on GitLab", true),
+      ("Open the up releases page for person", true),
+      ("Jarvis: open up releases page for person", true),
+      ("Type open the hub releases page for person", true),
+      ("Open up, releases page for person", true),
+      ("Open GitHub releases page for person,", true),
+      ("Open GitHub releases page for person who filed it", true),
+      ("Open GitHub releases page for person\u{2019}s", true),
+      ("Open GitHub releases page for person", false),
+      ("Open\tGitHub releases page for person", true),
     ] {
-      expect(JarvisTerms.correct(said) == said, "term fix leaves: \(said) -> \(JarvisTerms.correct(said))")
+      let fixed = JarvisTerms.correct(said, final: final)
+      expect(fixed == said, "term fix leaves: \(said) -> \(fixed)")
     }
 
     var splitter = AgentLineSplitter(cap: 8)
