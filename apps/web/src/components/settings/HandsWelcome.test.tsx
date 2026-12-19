@@ -665,6 +665,52 @@ it("counts Speech Recognition as met when the local model needs none, and arms t
   expect(bridge.start).toHaveBeenCalledWith({ listen: true });
 });
 
+it("arms the mic for OpenAI speech without Speech Recognition, which is only its backup (M3-03)", async () => {
+  const { bridge, click, report, toReview } = await mount({
+    ...chosen,
+    speak: true,
+    speechBackend: "openai-realtime",
+    hasSpeechKey: true,
+  });
+  const denied = ok({
+    ...report,
+    permissions: { ...report.permissions, speech: "denied" as const },
+  });
+  bridge.permissions.mockResolvedValue(denied);
+  bridge.permissionAction.mockResolvedValue(denied);
+  await toReview();
+  await click("Agree and listen once");
+  expect(text()).not.toContain("Speech Recognition access changed");
+  expect(bridge.start).toHaveBeenCalledExactlyOnceWith({ listen: true });
+});
+
+it("says Apple speech is OpenAI's backup before asking for it at the mic check (M3-03)", async () => {
+  const { bridge, click, report } = await mount({ speechBackend: "openai-realtime" });
+  const missing = ok({
+    ...report,
+    permissions: { ...report.permissions, speech: "missing" as const },
+  });
+  bridge.permissions.mockResolvedValue(missing);
+  bridge.permissionAction.mockResolvedValue(missing);
+  await click("Try the mic");
+  expect(text()).toContain("OpenAI hears your requests.");
+  expect(text()).toContain("Speech Recognition");
+  expect(bridge.start).not.toHaveBeenCalled();
+});
+
+it("keeps Speech Recognition required for Apple speech at the mic check (M3-03)", async () => {
+  const { bridge, click, report } = await mount();
+  const missing = ok({
+    ...report,
+    permissions: { ...report.permissions, speech: "missing" as const },
+  });
+  bridge.permissions.mockResolvedValue(missing);
+  bridge.permissionAction.mockResolvedValue(missing);
+  await click("Try the mic");
+  expect(text()).toContain("Speech Recognition");
+  expect(text()).not.toContain("OpenAI hears your requests.");
+});
+
 it("asks for the OpenAI key in place only when none is saved, and saves it with the model", async () => {
   const { bridge, click, pick } = await mount({ enabled: true });
   await click("Continue");

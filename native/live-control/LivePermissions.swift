@@ -90,10 +90,13 @@ final class LivePermissions {
   }
 
   /// Speech Recognition belongs to Apple's recognizer. With the local speech model chosen it is
-  /// neither reported as missing nor asked for.
-  static var speechNeeded: Bool {
-    if #available(macOS 14, *) { return LiveAgentSpeech.usesApple }
-    return true
+  /// neither reported as missing nor asked for. As OpenAI's backup it is still reported truthfully
+  /// and can be asked for; `AppleSpeechRole` decides whether voice waits for it.
+  static var speechNeeded: Bool { AppleSpeechRole.current != .none }
+
+  private static var speechStatus: SFSpeechRecognizerAuthorizationStatus {
+    if #available(macOS 14, *) { return LiveAgentSpeech.speechStatus() }
+    return SFSpeechRecognizer.authorizationStatus()
   }
 
   func snapshot() -> AgentPermissionMap {
@@ -101,7 +104,7 @@ final class LivePermissions {
     let screen = CGPreflightScreenCaptureAccess()
     var map: AgentPermissionMap = [
       .microphone: Self.state(av: AVCaptureDevice.authorizationStatus(for: .audio)),
-      .speech: Self.speechNeeded ? Self.state(speech: SFSpeechRecognizer.authorizationStatus()) : .notRequired,
+      .speech: Self.speechNeeded ? Self.state(speech: Self.speechStatus) : .notRequired,
       .screen: Self.trust(granted: screen, requested: requested.contains(.screen), relaunch: screenNeedsRelaunch),
       .accessibility: Self.trust(granted: accessibility, requested: requested.contains(.accessibility)),
       .inputMonitoring: Self.inputMonitoring(accessibility: accessibility, listen: CGPreflightListenEventAccess(),
@@ -125,7 +128,7 @@ final class LivePermissions {
       } else { done() }
     case .speech:
       guard LiveSpeech.hostDeclaresVoice() else { return false }
-      if Self.speechNeeded, SFSpeechRecognizer.authorizationStatus() == .notDetermined {
+      if Self.speechNeeded, Self.speechStatus == .notDetermined {
         SFSpeechRecognizer.requestAuthorization { _ in done() }
       } else { done() }
     case .screen:

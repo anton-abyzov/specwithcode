@@ -221,9 +221,9 @@ enum MicStatus: Equatable {
   case timeout, microphone, speech, noInput, noSound, failed, recognition
   case diagnostic(String)
 
-  static func missing(_ access: AgentPermissionMap) -> Self? {
+  static func missing(_ access: AgentPermissionMap, role: AppleSpeechRole = .current) -> Self? {
     if access[.microphone] != .granted { return .microphone }
-    if access[.speech]?.met != true { return .speech }
+    if !access.speechMet(role) { return .speech }
     return nil
   }
 
