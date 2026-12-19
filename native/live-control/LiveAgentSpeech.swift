@@ -281,7 +281,16 @@ struct SpeechUtterances {
     return [.startSegment(generation)]
   }
 
+  /// A stop is owed: the open utterances finish and no new one opens.
+  private(set) var closing = false
+
+  mutating func finish() -> [Action] {
+    closing = true
+    return speechEnded()
+  }
+
   mutating func speechStarted() -> [Action] {
+    guard !closing else { return [] }
     if let current, open[current] != nil { return [] }
     utterances += 1
     open[utterances] = Logical(number: utterances)
@@ -366,6 +375,7 @@ struct SpeechUtterances {
   }
 
   mutating func cancelAll() -> [Action] {
+    closing = false
     current = nil
     return open.keys.sorted().flatMap { close($0, cancel: true) }
   }
@@ -642,6 +652,8 @@ final class LiveAgentSpeech {
   var onLevel: ((Float) -> Void)?
   /// Speech started: the screen stream can warm up while the person talks.
   var onSpeechStart: (() -> Void)?
+  /// After `finishOpen`: every open utterance gave its final.
+  var onDrained: (() -> Void)?
   /// Fix 4: the first quiet after speech, with the utterance and its last partial revision.
   var onQuiet: ((Int, Int) -> Void)?
   /// Why an utterance ended, just before its final: `silence`, `noise`, `cap` or `finish`.
@@ -677,6 +689,8 @@ final class LiveAgentSpeech {
   private var muted = false
   private var speaking = false
   private var resumeWork: DispatchWorkItem?
+  /// Speech queue: the drain after `finishOpen` was reported.
+  private var drainSent = false
   private var retryWork: DispatchWorkItem?
   private var route = MicRoute.other
   private var recovery = MicRecovery()
@@ -1012,6 +1026,9 @@ final class LiveAgentSpeech {
     speaking && !tailPending && !playing
   }
 
+  /// Persi's line has ended and the engine waits out its short tail.
+  var tailPending: Bool { resumeWork != nil }
+
   /// Back on after the voice stops plus a short tail, so its echo is never heard as a request.
   func resume(after tail: TimeInterval) {
     resumeWork?.cancel()
@@ -1178,6 +1195,7 @@ final class LiveAgentSpeech {
     }
     queue.async { [weak self] in
       self?.cancelAll()
+      self?.drainSent = false
       self?.audioGeneration = next
       self?.reportedRecognizerFailure = false
       // A deliberate stop owes no warning; listening again starts the clock again.
@@ -1224,7 +1242,7 @@ final class LiveAgentSpeech {
     }
     let event = endpoint.feed(level, at: t) { Self.onsetSlices(buffer) }
     switch event {
-    case .start(let onset):
+    case .start(let onset) where !log.closing:
       speechBegan = onset
       waitingForSpeech = false
       apply(log.speechStarted())
@@ -1253,6 +1271,29 @@ final class LiveAgentSpeech {
       while prerollFrames > limit, !preroll.isEmpty { prerollFrames -= preroll.removeFirst().frameLength }
     }
     if case .end = event { endAudio(until: endpoint.spokeUntil, reason: endpoint.lastEnd) }
+  }
+
+  /// The mic is about to turn off: the open utterance's audio ends now, every utterance still
+  /// open gives its final, no new one opens, and `onDrained` says when none is left.
+  func finishOpen() {
+    queue.async { [weak self] in
+      guard let self else { return }
+      self.endpoint.reset()
+      if self.log.current != nil { self.endAudio(until: nil, reason: "finish") }
+      self.apply(self.log.finish())
+      self.drainCheck()
+    }
+  }
+
+  /// Speech queue. Main hops run in order, so every final reaches main before the drain does.
+  private func drainCheck() {
+    guard log.closing, log.isEmpty, !drainSent else { return }
+    drainSent = true
+    let source = audioGeneration
+    DispatchQueue.main.async { [weak self] in
+      guard let self, self.engineGeneration == source else { return }
+      self.onDrained?()
+    }
   }
 
   /// A deliberate click ends audio for the displayed utterance only. The
@@ -1315,6 +1356,7 @@ final class LiveAgentSpeech {
         }
       }
     }
+    drainCheck()
   }
 
   private func reportRecognizerDrop() {

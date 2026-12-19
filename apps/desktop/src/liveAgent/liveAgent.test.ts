@@ -71,6 +71,7 @@ const {
   OPEN_PEEK_MS,
   SCROLL_END_TEXT,
   UNSURE_TEXT,
+  CONFIRM_SPEECH_TEXT,
   CONFIRM_TIMEOUT_TEXT,
   CAPPED_TEXT,
   PERSI_CHOSEN_TEXT,
@@ -1598,6 +1599,84 @@ describe("the turn loop", () => {
       "fly",
       "click",
     ]);
+  });
+
+  it("leaves an open approval card alone when speech arrives, except for a stop phrase", async () => {
+    const confirm = Promise.withResolvers<object>();
+    const r = loopRig("act", {
+      answers: { confirm: () => confirm.promise },
+      turns: [stream("press return\nclick 10 20\n"), stream("done\n")],
+    });
+    r.typed("send the reply to Anna");
+    await vi.waitFor(() => expect(r.count("confirm")).toBe(1));
+    await flush();
+    r.loop.handle({ event: "partial", utterance: 1, revision: 1, text: "yes" });
+    r.loop.handle({ event: "final", utterance: 1, revision: 2, text: "yes do it" });
+    await flush();
+    expect(r.count("cancel")).toBe(0);
+    expect(r.server.turn).toHaveBeenCalledTimes(1);
+    expect(r.shown).toContainEqual(
+      expect.objectContaining({
+        state: "waiting",
+        label: CONFIRM_SPEECH_TEXT,
+      }),
+    );
+    // A second utterance started while the card was open never overtakes after Approve.
+    r.loop.handle({ event: "partial", utterance: 2, revision: 1, text: "okay yes" });
+    confirm.resolve({ answer: "approve" });
+    r.loop.handle({ event: "final", utterance: 2, revision: 2, text: "okay yes" });
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.count("cancel")).toBe(0);
+    const effects = r.sent.filter((body) => body.op === "act" || body.op === "fly");
+    expect(effects.map((body) => (body.op === "act" ? body.command.verb : "fly"))).toEqual([
+      "press",
+      "fly",
+      "click",
+    ]);
+  });
+
+  it("cancels an open approval card on a spoken stop phrase and ignores a late approve", async () => {
+    const confirm = Promise.withResolvers<object>();
+    const r = loopRig("act", {
+      answers: { confirm: () => confirm.promise },
+      turns: [stream("press return\n"), stream("done\n")],
+    });
+    r.typed("send the reply to Anna");
+    await vi.waitFor(() => expect(r.count("confirm")).toBe(1));
+    r.loop.handle({ event: "final", utterance: 1, revision: 1, text: "stop" });
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.count("cancel")).toBe(1);
+    expect(r.rows[0]?.outcome).toBe("stopped");
+    confirm.resolve({ answer: "approve" });
+    await flush();
+    expect(r.count("act")).toBe(0);
+  });
+
+  it("sends no act and speaks timeout text when an approval card times out", async () => {
+    const r = loopRig("act", {
+      answers: { confirm: () => ({ answer: "timeout" }) },
+      turns: [stream("press return\n"), stream("done\n")],
+    });
+    r.typed("send the reply to Anna");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.count("act")).toBe(0);
+    expect(r.sent).toContainEqual(
+      expect.objectContaining({ op: "say", text: CONFIRM_TIMEOUT_TEXT }),
+    );
+  });
+
+  it("still lets typed input overtake an open approval card", async () => {
+    const confirm = Promise.withResolvers<object>();
+    const r = loopRig("act", {
+      answers: { confirm: () => confirm.promise },
+      turns: [stream("press return\n"), stream("done\n")],
+    });
+    r.typed("send the reply to Anna");
+    await vi.waitFor(() => expect(r.count("confirm")).toBe(1));
+    r.typed("check my notes");
+    await vi.waitFor(() => expect(r.count("cancel")).toBe(1));
+    confirm.resolve({ answer: "cancel" });
+    await vi.waitFor(() => expect(r.rows.length).toBeGreaterThanOrEqual(2));
   });
 
   it("dispatches the first line before the stream ends", async () => {
@@ -5604,7 +5683,8 @@ describe("the Ask Persi shortcut (finding 33)", () => {
     second.emit("did-navigate");
     old();
     expect(start).not.toHaveBeenCalled();
-    for (let i = 0; i < 10; i++) press();
+    // Presses join one start, and an odd number of them asks to listen once.
+    for (let i = 0; i < 9; i++) press();
     expect(start).toHaveBeenCalledTimes(1);
     pending.resolve({ ok: true, value: { state: "started" } });
     await pending.promise;
@@ -5616,19 +5696,25 @@ describe("the Ask Persi shortcut (finding 33)", () => {
     expect(start).toHaveBeenCalledTimes(2);
     expect(opened).toHaveBeenCalledTimes(1);
 
-    // A real talk press can join a menu start. The menu alone never listens.
+    // A real talk press can join a menu start. The menu alone never listens. The presses that
+    // join a start toggle like the shortcut does (M3-07): two of them turn the mic on and off.
     activation.open(show);
     press();
     press();
     await pending.promise;
     expect(start).toHaveBeenCalledTimes(3);
+    expect(opened).toHaveBeenCalledTimes(1);
+    activation.open(show);
+    press();
+    await pending.promise;
+    expect(start).toHaveBeenCalledTimes(4);
     expect(opened).toHaveBeenCalledTimes(2);
 
     activation.test(first, true);
     activation.open(show);
     press();
     await pending.promise;
-    expect(start).toHaveBeenCalledTimes(3);
+    expect(start).toHaveBeenCalledTimes(4);
     expect(opened).toHaveBeenCalledTimes(2);
     expect(show).toHaveBeenCalledOnce();
   });
@@ -7029,6 +7115,28 @@ describe("a session on this Mac", () => {
     expect(wire.ops()).not.toContain("listen");
   });
 
+  it.each([
+    [1, 1],
+    [2, 0],
+    [3, 1],
+  ])("keeps the parity of %i shortcut presses before the panel attaches", async (presses, listens) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const grant = Promise.withResolvers<Awaited<ReturnType<typeof server.startSession>>>();
+    server.startSession.mockReturnValueOnce(grant.promise);
+    const sessions = new LiveAgentSessions({
+      host: mac,
+      server: server as never,
+      notify,
+      record: () => undefined,
+    });
+    expect((await sessions.start()).ok).toBe(true);
+    for (let i = 0; i < presses; i++) await sessions.listen(true, true);
+    grant.resolve(await server.startSession());
+    await flush();
+    expect(wire.ops().filter((op) => op === "listen")).toHaveLength(listens);
+    sessions.stop();
+  });
+
   it("waits for the grant and panel before opening a single turn", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const grant = Promise.withResolvers<Awaited<ReturnType<typeof server.startSession>>>();
@@ -8183,7 +8291,7 @@ describe("a session on this Mac", () => {
     it.each([
       [["cloudSpeech", "micStop"] as LiveAgentCapability[], true],
       [["cloudSpeech"] as LiveAgentCapability[], false],
-    ])("a later refusal turns a mic that stays on off with the reason (%j)", async (caps, stops) => {
+    ])("a later refusal forgets the key and turns a mic that stays on off (%j)", async (caps, stops) => {
       speechSecret
         .mockResolvedValueOnce(secretOf(SECRET))
         .mockResolvedValueOnce({ ok: false, error: "budget" });
@@ -8195,12 +8303,170 @@ describe("a session on this Mac", () => {
           ? [
               expect.objectContaining({
                 on: false,
+                forgetKey: true,
                 reason:
-                  "OpenAI speech stopped. This session reached its spending limit. Turn the mic on again or type.",
+                  "OpenAI speech stopped. This session reached its spending limit. Turning the mic on again uses this Mac's speech.",
               }),
             ]
           : [],
       );
+      if (stops) {
+        // Turning the mic back on after a refusal never mints another OpenAI key.
+        expect(await sessions.listen(true, true)).toBe(true);
+        clock.now += SPEECH_KEY_FORCED_EVERY_MS;
+        wire.socket.push(keyLostEvent("no_key"));
+        await flush();
+        expect(speechSecret).toHaveBeenCalledTimes(2);
+      }
+      sessions.stop();
+      cancel.resolve();
+    });
+
+    it("names Settings instead of this Mac's speech on refusal when Speech Recognition is denied", async () => {
+      speechSecret
+        .mockResolvedValueOnce(secretOf(SECRET))
+        .mockResolvedValueOnce({ ok: false, error: "budget" });
+      wire = helperWire(
+        cancel.promise,
+        undefined,
+        { ...granted, speech: "denied" },
+        { capabilities: ["cloudSpeech", "micStop"] },
+      );
+      child.stdio[3] = wire.socket;
+      timers = [];
+      clock.now = 0;
+      speechSecret.mockClear();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const sessions = new LiveAgentSessions({
+        host: mac,
+        server: {
+          ...server,
+          getConfig: vi.fn(async () => ({ ok: true, value: speechConfig }) as const),
+          speechSecret,
+        } as never,
+        notify,
+        record: (row) => rows.push(row),
+        cloudSpeech: true,
+        now: () => clock.now,
+        wallNow: () => clock.wall,
+        after: (ms, run) => {
+          const timer = { ms, run, live: true };
+          timers.push(timer);
+          return () => {
+            timer.live = false;
+          };
+        },
+      });
+      expect(await sessions.start()).toEqual({ ok: true, value: { state: "started" } });
+      await flush();
+      await flush();
+      await fire(SPEECH_KEY_REFRESH_MS);
+      expect(wire.received.filter((r) => r.op === "listen")).toEqual([
+        expect.objectContaining({
+          on: false,
+          forgetKey: true,
+          reason:
+            "OpenAI speech stopped. This session reached its spending limit. Voice is off until Settings change.",
+        }),
+      ]);
+      sessions.stop();
+      cancel.resolve();
+    });
+
+    it("shows a first-mint refusal on the pill and keeps the mic on when Speech Recognition is granted", async () => {
+      speechSecret.mockResolvedValueOnce({ ok: false, error: "budget" });
+      const sessions = await begin(true, ["cloudSpeech", "micStop"]);
+      expect(wire.received).toContainEqual(
+        expect.objectContaining({
+          op: "state",
+          state: "idle",
+          label: speechUnavailableText("budget"),
+        }),
+      );
+      expect(wire.received.filter((r) => r.op === "listen")).toEqual([]);
+      sessions.stop();
+      cancel.resolve();
+    });
+
+    it("blocks startup mic and forgets the key on a first-mint refusal when Speech Recognition is denied", async () => {
+      speechSecret.mockResolvedValueOnce({ ok: false, error: "budget" });
+      wire = helperWire(
+        cancel.promise,
+        undefined,
+        { ...granted, speech: "denied" },
+        { capabilities: ["cloudSpeech", "micStop"] },
+      );
+      child.stdio[3] = wire.socket;
+      const sessions = new LiveAgentSessions({
+        host: mac,
+        server: {
+          ...server,
+          getConfig: vi.fn(async () => ({ ok: true, value: speechConfig }) as const),
+          speechSecret,
+        } as never,
+        notify,
+        record: (row) => rows.push(row),
+        cloudSpeech: true,
+        now: () => clock.now,
+        wallNow: () => clock.wall,
+        after: (ms, run) => {
+          const timer = { ms, run, live: true };
+          timers.push(timer);
+          return () => {
+            timer.live = false;
+          };
+        },
+      });
+      expect(await sessions.start()).toEqual({ ok: true, value: { state: "started" } });
+      void sessions.listen(true, true);
+      await flush();
+      await flush();
+      expect(wire.received.filter((r) => r.op === "listen")).toEqual([
+        expect.objectContaining({
+          on: false,
+          forgetKey: true,
+          reason:
+            "OpenAI speech stopped. This session reached its spending limit. Voice is off until Settings change.",
+        }),
+      ]);
+      sessions.stop();
+      cancel.resolve();
+    });
+
+    it("pushes a lost or changed talk shortcut to a running helper", async () => {
+      let held: string | null = "Control+Alt+H";
+      wire = helperWire(cancel.promise, undefined, granted, {
+        capabilities: ["talkShortcut"],
+      });
+      child.stdio[3] = wire.socket;
+      const sessions = new LiveAgentSessions({
+        host: mac,
+        server: server as never,
+        notify,
+        record: (row) => rows.push(row),
+        talkShortcut: () => held,
+      });
+      expect(await sessions.start()).toEqual({ ok: true, value: { state: "started" } });
+      await flush();
+      await flush();
+      const starts = () => wire.received.filter((r) => r.op === "start");
+      expect(starts()).toHaveLength(1);
+      expect(starts()[0]).toMatchObject({ talkShortcut: "Control+Alt+H" });
+      held = null;
+      sessions.syncShortcut();
+      await flush();
+      expect(starts()).toHaveLength(2);
+      expect("talkShortcut" in starts()[1]!).toBe(false);
+      // A no-op sync sends nothing extra.
+      sessions.syncShortcut();
+      await flush();
+      expect(starts()).toHaveLength(2);
+      // Regaining a shortcut pushes it back.
+      held = "Alt+Space";
+      sessions.syncShortcut();
+      await flush();
+      expect(starts()).toHaveLength(3);
+      expect(starts()[2]).toMatchObject({ talkShortcut: "Alt+Space" });
       sessions.stop();
       cancel.resolve();
     });
@@ -8213,6 +8479,19 @@ describe("a session on this Mac", () => {
       speechSecret.mockResolvedValueOnce({ ok: false, error });
       const sessions = await begin(true, ["cloudSpeech", "micStop"]);
       if (later) await fire(SPEECH_KEY_REFRESH_MS);
+      expect(wire.ops()).not.toContain("listen");
+      sessions.stop();
+      cancel.resolve();
+    });
+
+    it("leaves a mic on this Mac's speech alone when a retry after a first failure is refused", async () => {
+      // No secret ever reached the helper: it listened through Apple speech all along.
+      speechSecret
+        .mockResolvedValueOnce({ ok: false, error: "timeout" })
+        .mockResolvedValueOnce({ ok: false, error: "budget" });
+      const sessions = await begin(true, ["cloudSpeech", "micStop"]);
+      await fire(15_000);
+      expect(speechSecret).toHaveBeenCalledTimes(2);
       expect(wire.ops()).not.toContain("listen");
       sessions.stop();
       cancel.resolve();

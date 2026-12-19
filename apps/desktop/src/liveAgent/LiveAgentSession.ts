@@ -215,6 +215,12 @@ export function speechUnavailableText(error: LiveAgentBridgeError | "helper", ap
 const appleSpeechAllowed = (speech: LiveAgentPermissionState | undefined) =>
   speech === undefined || speech === "granted" || speech === "notRequired";
 
+function speechRefusalStopText(reason: string, appleSpeechGranted: boolean): string {
+  return appleSpeechGranted
+    ? `OpenAI speech stopped. ${reason} Turning the mic on again uses this Mac's speech.`
+    : `OpenAI speech stopped. ${reason} Voice is off until Settings change.`;
+}
+
 /** Speech or typing the helper sends in the moment between its start reply and the loop. */
 const MAX_EARLY_EVENTS = 32;
 
@@ -292,6 +298,14 @@ interface Live {
   speechRefresh: (() => void) | null;
   /** A refusal blocks both scheduled and helper-requested renewals until a new session. */
   speechMint: "idle" | "pending" | "refused";
+  /** The helper took a speech secret this session: only then can it be listening through OpenAI. */
+  speechDelivered: boolean;
+  /** First-mint OpenAI speech refusal that landed before the loop attached (M3-07). */
+  firstSpeechRefusal: { readonly error: LiveAgentBridgeError; readonly reason: string } | null;
+  /** Last grant sent to the helper, so shortcut changes push without a new op. */
+  grant: LiveAgentGrant | null;
+  /** Last talk shortcut pushed to the helper, canonical or null. */
+  talkShortcut: string | null;
   /** Failed speech secrets in a row, for the retry pace. */
   speechFailures: number;
   /** When the helper's last expired or missing secret asked for a new one. */
@@ -390,6 +404,31 @@ export class LiveAgentSessions {
     this.stop();
   }
 
+  /** Updates the running helper's talk shortcut when this app loses, suppresses or regains it. */
+  syncShortcut(): void {
+    const live = this.#live;
+    if (!live || live.probe || live.halted || !live.pipe || !live.loop || !live.grant) return;
+    if (!live.capabilities.includes("talkShortcut")) return;
+    const next = this.#talkShortcut(live);
+    if (next === live.talkShortcut) return;
+    const grant = live.grant;
+    void live.pipe
+      .request({
+        op: "start",
+        ...(next ? { talkShortcut: next } : {}),
+        mode: grant.mode,
+        speak: live.config?.speak ?? false,
+        recipients: grant.recipients,
+        share: grant.share,
+      })
+      .then((reply) => {
+        if (!live.halted && reply && !("error" in reply) && reply.started) {
+          live.talkShortcut = next;
+        }
+      })
+      .catch(() => null);
+  }
+
   /** The shortcut or the menu while a session runs: bring its panel forward, never a second one. */
   focus(): boolean {
     const live = this.#live;
@@ -404,6 +443,12 @@ export class LiveAgentSessions {
     const live = this.#live;
     if (!live || live.probe || live.halted || !live.pipe) return false;
     if (!live.loop) {
+      // The talk shortcut toggles (M3-07): a second press before attach takes the first back.
+      if (on && fromShortcut && live.pendingInput === true && live.pendingShortcut) {
+        delete live.pendingInput;
+        delete live.pendingShortcut;
+        return true;
+      }
       live.pendingInput = on;
       live.pendingShortcut = fromShortcut;
       return true;
@@ -807,6 +852,10 @@ export class LiveAgentSessions {
       listenHold: null,
       speechRefresh: null,
       speechMint: "idle",
+      speechDelivered: false,
+      firstSpeechRefusal: null,
+      grant: null,
+      talkShortcut: null,
       speechFailures: 0,
       speechForcedAt: null,
       recordable: false,
@@ -1020,24 +1069,40 @@ export class LiveAgentSessions {
     }
     if (sent === "over") return false;
     const error = typeof sent === "number" ? null : sent;
+    if (error === null) live.speechDelivered = true;
+    const appleGranted = this.#appleSpeechGranted(live);
+    const refusal =
+      error !== null &&
+      error !== "speech_unavailable" &&
+      error !== "unavailable" &&
+      error !== "timeout" &&
+      error !== "busy" &&
+      error !== "internal";
     if (first && error !== null) {
       this.#deps.notify(speechUnavailableText(error, appleSpeechAllowed(live.permissions?.speech)));
       if (live.capabilities.includes("speechBackup"))
         void live.pipe?.request({ op: "speechKey", unavailable: true }).catch(() => null);
     }
-    // Retry only transport and service failures; key/consent refusals stop minting this session.
-    if (
-      error !== null &&
-      !["speech_unavailable", "unavailable", "timeout", "busy", "internal"].includes(error)
-    ) {
+    // Changing a key or consent ends the grant. Retry only transport and service failures.
+    if (refusal) {
       live.speechMint = "refused";
-      if (!first) {
-        const reason = SPEECH_REFUSALS[error] ?? "Check Settings before your next session.";
+      const reason = SPEECH_REFUSALS[error] ?? "Check Settings before your next session.";
+      if (first) {
+        // Show the refusal on the pill too; keep the mic on only when Speech Recognition is granted.
+        if (live.loop) {
+          this.#applyFirstSpeechRefusal(live, error, reason);
+        } else {
+          live.firstSpeechRefusal = { error, reason };
+        }
+      } else {
         this.#deps.notify(
           `${reason} Jarvis won't request OpenAI speech access again this session.`,
         );
-        // A mic that stays on never moves to Apple speech quietly: it turns off and says why.
-        void this.#micStop(live, `OpenAI speech stopped. ${reason} Turn the mic on again or type.`);
+        // A mic that stays on never moves to Apple speech quietly: it forgets the refused secret,
+        // turns off and says why. A helper that never took a secret stayed on this Mac all along.
+        if (live.speechDelivered) {
+          void this.#micStop(live, speechRefusalStopText(reason, appleGranted), true);
+        }
       }
       return false;
     }
@@ -1057,11 +1122,35 @@ export class LiveAgentSessions {
     return error === null;
   }
 
+  #appleSpeechGranted(live: Live): boolean {
+    return live.permissions?.speech === "granted";
+  }
+
+  #applyFirstSpeechRefusal(live: Live, error: LiveAgentBridgeError, reason: string): void {
+    if (live.halted || !live.pipe || !live.capabilities.includes("micStop")) return;
+    if (this.#appleSpeechGranted(live)) {
+      if (live.state === "idle") {
+        live.pipe.notify({
+          op: "state",
+          state: "idle",
+          label: speechUnavailableText(error).slice(0, 120),
+        });
+      }
+    } else {
+      void this.#micStop(live, speechRefusalStopText(reason, false), true);
+    }
+  }
+
   /** Turns the helper's mic off with the reason the pill shows. Older helpers keep listening. */
-  async #micStop(live: Live, reason: string): Promise<void> {
+  async #micStop(live: Live, reason: string, forgetKey = false): Promise<void> {
     if (live.halted || !live.pipe || !live.capabilities.includes("micStop")) return;
     await live.pipe
-      .request({ op: "listen", on: false, reason: reason.slice(0, 160) })
+      .request({
+        op: "listen",
+        on: false,
+        reason: reason.slice(0, 160),
+        ...(forgetKey ? { forgetKey: true as const } : {}),
+      })
       .catch(() => null);
   }
 
@@ -1414,8 +1503,16 @@ export class LiveAgentSessions {
       live.speech === "openai-realtime" &&
       !appleSpeechAllowed(live.permissions?.speech) &&
       (live.speechMint === "refused" || live.speechFailures > 0);
+    const firstRefusal = live.firstSpeechRefusal;
+    live.firstSpeechRefusal = null;
+    const blockFirstMic =
+      firstRefusal !== null &&
+      live.capabilities.includes("micStop") &&
+      !this.#appleSpeechGranted(live);
+    // Never rearm behind someone who already submitted a request or touched the mic.
     if (
       this.#live === live &&
+      !blockFirstMic &&
       live.pendingInput !== undefined &&
       !(live.pendingInput && noSpeech) &&
       !early.some(({ event }) => event === "typed" || event === "mute" || event === "final")
@@ -1423,22 +1520,30 @@ export class LiveAgentSessions {
       void this.listen(live.pendingInput, live.pendingShortcut);
     delete live.pendingInput;
     delete live.pendingShortcut;
+    if (this.#live === live && firstRefusal !== null) {
+      this.#applyFirstSpeechRefusal(live, firstRefusal.error, firstRefusal.reason);
+    }
     if (live.mode !== live.applied) void this.#reconcile(live);
   }
 
-  /** `start` with the grant's mode and recipients; a running helper takes it as a mode change. */
-  async #startHelper(live: Live, pipe: LiveAgentPipe, grant: LiveAgentGrant): Promise<boolean> {
+  #talkShortcut(live: Live): string | null {
     const held = this.#deps.talkShortcut ? this.#deps.talkShortcut() : live.config?.shortcut;
     const talkShortcut =
       live.capabilities.includes("talkShortcut") && live.config && held
         ? canonicalAccelerator(held, "darwin")
         : null;
+    return talkShortcut && /^(?:[A-Za-z0-9]+\+)+[A-Za-z0-9]+$/.test(talkShortcut)
+      ? talkShortcut
+      : null;
+  }
+
+  /** `start` with the grant's mode and recipients; a running helper takes it as a mode change. */
+  async #startHelper(live: Live, pipe: LiveAgentPipe, grant: LiveAgentGrant): Promise<boolean> {
+    const talkShortcut = this.#talkShortcut(live);
     const started = await pipe
       .request({
         op: "start",
-        ...(talkShortcut && /^(?:[A-Za-z0-9]+\+)+[A-Za-z0-9]+$/.test(talkShortcut)
-          ? { talkShortcut }
-          : {}),
+        ...(talkShortcut ? { talkShortcut } : {}),
         mode: grant.mode,
         speak: live.config?.speak ?? false,
         recipients: grant.recipients,
@@ -1446,7 +1551,11 @@ export class LiveAgentSessions {
       })
       .catch(() => null);
     if (live.halted) return false;
-    if (started && !("error" in started) && started.started) return true;
+    if (started && !("error" in started) && started.started) {
+      live.grant = grant;
+      live.talkShortcut = talkShortcut;
+      return true;
+    }
     const error = started && "error" in started ? started.error : null;
     if (!live.probe && error !== "stopped" && error !== "cancelled")
       this.#deps.notify(

@@ -72,6 +72,7 @@ export function makeLiveAgentShortcut(
   registry: () => GlobalShortcutRegistry,
   open: (shortcut: string) => void,
   platform: NodeJS.Platform,
+  onChanged?: () => void,
 ): LiveAgentShortcut {
   let held: string | null = null;
   const same = (a: string | null, b: string | null) =>
@@ -95,12 +96,14 @@ export function makeLiveAgentShortcut(
     if (wanted === null) {
       shortcuts.unregister(LIVE_AGENT_SHORTCUT_OWNER);
       held = null;
+      onChanged?.();
       return true;
     }
     // Take the new chord first: if it is refused, the old one keeps working.
     if (!register(wanted)) return false;
     if (held !== null && !same(held, wanted)) shortcuts.unregister(LIVE_AGENT_SHORTCUT_OWNER, held);
     held = wanted;
+    onChanged?.();
     return true;
   };
   const owned = (chord: string) => registry().ownerOf(chord) === LIVE_AGENT_SHORTCUT_OWNER;
@@ -159,6 +162,7 @@ export function makeLiveAgentShortcut(
           if (held !== null && !same(held, wanted))
             registry().unregister(LIVE_AGENT_SHORTCUT_OWNER, held);
           held = wanted;
+          onChanged?.();
           return true;
         },
         rollback,
@@ -166,8 +170,10 @@ export function makeLiveAgentShortcut(
     },
     sync,
     release: () => {
-      if (held !== null) registry().unregister(LIVE_AGENT_SHORTCUT_OWNER);
+      const had = held !== null;
+      if (had) registry().unregister(LIVE_AGENT_SHORTCUT_OWNER);
       held = null;
+      if (had) onChanged?.();
     },
   };
 }
@@ -205,7 +211,9 @@ export function makeLiveAgentActivation(options: {
       // or shortcut press that joins a sidebar start takes over its refusal: main reveals setup or
       // tells the notice, once. A sidebar click that joins a shortcut start may tell it again,
       // which is rare and harmless.
-      opening.talk ||= talk;
+      // Each talk press toggles the mic (M3-07), so presses that join a pending start keep their
+      // parity: an even number asks for no listening.
+      if (talk) opening.talk = !opening.talk;
       if (opening.quiet && !quiet) {
         opening.quiet = false;
         opening.showSetup = showSetup ?? opening.showSetup;

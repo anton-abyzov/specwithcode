@@ -975,6 +975,29 @@ struct CloudSpeechTests {
     server.stop()
   }
 
+  /// M3-07: after a speech refusal, `forget()` drops the cached secret so `warm()` never reconnects
+  /// and a later turn falls back to this Mac's speech without asking for another secret.
+  static func forgetKey() {
+    let server = MockServer()
+    let rig = Rig(url: server.url)
+    rig.link.warm()
+    until("initial connect") { server.sync { $0.connections.count } == 1 }
+    expect(rig.link.holdsSecret, "link holds secret before forget")
+    rig.link.forget()
+    expect(!rig.link.holdsSecret, "forget drops the cached secret")
+    rig.link.warm()
+    settle(0.2)
+    expect(server.sync { $0.connections.count } == 1, "warm() after forget never reconnects to OpenAI")
+    let recorder = Recorder()
+    guard let segment = rig.segment(recorder) else { return expect(false, "fallback segment") }
+    expect(rig.sync { rig.fallbacks } == ["no_key"], "turn after forget falls back with no_key")
+    expect(rig.sync { rig.keyLost }.isEmpty, "forget suppresses duplicate speechKeyLost")
+    rig.sync { rig.apple.made[0].events.result("apple after refusal", true) }
+    expect(rig.sync { recorder.results.map(\.text) } == ["apple after refusal"], "Apple speech handles the turn")
+    _ = segment
+    server.stop()
+  }
+
   static func cancel() {
     let server = MockServer()
     var conn: NWConnection?
@@ -1480,6 +1503,7 @@ struct CloudSpeechTests {
     sessionLimit()
     expired()
     noKey()
+    forgetKey()
     cancel()
     fallbackThenFinal()
     appleBackup()

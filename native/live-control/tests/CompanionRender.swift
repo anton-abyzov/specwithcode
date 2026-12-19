@@ -25,7 +25,13 @@ struct CompanionRender {
           let image = companion.renderLook(look, dark: dark, font: font)
           // M3-07: the next voice step shows in full on its own line, collapsed and expanded,
           // under the longest line the desktop sends, at 100% and 175%.
-          if [.nextTurnReply, .longQuestion, .longQuestionTyping, .replySpeaking, .replyPaused].contains(look) {
+          if look == .quietStop {
+            guard companion.detailFits else {
+              FileHandle.standardError.write("FAIL \(look.rawValue) at \(font): detail truncated line \(companion.line)\n".data(using: .utf8)!)
+              exit(1)
+            }
+          }
+          if [.nextTurnReply, .longQuestion, .longQuestionTyping, .replySpeaking, .replyPaused, .quietStopReply].contains(look) {
             let next = companion.nextStepLayout
             guard next.shown && next.fits && next.below else {
               FileHandle.standardError.write("FAIL \(look.rawValue) at \(font): next step \(next) line \(companion.line)\n".data(using: .utf8)!)

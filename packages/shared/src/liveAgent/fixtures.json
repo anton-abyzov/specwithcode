@@ -705,6 +705,21 @@
       "valid": false
     },
     {
+      "name": "refusal stops microphone and forgets key",
+      "line": "{\"id\":127,\"op\":\"listen\",\"on\":false,\"reason\":\"OpenAI speech stopped.\",\"forgetKey\":true}",
+      "valid": true
+    },
+    {
+      "name": "forgetKey requires listen off",
+      "line": "{\"id\":127,\"op\":\"listen\",\"on\":true,\"forgetKey\":true}",
+      "valid": false
+    },
+    {
+      "name": "forgetKey must be true",
+      "line": "{\"id\":127,\"op\":\"listen\",\"on\":false,\"forgetKey\":false}",
+      "valid": false
+    },
+    {
       "name": "local window list",
       "line": "{\"id\":128,\"op\":\"windowTargets\"}",
       "valid": true

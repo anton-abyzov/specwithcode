@@ -256,6 +256,21 @@ final class OpenAISpeechLink {
     }
   }
 
+  /// OpenAI refused this session's speech: the secret is gone, so neither `warm` nor a turn can
+  /// reach OpenAI again. A turn falls back to this Mac's speech with `no_key`, unreported.
+  func forget() {
+    queue.async { [self] in
+      secret = nil
+      expired = false
+      wanted = false
+      keyLostSent = true
+      drop(connection, reason: "no_key")
+    }
+  }
+
+  /// Whether the link holds a secret it would connect with. Speech queue only; tests read it.
+  var holdsSecret: Bool { queue.sync { secret != nil && !expired } }
+
   /// Listening ended: nothing is streamed until the next `warm` or turn.
   func close() {
     queue.async { [self] in

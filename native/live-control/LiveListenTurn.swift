@@ -5,6 +5,9 @@ struct ListenTurn {
   enum Mode { case once, continuous }
   private(set) var mode: Mode?
   private(set) var status: MicStatus = .off
+  /// The mic turns off with this once the open utterance's final arrives: the owner's shortcut
+  /// stop, or a speech refusal, never drops words already spoken.
+  private(set) var owed: MicStatus?
   private(set) var started: Double = 0
   private(set) var firstSound: Double?
   private(set) var deadline: Double?
@@ -48,12 +51,17 @@ struct ListenTurn {
   enum Request: Equatable { case keep, enable, missing(MicStatus), draft, off, stop, interrupt, cancel }
 
   static func request(on: Bool, shortcut: Bool = false, listening: Bool, requested: Bool = false,
-                      status: MicStatus = .off, speaking: Bool = false, missing: MicStatus?, draft: Bool) -> Request {
+                      status: MicStatus = .off, speaking: Bool = false, resuming: Bool = false,
+                      missing: MicStatus?, draft: Bool, hasReason: Bool = false) -> Request {
+    // A desktop refusal reason stands even when a local grant is missing (PR 1859).
+    if !on && hasReason { return .off }
     // A missing grant is named first, even for a mic that seems to listen.
     if let missing { return .missing(missing) }
     if !on { return .off }
     if shortcut {
-      if status == .paused && speaking && listening { return .interrupt }
+      // Persi's line plays, or it just ended and the engine waits out its tail: either way the
+      // pill said the mic comes back, so the press means "listen now", never "stop".
+      if status == .paused && (speaking || resuming) && listening { return .interrupt }
       if status == .starting || (requested && !listening) { return .cancel }
       if listening { return .stop }
     } else if listening {
@@ -86,6 +94,7 @@ struct ListenTurn {
     guard mode == nil else { return false }
     if let missing = MicStatus.missing(access) { end(missing); return false }
     mode = requested
+    owed = nil
     started = now
     status = .starting
     deadline = now + (held ? Self.heldLimit : Self.startLimit)
@@ -211,7 +220,14 @@ struct ListenTurn {
     end(status == .listening ? .timeout : status.live ? .recognition : .failed)
   }
 
+  /// Owes a stop after the open utterance. The first reason stands.
+  mutating func owe(_ reason: MicStatus) {
+    guard mode != nil, owed == nil else { return }
+    owed = reason
+  }
+
   mutating func end(_ reason: MicStatus = .off) {
+    owed = nil
     mode = nil
     status = reason
     deadline = nil
@@ -294,14 +310,14 @@ enum MicStatus: Equatable {
 
   var detail: String {
     switch self {
-    case .off: return "Press your shortcut or click the mic to turn it on, or type."
-    case .quiet: return ListenTurn.quietStopDetail + " Press your shortcut or click the mic to turn it on."
+    case .off: return "Click the mic to turn it on, or type."
+    case .quiet: return ListenTurn.quietStopDetail + " Click the mic to turn it on."
     case .starting: return "One moment, or type a request"
     case .listening: return "Say or type one request"
     case .continuous: return "Listening. Click the mic or press Esc to stop."
     case .hearing, .words: return "Listening for your words"
     case .paused: return "You can still type"
-    case .timeout: return "Mic off. Retry with the mic or your shortcut, or type."
+    case .timeout: return "Mic off. Retry with the mic, or type."
     case .failed, .recognition: return "Mic off. Click the mic to retry or type."
     case .microphone: return "Allow Microphone in System Settings or type."
     case .speech: return "Allow Speech Recognition in System Settings or type."

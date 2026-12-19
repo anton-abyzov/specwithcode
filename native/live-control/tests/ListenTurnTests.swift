@@ -1,3 +1,4 @@
+import AppKit
 import AVFoundation
 
 extension AgentTests {
@@ -28,8 +29,11 @@ extension AgentTests {
     expect(turn.status == .listening, "eight seconds from actual listening")
     turn.expire(at: 9)
     expect(turn.status == .timeout && turn.mode == nil, "silence closes the mic")
-    expect(turn.status.detail.contains("your shortcut") && turn.status.detail.contains("type"),
-           "timeout offers the shortcut and typing")
+    expect(!turn.status.detail.contains("your shortcut") && turn.status.detail.contains("mic") && turn.status.detail.contains("type"),
+           "timeout names the mic and typing without a generic shortcut")
+    expect(CompanionLine.micDetail(.timeout, talk: "\u{2303}\u{2325}H", speaking: false).contains("\u{2303}\u{2325}H")
+           && !CompanionLine.micDetail(.timeout, talk: nil, speaking: false).contains("your shortcut"),
+           "timeout names only the real held shortcut")
     expect(MicStatus.diagnostic("Audio unavailable").detail == "Audio unavailable. Retry or type.",
            "an unexpected audio failure still offers typing")
     for state in [CompanionState.thinking, .working, .paused] {
@@ -291,6 +295,9 @@ extension AgentTests {
     }
     expect(press(true, true, .paused, true) == .interrupt, "a press while Persi speaks cuts the line and keeps the mic on")
     expect(press(true, true, .paused, false) == .stop, "a mic paused by a route change is stopped like a listening one")
+    expect(ListenTurn.request(on: true, shortcut: true, listening: true, requested: true, status: .paused,
+                              speaking: false, resuming: true, missing: nil, draft: false) == .interrupt,
+           "a press in the short tail after Persi's line listens at once, never turns the mic off")
     expect(press(true, true, .starting, false) == .cancel && press(true, true, .starting, true) == .cancel,
            "a press while the mic starts cancels it")
     expect(press(false, true, .off, false) == .cancel, "a press while a grant is awaited cancels the request")
@@ -303,6 +310,13 @@ extension AgentTests {
     // Idle: 2 minutes with no request turns a mic that stays on off and keeps the session.
     expect(AgentRules.idleAction(micOn: true) == .endMic && AgentRules.idleAction(micOn: false) == .stop,
            "the idle limit ends only the mic while it is on")
+    // Click the mic, type, then the grant lands: the typed draft dropped the click, so the mic stays off.
+    expect(AgentRules.typingDropsPendingMic(requested: true, listening: false, checklistVisible: true),
+           "typing drops a mic click that waits on a permission grant, for a mic that stays on too")
+    expect(!AgentRules.typingDropsPendingMic(requested: true, listening: true, checklistVisible: true)
+             && !AgentRules.typingDropsPendingMic(requested: true, listening: false, checklistVisible: false)
+             && !AgentRules.typingDropsPendingMic(requested: false, listening: false, checklistVisible: true),
+           "typing never drops a live mic or one with no pending grant")
     expect(MicStatus.quiet.title == "Mic off" && !MicStatus.quiet.warning && MicStatus.quiet.invites(.done),
            "the quiet stop reads as off, not a failure, and the mic invites a click")
     expect(ListenTurn.keepOnNotice(talk: "\u{2303}\u{2325}H").contains("\u{2303}\u{2325}H")
@@ -482,14 +496,81 @@ extension AgentTests {
     expect(speakingIdle.detail == "Back on when Persi finishes.", "without a shortcut it only says the mic comes back")
     let routePause = CompanionLine.make(.init(state: .idle, mic: .paused, talk: talk))
     expect(routePause.detail == MicStatus.paused.detail, "a pause for a route change keeps its own line")
-    // The quiet stop names why the mic went off and how to turn it on.
+    // The quiet stop names why the mic went off and fits in one line at 175% with a 3-symbol chord.
     let quiet = CompanionLine.make(.init(state: .done, mic: .quiet, talk: talk))
     expect(quiet.title == "Done · Mic off"
-           && quiet.detail == "Off after 2 minutes of quiet. Press \u{2303}\u{2325}H or click the mic to turn it on."
+           && quiet.detail == "Off after 2 minutes of quiet. Press \u{2303}\u{2325}H or click the mic."
            && quiet.tone == .calm, "the quiet stop says why, calmly")
     let quietQuestion = CompanionLine.make(.init(state: .idle, override: "Which app?", mic: .quiet, talk: talk))
     expect(quietQuestion.detail == "Which app?" && quietQuestion.next?.hasPrefix("Off after 2 minutes") == true,
            "a question keeps its line over the quiet stop")
+    // Quiet stop stays visible in .error with override and when voiceReady is false.
+    let quietError = CompanionLine.make(.init(state: .error, override: "Something failed.", mic: .quiet, talk: talk))
+    expect(quietError.detail == "Something failed." && quietError.next?.hasPrefix("Off after 2 minutes") == true,
+           "quiet stop stays visible under an error line")
+    let quietNoVoice = CompanionLine.make(.init(state: .done, mic: .quiet, voiceReady: false, talk: talk))
+    expect(quietNoVoice.detail == "Off after 2 minutes of quiet. Type a request." && !quietNoVoice.showsMicAction,
+           "quiet stop stays visible when voice is not ready")
+    let quietNoVoiceIdle = CompanionLine.make(.init(state: .idle, mic: .quiet, voiceReady: false, talk: talk))
+    expect(quietNoVoiceIdle.detail == "Off after 2 minutes of quiet. Type a request.",
+           "quiet stop stays visible in idle when voice is not ready")
+    // VoiceOver announcements include .quiet and use the held chord, never generic "your shortcut".
+    let voQuiet = CompanionLine.micAnnouncement(.quiet, talk: talk, voiceReady: true)
+    expect(voQuiet.contains("Off after 2 minutes of quiet") && voQuiet.contains("\u{2303}\u{2325}H") && !voQuiet.contains("your shortcut"),
+           "VoiceOver announces quiet stop with the held chord")
+    let voQuietNoTalk = CompanionLine.micAnnouncement(.quiet, talk: nil, voiceReady: true)
+    expect(voQuietNoTalk.contains("Off after 2 minutes of quiet") && !voQuietNoTalk.contains("your shortcut"),
+           "VoiceOver announces quiet stop without a shortcut when none is held")
+    let voOffNoTalk = CompanionLine.micAnnouncement(.off, talk: nil, voiceReady: true)
+    expect(!voOffNoTalk.contains("your shortcut") && voOffNoTalk.contains("Click the mic"),
+           "VoiceOver never speaks a generic shortcut when none is held")
+    let voOffNoVoice = CompanionLine.micAnnouncement(.off, talk: talk, voiceReady: false)
+    expect(voOffNoVoice == "Mic off. Type a request.", "VoiceOver omits mic action when voice is not ready")
+    let voTimeout = CompanionLine.micAnnouncement(.timeout, talk: talk, voiceReady: true)
+    expect(voTimeout.contains("\u{2303}\u{2325}H") && !voTimeout.contains("your shortcut"),
+           "VoiceOver names the held chord on timeout")
+    // ListenTurn.request: refusal reason stands even with a missing Speech Recognition grant.
+    expect(ListenTurn.request(on: false, listening: true, status: .continuous, missing: .speech, draft: false, hasReason: true) == .off,
+           "a desktop refusal reason is never masked by a missing local grant")
+    // Owed stop: SpeechUtterances.finish() finishes open utterances and blocks new ones until cancelAll.
+    var utt = SpeechUtterances()
+    _ = utt.speechStarted()
+    _ = utt.result(1, text: "Open Safari", isFinal: false)
+    let finishActions = utt.finish()
+    expect(utt.closing && finishActions.contains(.endSegment(1)), "finish ends the open utterance audio")
+    expect(utt.speechStarted().isEmpty, "no new utterance opens while a stop is owed")
+    let finalActions = utt.result(1, text: "Open Safari", isFinal: true)
+    expect(finalActions.contains(.final(utterance: 1, revision: 1, text: "Open Safari")) && utt.isEmpty,
+           "the open utterance emits its final and drains")
+    _ = utt.cancelAll()
+    expect(!utt.closing, "cancelAll resets closing for the next turn")
+    // ListenTurn.owe keeps the first stop reason and clears on end/begin.
+    var owedTurn = ListenTurn()
+    _ = owedTurn.begin(.continuous, at: 800, access: access)
+    owedTurn.owe(.off)
+    owedTurn.owe(.diagnostic("later"))
+    expect(owedTurn.owed == .off, "the first owed stop reason stands")
+    owedTurn.end(.off)
+    expect(owedTurn.owed == nil, "end clears the owed stop")
+    // Speech while an approval card is open starts nothing; normal speech starts a request.
+    expect(!AgentRules.speechStartsRequest(clean: "yes", confirming: true)
+           && AgentRules.speechStartsRequest(clean: "open Safari", confirming: false)
+           && !AgentRules.speechStartsRequest(clean: "", confirming: false),
+           "speech starts nothing while confirming")
+    // voiceReady follows missing == nil && available.
+    expect(AgentRules.voiceReady(missing: nil, available: true)
+           && !AgentRules.voiceReady(missing: nil, available: false)
+           && !AgentRules.voiceReady(missing: .speech, available: true),
+           "voiceReady requires both grants and an available recognizer")
+    // Idle rule: busy task skips quiet stop and keeps clock fresh; non-busy turns mic off and resets clock.
+    let busyIdle = AgentRules.idle(now: 200, lastRequest: 10, limit: 120, micOn: true, busy: true)
+    expect(busyIdle.action == nil && busyIdle.lastRequest == 200,
+           "a running task skips the quiet stop and keeps the clock fresh")
+    let quietIdle = AgentRules.idle(now: 250, lastRequest: 100, limit: 120, micOn: true, busy: false)
+    expect(quietIdle.action == .endMic && quietIdle.lastRequest == 250,
+           "quiet stop ends only the mic and resets the idle clock")
+    let stopIdle = AgentRules.idle(now: 380, lastRequest: 250, limit: 120, micOn: false, busy: false)
+    expect(stopIdle.action == .stop, "the second idle limit stops the session")
     expect(MicStatus.off.invites(.done) && MicStatus.timeout.invites(.idle) && MicStatus.noSound.invites(.error),
            "the mic control stands out when it is the way to speak again")
     expect(!MicStatus.continuous.invites(.done) && !MicStatus.off.invites(.working) && !MicStatus.off.invites(.waiting),
@@ -527,6 +608,59 @@ extension AgentTests {
     expect(draft.line.detail == ListenTurn.draftNotice, "the caller renders after ending a notice")
     draft.showMic(ListenTurn())
     expect(draft.line.detail != ListenTurn.draftNotice, "the next render drops the ended typed-words line")
+
+    // Controller-level tests: idle quiet stop resets the clock, skips busy tasks, and typing cancels a pending mic grant.
+    autoreleasepool {
+      let existingWindows = Set(NSApplication.shared.windows.map(ObjectIdentifier.init))
+      var pair: [Int32] = [0, 0]
+      expect(socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0, "controller test socket pair")
+      let controller = AgentController(channel: AgentChannel(descriptor: pair[0]))
+      defer {
+        close(pair[0]); close(pair[1])
+        for window in NSApplication.shared.windows where !existingWindows.contains(ObjectIdentifier(window)) {
+          window.title = ""
+          window.orderOut(nil)
+          window.close()
+        }
+      }
+      let busyTick = controller.testCheckIdle(startAt: 100, now: 250, micOn: true, busy: true)
+      expect(busyTick.listening && busyTick.status == .continuous && busyTick.lastRequest == 250 && !busyTick.stopped,
+             "controller tick skips quiet stop while busy and keeps the clock fresh")
+      let quietTick = controller.testCheckIdle(startAt: 100, now: 250, micOn: true, busy: false)
+      expect(!quietTick.listening && quietTick.status == .quiet && quietTick.lastRequest == 250 && !quietTick.stopped,
+             "controller tick turns off a quiet mic and resets lastRequest without stopping the session")
+      let withinReset = controller.testCheckIdle(startAt: 100, now: 369, micOn: false, busy: false, reuseState: true)
+      expect(!withinReset.stopped && withinReset.lastRequest == 250,
+             "controller keeps the session open for a full idle limit after the quiet stop resets lastRequest")
+      let typed = controller.testTypingCancelsPendingMic()
+      expect(typed.wasVisible && !typed.requested && !typed.checklistVisible && typed.status == .off,
+             "controller typing() cancels a pending permission-wait mic request")
+    }
+    // LiveCompanion default voiceReady starts false before permissions are checked.
+    let fresh = LiveCompanion()
+    expect(!fresh.voiceReady, "voiceReady defaults false before the first permission check")
+    // Yielding Persi's spoken line re-renders immediately so the interrupt prompt clears, and a
+    // shortcut press during the post-speech resume tail still interrupts (resumes mic) instead of stopping.
+    let interrupted = LiveCompanion()
+    interrupted.talk = "\u{2303}\u{2325}H"
+    interrupted.voiceReady = true
+    var paused = ListenTurn()
+    paused.begin(.continuous, at: 1, access: [.microphone: .granted, .speech: .granted])
+    paused.engine(true, at: 1.1)
+    paused.hold(true, at: 1.2)
+    paused.engine(false, at: 1.2)
+    interrupted.showMic(paused)
+    interrupted.setListening(true)
+    interrupted.say(" ", speak: true, sample: nil, showBubble: false) { _ in }
+    interrupted.showMic(paused)
+    expect(interrupted.speakingLine && interrupted.line.detail.contains("interrupt"),
+           "while Persi speaks, a paused mic offers to interrupt")
+    interrupted.yieldVoice()
+    expect(!interrupted.speakingLine && !interrupted.line.detail.contains("interrupt"),
+           "yielding Persi's line re-renders the pill immediately and drops the interrupt prompt")
+    expect(ListenTurn.request(on: true, shortcut: true, listening: true, requested: true, status: .paused,
+                              speaking: false, resuming: true, missing: nil, draft: false) == .interrupt,
+           "a second shortcut press during the post-interrupt resume tail opens the mic instead of stopping it")
 
     // A mic warning is newer than a mic notice: it shows with its tone, never behind the notice.
     let access: AgentPermissionMap = [.microphone: .granted, .speech: .granted]

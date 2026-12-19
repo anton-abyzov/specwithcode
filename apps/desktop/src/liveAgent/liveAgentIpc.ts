@@ -248,8 +248,9 @@ export const make = Effect.gen(function* () {
     // The pill or the text window's close button: saved like a Settings change, display only.
     saveDisplay: (patch) => settings.saveConfig(patch),
     record: timingLog(environment.path.join(environment.logDir, LIVE_AGENT_TIMING_FILE)),
-    // The pill names the talk shortcut only while this app holds it (M3-07).
-    talkShortcut: () => shortcut.retained(),
+    // The pill names the talk shortcut only while this app holds it and a press reaches it: not
+    // while Settings records a new chord (M3-07).
+    talkShortcut: () => shortcut.active(),
   });
 
   // Never start on the transient enabled state between a write and a shortcut rollback.
@@ -298,6 +299,7 @@ export const make = Effect.gen(function* () {
         );
       }),
     environment.platform,
+    () => sessions.syncShortcut(),
   );
   const settings = makeLiveAgentSettingsBridge(server, shortcut, (config) =>
     sessions.configSaved(config),
@@ -337,6 +339,7 @@ export const make = Effect.gen(function* () {
     yield* method(LIVE_AGENT_SHORTCUT_TEST_CHANNEL, async (active, owner) => {
       if (typeof active !== "boolean") return forbidden;
       test(suppressionOwnerOf(owner).contents, active);
+      sessions.syncShortcut();
       return { ok: true, value: null };
     });
     // A page says when it starts and stops showing notes. A reload forgets it until it says so again.
@@ -355,7 +358,10 @@ export const make = Effect.gen(function* () {
       }
       return { ok: true, value: null };
     });
-    const unsubscribe = shortcut.onLost(lost);
+    const unsubscribe = shortcut.onLost((chord) => {
+      lost(chord);
+      sessions.syncShortcut();
+    });
     yield* method(LIVE_AGENT_GET_CONFIG_CHANNEL, settings.getConfig);
     yield* method(LIVE_AGENT_SHAREABLE_APPS_CHANNEL, async () => ({
       ok: true,

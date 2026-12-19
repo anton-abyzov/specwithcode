@@ -341,6 +341,8 @@ export const UNSURE_TEXT = "I could not confirm that it worked. Check the screen
 /** A pill that timed out before any step of the request was done. */
 export const CONFIRM_TIMEOUT_TEXT =
   "No approval came in time, so I didn't do that. Ask again when you're ready.";
+/** Shown on the waiting pill when speech arrives while an approval card is open (M3-07). */
+export const CONFIRM_SPEECH_TEXT = "Click Approve or Cancel on the card.";
 /** A request that stopped after a step whose effect is unknown: never "Nothing changed yet". */
 export const UNSURE_STOP_TEXT =
   "I'm not sure the last step happened, so I stopped. Check the screen and ask again.";
@@ -1708,6 +1710,10 @@ export class LiveAgentLoop {
   #finalSpeechMs: TimingRow["speechMs"];
   /** A speech fallback note for the pill's unlabeled states. */
   #speechNote: string | null = null;
+  /** Generation of an open approval card: speech while it stands starts nothing (M3-07). */
+  #confirmGen: number | null = null;
+  /** Highest utterance started while an approval card was open; its later chunks never overtake. */
+  #confirmHeard = 0;
   /** When the note leaves the pill; null until it is first shown. */
   #speechNoteUntil: number | null = null;
   /** The local model's fallback note was given; it lasts the session, so it is never repeated. */
@@ -1873,10 +1879,22 @@ export class LiveAgentLoop {
     }
   }
 
+  #confirmOpen(): boolean {
+    return this.#confirmGen !== null && this.#confirmGen === this.#generation;
+  }
+
   #handle(event: HelperEvent): void {
     const now = this.#deps.now();
     switch (event.event) {
       case "partial": {
+        if (stopPhrase(event.text) === null) {
+          if (this.#confirmOpen()) {
+            this.#confirmHeard = Math.max(this.#confirmHeard, event.utterance);
+            if (event.text.trim()) this.#state("waiting", undefined, CONFIRM_SPEECH_TEXT);
+            return;
+          }
+          if (event.utterance <= this.#confirmHeard) return;
+        }
         const before = this.#voice.utterance;
         const actions = this.#voice.onPartial(event.utterance, event.revision, event.text, now);
         const open = this.#voice.utterance;
@@ -1901,6 +1919,18 @@ export class LiveAgentLoop {
         return;
       }
       case "final": {
+        if (stopPhrase(event.text) === null && !isSpeedCue(event.text)) {
+          if (this.#confirmOpen()) {
+            this.#confirmHeard = Math.max(this.#confirmHeard, event.utterance);
+            this.#voiceActions(this.#voice.retire());
+            if (event.text.trim()) this.#state("waiting", undefined, CONFIRM_SPEECH_TEXT);
+            return;
+          }
+          if (event.utterance <= this.#confirmHeard) {
+            this.#voiceActions(this.#voice.retire());
+            return;
+          }
+        }
         this.#finalAudioEnd = event.audioEndMsAgo === undefined ? null : now - event.audioEndMsAgo;
         const elapsed = event.turnStartMsAgo;
         if (elapsed !== undefined) {
@@ -6972,6 +7002,7 @@ export class LiveAgentLoop {
       this.#state("waiting");
       const at = target?.point;
       const asked = this.#deps.now();
+      this.#confirmGen = gen;
       const answer = await this.#deps.helper
         .request({
           op: "confirm",
@@ -6985,7 +7016,10 @@ export class LiveAgentLoop {
             ? { note: ONE_LINE(assessment.note, 120) }
             : {}),
         })
-        .catch(() => null);
+        .catch(() => null)
+        .finally(() => {
+          if (this.#confirmGen === gen) this.#confirmGen = null;
+        });
       if (this.#stale(gen)) return;
       // A late approval is an expired one, whatever the pill's own timer did.
       const late = this.#deps.now() - asked > this.#deps.confirmSeconds * 1_000 + CONFIRM_SLACK_MS;
