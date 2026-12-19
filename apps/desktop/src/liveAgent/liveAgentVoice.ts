@@ -206,11 +206,13 @@ type Outgoing =
  * A released line, in two steps. `taken`: true once the server took it for GPT-Live, so the
  * helper only shows it; false when this Mac speaks it now. After `taken` true, `heard`: true once
  * GPT-Live said it; false when this Mac must speak it now; null when nobody speaks it (Stop, a talk
- * press, or the person spoke again).
+ * press, or the person spoke again). `passed`: true once the person spoke again or pressed talk
+ * after this line went out, so a line still queued for this Mac's voice is not spoken over them.
  */
 export interface VoiceLine {
   readonly taken: Promise<boolean>;
   readonly heard: Promise<boolean | null>;
+  readonly passed: () => boolean;
 }
 
 interface PendingLine {
@@ -263,6 +265,8 @@ export class VoiceRelay {
   /** After a talk press: reply audio is dropped until the next released line. */
   #squelched = false;
   #play: string[] = [];
+  /** The first this many queued chunks are audio of lines GPT-Live said: a later `false` keeps them. */
+  #playSaid = 0;
   #playing = false;
   #playSeq = 0;
   #muted = false;
@@ -275,6 +279,8 @@ export class VoiceRelay {
   readonly #early = new Map<number, boolean>();
   /** The utterance a line fell to this Mac in: its later lines go to this Mac too. */
   #macItem: number | null = null;
+  /** Counts the times the person spoke again or pressed talk; never reset. */
+  #passes = 0;
 
   constructor(deps: VoiceRelayDeps) {
     this.#deps = deps;
@@ -389,6 +395,8 @@ export class VoiceRelay {
   say(text: string): VoiceLine {
     const line = toSayText(text).slice(0, LIVE_AGENT_MAX_SAY_TEXT);
     const item = this.#turnItem;
+    const passes = this.#passes;
+    const passed = () => this.#passes !== passes;
     if (
       this.#state !== "open" ||
       this.#voice === null ||
@@ -396,7 +404,7 @@ export class VoiceRelay {
       line === "" ||
       this.#macItem === item
     )
-      return { taken: Promise.resolve(false), heard: Promise.resolve(false) };
+      return { taken: Promise.resolve(false), heard: Promise.resolve(false), passed };
     this.#squelched = false;
     const taken = Promise.withResolvers<boolean>();
     const heard = Promise.withResolvers<boolean | null>();
@@ -422,7 +430,7 @@ export class VoiceRelay {
       },
     });
     this.#pump();
-    return { taken: taken.promise, heard: heard.promise };
+    return { taken: taken.promise, heard: heard.promise, passed };
   }
 
   /** The helper's `voicePlaying`: GPT-Live hears nothing while its reply plays on the Mac. */
@@ -439,6 +447,7 @@ export class VoiceRelay {
   interrupt(): void {
     this.#squelched = true;
     this.#play = [];
+    this.#playSaid = 0;
     this.#settleLines(null);
     if (this.#state === "over") return;
     void this.#deps.helper({ op: "voiceStop" }).catch(() => undefined);
@@ -461,6 +470,7 @@ export class VoiceRelay {
     this.#preroll = [];
     this.#prerollBytes = 0;
     this.#play = [];
+    this.#playSaid = 0;
     this.#squelched = true;
     const abort = this.#abort;
     this.#abort = null;
@@ -519,7 +529,10 @@ export class VoiceRelay {
       case "audio": {
         if (this.#state !== "open" || this.#squelched) return;
         this.#play.push(chunk.pcm);
-        if (this.#play.length > MAX_PLAY_QUEUE) this.#play.shift();
+        if (this.#play.length > MAX_PLAY_QUEUE) {
+          this.#play.shift();
+          this.#playSaid = Math.max(0, this.#playSaid - 1);
+        }
         void this.#playNext();
         return;
       }
@@ -578,6 +591,7 @@ export class VoiceRelay {
     this.#preroll = [];
     this.#prerollBytes = 0;
     this.#play = [];
+    this.#playSaid = 0;
     this.#squelched = true;
     this.#turnItem = null;
     // A line GPT-Live took but did not say yet goes to this Mac with the rest.
@@ -607,11 +621,14 @@ export class VoiceRelay {
       this.#lines.delete(number);
       line.cancel();
       line.resolve(true);
+      // The server sent that line's audio before its verdict: it still plays.
+      this.#playSaid = this.#play.length;
       return;
     }
     this.#macItem = line.item;
     this.#squelched = true;
-    this.#play = [];
+    // Audio queued before an earlier line's `true` is that line's end; the rest is dropped.
+    this.#play = this.#play.slice(0, this.#playSaid);
     for (const [later, pending] of [...this.#lines.entries()].sort((a, b) => a[0] - b[0])) {
       if (later < number || pending.item !== line.item) continue;
       this.#lines.delete(later);
@@ -622,7 +639,10 @@ export class VoiceRelay {
 
   /** Every line still waiting: false, this Mac speaks it; null, nobody does. */
   #settleLines(heard: false | null): void {
-    if (heard === null) this.#lineFloor = this.#lineSeq;
+    if (heard === null) {
+      this.#lineFloor = this.#lineSeq;
+      this.#passes += 1;
+    }
     const lines = [...this.#lines.entries()].sort((a, b) => a[0] - b[0]);
     this.#lines.clear();
     for (const [, line] of lines) {
@@ -785,6 +805,7 @@ export class VoiceRelay {
       for (;;) {
         const pcm = this.#play.shift();
         if (pcm === undefined || this.#state !== "open") return;
+        this.#playSaid = Math.max(0, this.#playSaid - 1);
         await this.#deps
           .helper({ op: "voicePlay", seq: ++this.#playSeq, pcm })
           .catch(() => undefined);

@@ -1387,7 +1387,8 @@ export class LiveAgentSessions {
           // A released line GPT-Live speaks is only shown here: one voice at a time. A line the
           // server did not take, or that GPT-Live then did not say word for word, is spoken on
           // this Mac with its exact words, in order, so it is never lost, unless Stop came
-          // meanwhile: nothing speaks after Stop.
+          // meanwhile (nothing speaks after Stop) or the person spoke again before its turn
+          // in this Mac's voice came.
           request: async (body) => {
             const voice = live.voice;
             if (body.op === "say" && body.speak && voice) {
@@ -1399,7 +1400,9 @@ export class LiveAgentSessions {
                 void line.heard.then((heard) => {
                   if (heard !== false) return;
                   live.macVoice = live.macVoice.then(() =>
-                    live.halted ? undefined : pipe.request(body).then(() => undefined),
+                    live.halted || line.passed()
+                      ? undefined
+                      : pipe.request(body).then(() => undefined),
                   );
                   live.macVoice = live.macVoice.catch(() => undefined);
                 });

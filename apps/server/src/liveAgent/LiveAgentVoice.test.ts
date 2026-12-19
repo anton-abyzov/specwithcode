@@ -329,8 +329,8 @@ it("matches a line only when its words, numbers, paths and negations were said",
   for (const [line, said, matches] of cases)
     expect(matchLine(line, said).matches, `${line} / ${said}`).toBe(matches);
   expect(lineTokens("couldn't")).toEqual([
-    { w: "could", critical: false, filler: false },
-    { w: "not", critical: true, filler: false },
+    { w: "could", raw: "could", critical: false, filler: false },
+    { w: "not", raw: "not", critical: true, filler: false },
   ]);
 });
 

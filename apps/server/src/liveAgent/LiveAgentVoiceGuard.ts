@@ -12,17 +12,22 @@
  * - The span's words must follow the line's words in order. Only filler words (`FILLER`: "the",
  *   "and", "so", ...) may be added or left out, a few at most. Every other word must match.
  *   Numbers, path parts and negations ("not", "nothing", "refused", ...) are never filler, so a
- *   refusal cannot come out as a success and a number or a path cannot change.
+ *   refusal cannot come out as a success and a number or a path cannot change: they are compared
+ *   as written (no plural rule) and never joined with a neighbour ("205" is not "twenty five").
  * - Nothing may follow the last word but filler: an extra sentence ends the span.
  * - The span starts at a sentence start whose first words match the line. Its audio is the first
  *   burst of reply audio that begins after that text arrived, and none of it plays until
- *   `CONFIRM_WORDS` of the line matched. Text leads its audio (median 236 ms, 10 of 495 words
- *   up to 104 ms late, `reports/measurement.md` data), so each chunk is held `HOLD_MS` before it
- *   plays, and a mismatch in that time drops it.
+ *   `CONFIRM_WORDS` of the line matched.
+ * - A word is judged once it is whole: whitespace follows it, a quiet ends it, or it ends a
+ *   sentence and completes a line. On the real socket a word's text and its audio often arrive
+ *   together, so audio from `TEXT_LATE_MS` before the word in flight began stays held until that
+ *   word is judged, and every chunk is held at least `HOLD_MS`. A wrong word, the last one
+ *   included, is dropped before any of it plays.
  *
  * On a mismatch, no matching text in time, an extra sentence, a stop, or the end of the session,
- * the rest of that audio is dropped and each released line not fully spoken gets the verdict
- * `false`: the desktop has this Mac speak the exact line. Persi's bubble text stays the record.
+ * the rest of that audio is dropped. A line whose words all matched before that keeps its audio
+ * and the verdict `true`; each other line gets `false`, and the desktop has this Mac speak the
+ * exact line. Persi's bubble text stays the record.
  */
 
 /** A sentence start that waits this long for its first words may be the line. */
@@ -54,7 +59,10 @@ export const GUARD_END_MS = 2_500;
 
 /** One normalised word. `critical` words (numbers, path parts, negations) must match exactly. */
 export interface GuardToken {
+  /** The word, with the plural rule applied ("pods" is "pod"). */
   readonly w: string;
+  /** The word as written: critical words compare this. */
+  readonly raw: string;
   readonly critical: boolean;
   readonly filler: boolean;
 }
@@ -143,11 +151,11 @@ const IS_SUBJECT = new Set([
 
 const token = (w: string, critical = false): GuardToken => {
   const number = NUMBER_WORDS[w];
-  if (number !== undefined) return { w: number, critical: true, filler: false };
+  if (number !== undefined) return { w: number, raw: number, critical: true, filler: false };
   const isCritical = critical || NEGATION.has(w) || /\p{N}/u.test(w);
   // Plurals: "pods" is "pod", on both sides alike. Short words and numbers stay as they are.
   const stem = /^\p{L}{4,}$/u.test(w) && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w;
-  return { w: stem, critical: isCritical, filler: !isCritical && FILLER.has(stem) };
+  return { w: stem, raw: w, critical: isCritical, filler: !isCritical && FILLER.has(stem) };
 };
 
 /** One written word (no spaces), lower case, as normalised words. */
@@ -224,6 +232,18 @@ type MatchStep =
   | { readonly kind: "insert" }
   | { readonly kind: "mismatch" };
 
+/** A critical word (number, path part, negation) on either side is compared as written. */
+const same = (e: GuardToken, s: GuardToken): boolean =>
+  e.critical || s.critical ? e.raw === s.raw : e.w === s.w;
+
+/**
+ * Whether written words may be joined into one ("ts" "config" is "tsconfig"). Never with a digit,
+ * so "205" is not "20" "5", and never into or out of a negation, so "nowhere" is not "now here".
+ */
+const joins = (a: GuardToken, b: GuardToken, whole: GuardToken): boolean =>
+  [a, b, whole].every((t) => !/\p{N}/u.test(t.raw) && !NEGATION.has(t.raw)) &&
+  a.raw + b.raw === whole.raw;
+
 /**
  * How spoken word `s` (and the one after it, `next`, for joined words such as "ts config")
  * continues the line at `pos`: it matches after skipping at most two filler words of the line,
@@ -238,12 +258,12 @@ function stepMatch(
   for (let skip = 0; skip <= 2 && pos + skip < expected.length; skip += 1) {
     if (skip > 0 && !expected[pos + skip - 1]!.filler) break;
     const e = expected[pos + skip]!;
-    if (e.w === s.w) return { kind: "match", expected: skip + 1, spoken: 1 };
+    if (same(e, s)) return { kind: "match", expected: skip + 1, spoken: 1 };
     // "tsconfig" said as "ts config", or "spec weave" written "specweave".
-    if (next !== undefined && e.w === s.w + next.w)
+    if (next !== undefined && joins(s, next, e))
       return { kind: "match", expected: skip + 1, spoken: 2 };
     const after = expected[pos + skip + 1];
-    if (after !== undefined && e.w + after.w === s.w)
+    if (after !== undefined && joins(e, after, s))
       return { kind: "match", expected: skip + 2, spoken: 1 };
   }
   return s.filler ? { kind: "insert" } : { kind: "mismatch" };
@@ -336,6 +356,8 @@ interface WindowLine {
   readonly sayMs: number;
   /** When its last word matched; null before. */
   matchedAt: number | null;
+  /** When the first word after it began to arrive; null before. Its audio ends there. */
+  nextAt: number | null;
 }
 
 interface ReplyWindow {
@@ -425,7 +447,7 @@ export class ReplyGuard {
     const w = this.#window;
     if (w !== null) {
       w.expected = [...w.expected, ...tokens];
-      w.lines.push({ line, end: w.expected.length, sayMs, matchedAt: null });
+      w.lines.push({ line, end: w.expected.length, sayMs, matchedAt: null, nextAt: null });
       if (w.phase === "ending") {
         w.phase = "speaking";
         w.completeAt = null;
@@ -436,7 +458,7 @@ export class ReplyGuard {
     this.#ownFiller();
     this.#window = {
       phase: "seeking",
-      lines: [{ line, end: tokens.length, sayMs, matchedAt: null }],
+      lines: [{ line, end: tokens.length, sayMs, matchedAt: null, nextAt: null }],
       expected: tokens,
       pos: 0,
       words: 0,
@@ -451,7 +473,7 @@ export class ReplyGuard {
       confirm: Math.min(CONFIRM_WORDS, Math.max(1, tokens.filter((t) => !t.filler).length)),
       voicedAt: null,
     };
-    return tokens.length === 0 ? this.#fail(at) : NOTHING;
+    return tokens.length === 0 ? this.#fail(at, "drop") : NOTHING;
   }
 
   /** One `session.output_transcript.delta`. */
@@ -474,10 +496,19 @@ export class ReplyGuard {
     if (cut >= 0 || this.#pending.trim() === "") this.#pendingAt = at;
     if (cut < 0) this.#pendingAt = firstAt;
     const outs = [this.#words(whole, firstAt, at)];
+    // A word that ends a sentence and completes a line is whole now: its audio need not wait
+    // for the next word or a quiet. "main." that may still become "main.py" completes nothing.
+    if (/[.!?]["')\]]*$/.test(this.#pending) && this.#completes(this.#pending)) {
+      const rest = this.#pending;
+      this.#pending = "";
+      outs.push(this.#words(`${rest} `, this.#pendingAt, at));
+    }
     // After the line's last word, any further word is extra: it ends the span now.
     const w = this.#window;
-    if (w !== null && w.phase === "ending" && !mayBeFiller(this.#pending))
+    if (w !== null && w.phase === "ending" && !mayBeFiller(this.#pending)) {
+      this.#next(w, this.#pendingAt);
       outs.push(this.#fail(at));
+    }
     outs.push(this.time(at));
     return merge(outs);
   }
@@ -523,7 +554,7 @@ export class ReplyGuard {
         if (burstStarts && this.#spanBurst(at, w.startAt)) {
           // Text leads audio: if more of the line was already written than leads its first
           // sound, the line began earlier, unheard, and must not play from its middle.
-          if (w.words > CONFIRM_WORDS + 2) outs.push(this.#fail(at));
+          if (w.words > CONFIRM_WORDS + 2) outs.push(this.#fail(at, "drop"));
           else {
             w.audio = true;
             w.held.push(chunk);
@@ -557,15 +588,18 @@ export class ReplyGuard {
       return this.#fail(at);
     if ((w.phase === "confirming" || w.phase === "speaking") && at - w.progressAt > GUARD_GAP_MS)
       return this.#fail(at);
-    if (w.phase === "ending" && at - (w.completeAt ?? at) > GUARD_END_MS) return this.#fail(at);
+    // The line's audio never went quiet after its last word: what still plays has no text.
+    if (w.phase === "ending" && at - (w.completeAt ?? at) > GUARD_END_MS)
+      return this.#fail(at, "drop");
     if (w.phase !== "speaking" && w.phase !== "ending") return NOTHING;
     const play: GuardChunk[] = [];
     const budget = w.lines.reduce((sum, line) => sum + line.sayMs, 0) * 2;
-    while (w.held.length > 0 && at - w.held[0]!.at >= HOLD_MS) {
+    const judged = this.#judgedBefore();
+    while (w.held.length > 0 && at - w.held[0]!.at >= HOLD_MS && w.held[0]!.at < judged) {
       const chunk = w.held.shift()!;
       w.playedMs += chunk.ms;
       // Far longer than the lines take to say: the model is not saying them any more.
-      if (w.playedMs > budget) return merge([{ play, verdicts: [] }, this.#fail(at)]);
+      if (w.playedMs > budget) return merge([{ play, verdicts: [] }, this.#fail(at, "drop")]);
       play.push(chunk);
     }
     return { play, verdicts: [] };
@@ -573,12 +607,64 @@ export class ReplyGuard {
 
   /** The person spoke again, or the talk shortcut: the lines in flight are not spoken by GPT-Live. */
   interrupt(at: number): GuardOut {
-    return this.#fail(at);
+    return this.#fail(at, "drop");
   }
 
   /** The session ends: every line still in flight goes to this Mac. */
   close(at: number): GuardOut {
-    return this.#fail(at);
+    return this.#fail(at, "drop");
+  }
+
+  /**
+   * Audio from this arrival on may be the word still being written: it waits for its verdict,
+   * unless the letters so far already are the line's next word. A word that then grows into
+   * another ("main" into "maintain") has played only the sound the two share.
+   */
+  #judgedBefore(): number {
+    if (this.#pending.trim() === "") return Infinity;
+    return this.#fits(this.#pending) ? Infinity : this.#pendingAt - TEXT_LATE_MS;
+  }
+
+  /** Whether every word of `fragment` continues the open span: the line's next words, or filler. */
+  #fits(fragment: string): boolean {
+    const w = this.#window;
+    if (w === null || (w.phase !== "confirming" && w.phase !== "speaking")) return false;
+    const said = lineTokens(fragment);
+    let pos = w.pos;
+    for (let i = 0; i < said.length; i += 1) {
+      const step = stepMatch(w.expected, pos, said[i]!, said[i + 1]);
+      if (step.kind === "mismatch") return false;
+      if (step.kind === "match") {
+        pos += step.expected;
+        i += step.spoken - 1;
+      }
+    }
+    return said.length > 0;
+  }
+
+  /** The first word after a matched line began at `began`: that line's audio ends there. */
+  #next(w: ReplyWindow, began: number): void {
+    for (const line of w.lines) if (line.matchedAt !== null) line.nextAt ??= began;
+  }
+
+  /** Whether the words of `fragment` continue the open span to the end of one of its lines. */
+  #completes(fragment: string): boolean {
+    const w = this.#window;
+    if (w === null || (w.phase !== "confirming" && w.phase !== "speaking")) return false;
+    const said = lineTokens(fragment);
+    let pos = w.pos;
+    for (let i = 0; i < said.length; i += 1) {
+      const step = stepMatch(w.expected, pos, said[i]!, said[i + 1]);
+      if (step.kind === "mismatch") return false;
+      if (step.kind === "match") {
+        pos += step.expected;
+        i += step.spoken - 1;
+      }
+    }
+    if (pos === w.pos) return false;
+    let end = pos;
+    while (end < w.expected.length && w.expected[end]!.filler) end += 1;
+    return end >= w.expected.length || w.lines.some((line) => line.end === pos);
   }
 
   /**
@@ -662,6 +748,7 @@ export class ReplyGuard {
       w.held = w.audio ? [...this.#burst] : [];
       return { out: this.#afterMatch(at), joined: step.spoken === 2 };
     }
+    this.#next(w, began);
     if (w.phase === "ending") {
       return { out: t.filler ? NOTHING : this.#fail(at), joined: false };
     }
@@ -756,12 +843,29 @@ export class ReplyGuard {
     };
   }
 
-  #fail(at: number): GuardOut {
-    void at;
+  /**
+   * The span ends without its quiet. A leading line whose words all matched was said: with
+   * `keep`, its audio still held (up to the first word after it, less `TEXT_LATE_MS`) plays and
+   * it gets `true`; with `drop` (a stop, the end of the session, a span too long), nothing more
+   * plays and it gets `true` only if all of its audio already played. Every other line: `false`.
+   */
+  #fail(at: number, mode: "keep" | "drop" = "keep"): GuardOut {
     const w = this.#window;
     if (w === null) return NOTHING;
     this.#window = null;
-    return { play: [], verdicts: w.lines.map((line) => ({ line: line.line, spoken: false })) };
+    let said = 0;
+    while (said < w.lines.length && w.lines[said]!.matchedAt !== null) said += 1;
+    const last = said > 0 ? w.lines[said - 1]! : null;
+    const cut = last === null ? -Infinity : (last.nextAt ?? at) - TEXT_LATE_MS;
+    const tail = w.held.filter((chunk) => chunk.at < cut);
+    const keep = mode === "keep" && w.audio;
+    // A line counts as said only if its audio was heard, all of it.
+    const heard = w.audio && (w.playedMs > 0 || (keep && tail.length > 0));
+    if (!heard || (!keep && tail.length > 0)) said = 0;
+    return {
+      play: keep ? tail : [],
+      verdicts: w.lines.map((line, i) => ({ line: line.line, spoken: i < said })),
+    };
   }
 }
 
