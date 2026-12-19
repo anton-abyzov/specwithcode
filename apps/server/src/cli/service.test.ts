@@ -124,6 +124,20 @@ it("warns when another instance answers on the default port, and when it has the
   expect(sameName).toContain('that instance has the same name, "Second desk"');
 });
 
+it("names the uid holding the stored port and a Serve mapping it could not turn off", () => {
+  const output = formatInstanceStatus({
+    ...instance,
+    portOwnership: {
+      storedPortTaken: { port: 4123, heldBy: [1002], temporaryPort: 41001 },
+      serveMappings: [{ servePort: 443, targetPort: 4123, heldBy: [1002], turnedOff: false }],
+    },
+  });
+  expect(output).toContain("the stored port 4123 is held by uid 1002");
+  expect(output).toContain("temporary port 41001");
+  expect(output).toContain("sudo tailscale serve --https=443 off");
+  expect(formatInstanceStatus({ ...instance, portOwnership: {} })).not.toContain("Warning");
+});
+
 const newerServiceStatus = { ...status, current: false, installedVersion: "999.0.0" };
 
 function makeTestService(serviceStatus: BootService.BootServiceStatus) {

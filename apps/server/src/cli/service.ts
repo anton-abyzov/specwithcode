@@ -1,5 +1,6 @@
 import { PortSchema } from "@specweave-studio/contracts";
 import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
+import { readTailscaleServeRoutes } from "@specweave-studio/tailscale";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -26,8 +27,23 @@ import {
   readPersistedServerRuntimeState,
   writeInstanceSettingsFile,
 } from "../serverRuntimeState.ts";
-import { type EnvironmentProbeResult, probeEnvironmentDescriptor } from "../tailscalePublish.ts";
+import {
+  type EnvironmentProbeResult,
+  formatPortOwnershipLines,
+  type PortOwnershipReport,
+  probeEnvironmentDescriptor,
+  readPortOwnershipReport,
+  serveRouteLocalPort,
+} from "../tailscalePublish.ts";
 import { projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
+import { bearerHeaders, liveServiceAccess, liveServiceClient } from "./liveService.ts";
+import {
+  formatSharedComputerCheck,
+  nodeSharedCheckHost,
+  runSharedComputerCheck,
+  type ServeRoutesResult,
+  type SharedCheckHost,
+} from "./sharedComputerCheck.ts";
 import { servicePrepareUpdateCommand } from "./servicePrepareUpdate.ts";
 
 export const layer = (config: ServerConfig.ServerConfig["Service"]) =>
@@ -128,6 +144,8 @@ export interface InstanceStatusInput {
   readonly ownEnvironmentId: string | undefined;
   readonly defaultPort: number;
   readonly defaultPortProbe: EnvironmentProbeResult;
+  /** What the last start found about who holds this instance's ports (AC-13). */
+  readonly portOwnership?: PortOwnershipReport;
 }
 
 /**
@@ -158,6 +176,8 @@ export function formatInstanceStatus(input: InstanceStatusInput): string {
       );
     }
   }
+  if (input.portOwnership !== undefined)
+    lines.push(...formatPortOwnershipLines(input.portOwnership));
   return lines.join("\n");
 }
 
@@ -192,6 +212,7 @@ export const readInstanceStatus = Effect.fn("cli.service.read_instance_status")(
   const defaultPortProbe = yield* probeEnvironmentDescriptor(
     `http://127.0.0.1:${ServerConfig.DEFAULT_PORT}`,
   );
+  const portOwnership = yield* readPortOwnershipReport(config.baseDir);
   return {
     settings,
     effectiveName,
@@ -201,8 +222,84 @@ export const readInstanceStatus = Effect.fn("cli.service.read_instance_status")(
     ownEnvironmentId: ownEnvironmentId === "" ? undefined : ownEnvironmentId,
     defaultPort: ServerConfig.DEFAULT_PORT,
     defaultPortProbe,
+    portOwnership,
   } satisfies InstanceStatusInput;
 });
+
+/** This instance's project folders through the running server, or null when none answers. */
+const listOwnProjectRoots = (config: ServerConfig.ServerConfig["Service"]) =>
+  Effect.gen(function* () {
+    const access = yield* liveServiceAccess(config);
+    if (Option.isNone(access)) return null;
+    const client = yield* liveServiceClient(access.value.state.origin);
+    const snapshot = yield* client.projects.snapshot({
+      headers: bearerHeaders(access.value.token),
+    });
+    return snapshot.projects
+      .filter((project) => project.deletedAt === null)
+      .flatMap((project) => (project.workspaceRoot === null ? [] : [project.workspaceRoot]));
+  }).pipe(
+    Effect.timeout("10 seconds"),
+    Effect.orElseSucceed((): ReadonlyArray<string> | null => null),
+  );
+
+/** Serve's mappings that forward to a port on this computer. */
+const readLocalServeRoutes = readTailscaleServeRoutes.pipe(
+  Effect.map((routes): ServeRoutesResult => ({
+    _tag: "routes",
+    routes: routes.flatMap((route) => {
+      const targetPort = serveRouteLocalPort(route);
+      return targetPort === null ? [] : [{ servePort: route.servePort, targetPort }];
+    }),
+  })),
+  Effect.catch((error) =>
+    Effect.succeed<ServeRoutesResult>(
+      error._tag === "TailscaleCommandSpawnError" ? { _tag: "absent" } : { _tag: "unreadable" },
+    ),
+  ),
+);
+
+/**
+ * `service status --shared` (1736 AC-16): gathers what the shared-computer
+ * check reads and returns its text. Read-only; it never runs sudo.
+ */
+export const readSharedComputerCheck = Effect.fn("cli.service.read_shared_computer_check")(
+  function* (
+    config: ServerConfig.ServerConfig["Service"],
+    status: BootService.BootServiceStatus,
+    host: SharedCheckHost = nodeSharedCheckHost(),
+  ) {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const settings = yield* readInstanceSettingsFile(
+      fs,
+      path.join(config.baseDir, INSTANCE_SETTINGS_FILE),
+    );
+    const runtime = yield* readPersistedServerRuntimeState(config.serverRuntimeStatePath);
+    const ownPorts = [ServerConfig.DEFAULT_PORT, config.port];
+    if (settings.port !== undefined) ownPorts.push(settings.port);
+    if (Option.isSome(runtime)) ownPorts.push(runtime.value.port);
+    const [projectRoots, serve] = yield* Effect.all([
+      listOwnProjectRoots(config),
+      readLocalServeRoutes,
+    ]);
+    const lines = yield* Effect.promise(() =>
+      runSharedComputerCheck({
+        host,
+        folders: [
+          { label: "Base folder", path: config.baseDir },
+          { label: "Data folder", path: config.stateDir },
+          { label: "Log folder", path: config.logsDir },
+        ],
+        serviceLogPath: status.logPath,
+        projectRoots,
+        serve,
+        ownPorts,
+      }),
+    );
+    return formatSharedComputerCheck(lines);
+  },
+);
 
 export class ServiceInstanceNameError extends Schema.TaggedError<ServiceInstanceNameError>()(
   "ServiceInstanceNameError",
@@ -359,16 +456,38 @@ const serviceUninstallCommand = Command.make("uninstall", projectLocationFlags).
   ),
 );
 
-const serviceStatusCommand = Command.make("status", projectLocationFlags).pipe(
+const serviceStatusCommand = Command.make("status", {
+  ...projectLocationFlags,
+  shared: Flag.Boolean("shared").pipe(
+    Flag.withDescription(
+      "Check this user's setup on a computer another person also uses (Linux). Read-only.",
+    ),
+    Flag.withDefault(false),
+  ),
+}).pipe(
   Command.withDescription("Show whether the Persi background service is installed."),
   Command.withHandler((flags) =>
     runServiceCommandWith(flags, (config) =>
       Effect.gen(function* () {
         const service = yield* BootService.BootService;
         const status = yield* service.status;
+        const platform = yield* HostProcessPlatform;
+        if (flags.shared) {
+          if (platform !== "linux") {
+            yield* Console.log(
+              "The shared-computer check runs on Linux. On macOS and Windows each person signs in to their own account; see docs/user/share-a-computer.md.",
+            );
+            return;
+          }
+          const report = yield* readSharedComputerCheck(config, status).pipe(
+            Effect.provide(Layer.mergeAll(ProcessRunner.layer, FetchHttpClient.layer)),
+          );
+          yield* Console.log(report);
+          return;
+        }
         yield* Console.log(formatServiceStatus(status, packageJson.version));
         // Only when asked, never at service start (1736 AC-05).
-        if ((yield* HostProcessPlatform) !== "linux") return;
+        if (platform !== "linux") return;
         const instance = yield* readInstanceStatus(config, status).pipe(
           Effect.provide(Layer.mergeAll(ProcessRunner.layer, FetchHttpClient.layer)),
         );
