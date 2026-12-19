@@ -481,8 +481,13 @@ export interface ThreadListV2ThreadListItem {
       equality only sees a change on rows that actually draw a time. Blank
       while the row renders a status label or the wake countdown instead. */
   readonly timeLabel: string;
+  /** Canonical mobile status precomputed against the parent lifecycle clock so
+      badge and detail always share one timestamp and recycled cells refresh
+      when receipts arrive or expire. */
+  readonly status: ThreadListV2Status;
   /** Canonical recorded open-reason or pending gate detail precomputed against
-      the parent clock so recycled cells refresh when receipts change or expire. */
+      the parent lifecycle clock so recycled cells refresh when receipts change
+      or expire. */
   readonly statusDetail: string | null;
   /** Minute clock feeding the row's native snooze menu, carried only on rows
       whose menu holds snooze presets (capability-gated cards the user may
@@ -590,6 +595,7 @@ export function threadListV2ListItemsAreEqual(
           (item.item.hasActiveDelegatedWork === true) &&
         previous.snoozeWakeLabelText === item.snoozeWakeLabelText &&
         previous.timeLabel === item.timeLabel &&
+        previous.status === item.status &&
         previous.statusDetail === item.statusDetail &&
         previous.snoozePresetMinute === item.snoozePresetMinute &&
         previous.showTrailingDivider === item.showTrailingDivider &&
@@ -635,20 +641,12 @@ export function threadListV2ListItemsAreEqual(
     never draw a time, so their minute tick must not invalidate the cell. */
 function resolveThreadListV2ItemTimeLabel(
   item: ThreadListV2Item,
+  status: ThreadListV2Status,
   showSnoozeWakeLabel: boolean,
-  nowMs?: number,
 ): string {
   const { thread, variant, snoozed } = item;
   if (showSnoozeWakeLabel) return "";
-  if (
-    variant === "card" &&
-    (resolveThreadListV2Status(thread, {
-      hasActiveDelegatedWork: item.hasActiveDelegatedWork,
-      nowMs,
-    }) !== "ready" ||
-      threadHasUnseenCompletion(thread))
-  )
-    return "";
+  if (variant === "card" && (status !== "ready" || threadHasUnseenCompletion(thread))) return "";
   const settledTimestamp =
     variant === "slim" && !snoozed ? resolveSettledThreadTimestamp(thread) : null;
   return relativeTime(
@@ -675,6 +673,10 @@ export function buildThreadListV2ListItems(input: {
   readonly settledShelfExpanded?: boolean;
   readonly settledShelfHeaderIndex?: number | null;
   readonly snoozeLabelNow?: string;
+  /** Second-precise wall-clock timestamp (ms) for evaluating lifecycle receipts
+      and obligations. Never pass a minute-floored string here — a mid-minute
+      receipt would appear recorded in the future. Defaults to `Date.now()`. */
+  readonly lifecycleNowMs?: number;
   /** Environments whose server supports thread.snooze. Rows on other
       environments never carry the minute clock that feeds the snooze menu.
       Absent = no gating (tests). */
@@ -713,28 +715,26 @@ export function buildThreadListV2ListItems(input: {
       item.variant === "card"
         ? input.moveAvailability?.get(`${item.thread.environmentId}:${item.thread.id}`)
         : undefined;
+    const lifecycleNowMs = input.lifecycleNowMs ?? Date.now();
+    const status = resolveThreadListV2Status(item.thread, {
+      hasActiveDelegatedWork: item.hasActiveDelegatedWork,
+      nowMs: lifecycleNowMs,
+    });
+    const statusDetail =
+      item.variant === "card"
+        ? resolveThreadListV2StatusDetail(item.thread, {
+            hasActiveDelegatedWork: item.hasActiveDelegatedWork,
+            nowMs: lifecycleNowMs,
+          })
+        : null;
     return {
       type: "v2-thread",
       key: `v2-thread:${item.thread.environmentId}:${item.thread.id}`,
       item,
       snoozeWakeLabelText,
-      timeLabel: resolveThreadListV2ItemTimeLabel(
-        item,
-        snoozeWakeLabelText !== undefined,
-        input.snoozeLabelNow !== undefined
-          ? parseTimestampMs(input.snoozeLabelNow) || undefined
-          : undefined,
-      ),
-      statusDetail:
-        item.variant === "card"
-          ? resolveThreadListV2StatusDetail(item.thread, {
-              hasActiveDelegatedWork: item.hasActiveDelegatedWork,
-              nowMs:
-                input.snoozeLabelNow !== undefined
-                  ? parseTimestampMs(input.snoozeLabelNow) || undefined
-                  : undefined,
-            })
-          : null,
+      timeLabel: resolveThreadListV2ItemTimeLabel(item, status, snoozeWakeLabelText !== undefined),
+      status,
+      statusDetail,
       snoozePresetMinute,
       showTrailingDivider: false,
       hasQueuedMessages:

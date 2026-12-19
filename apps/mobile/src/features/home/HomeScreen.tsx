@@ -58,6 +58,7 @@ import {
   type ThreadListV2ListItem,
 } from "../threads/threadListV2";
 import { useThreadListV2ShelfPreferences } from "../threads/use-thread-list-v2-shelf-preferences";
+import { useMobileLifecycleNow } from "../threads/useMobileLifecycleNow";
 import type { HomeListFilterMenuEnvironment } from "./home-list-filter-menu";
 import {
   buildHomeProjectScopes,
@@ -477,6 +478,7 @@ export function HomeScreen(props: HomeScreenProps) {
   } = useThreadListV2ShelfPreferences();
   // The queued-start and snooze helpers need a clock while the list stays open.
   const [nowMinute, setNowMinute] = useState(() => new Date().toISOString().slice(0, 16));
+  const lifecycleNowMs = useMobileLifecycleNow(props.threads, nowMinute);
   // Snooze wake times are second-precise; a counter bumped exactly at the
   // next wake boundary re-runs the partition with a fresh clock so a woken
   // thread reappears immediately instead of on the next minute tick.
@@ -582,7 +584,7 @@ export function HomeScreen(props: HomeScreenProps) {
       snoozeEnvironmentIds,
       queuedThreadKeys,
       settledLimit: settledVisibleCount,
-      now: new Date().toISOString(),
+      now: new Date(lifecycleNowMs).toISOString(),
       workingShelfEnabled,
       workingShelfExpanded,
       inboxReturnAt: threadListInboxReturns.returnedAt,
@@ -595,6 +597,7 @@ export function HomeScreen(props: HomeScreenProps) {
     workingShelfExpanded,
     pendingOrder,
     queuedThreadKeys,
+    lifecycleNowMs,
     nowMinute,
     snoozeWakeTick,
     snoozedShelfExpanded,
@@ -660,12 +663,14 @@ export function HomeScreen(props: HomeScreenProps) {
         settledShelfExpanded,
         settledShelfHeaderIndex: threadListV2Layout.settledShelfHeaderIndex,
         snoozeLabelNow: `${nowMinute}:00.000Z`,
+        lifecycleNowMs,
         snoozeEnvironmentIds,
         queuedThreadKeys,
         moveAvailability: threadMoveAvailability,
         shelfPreferencesLoading: !shelfPreferencesLoaded,
       }),
     [
+      lifecycleNowMs,
       nowMinute,
       queuedThreadKeys,
       threadMoveAvailability,
@@ -753,6 +758,7 @@ export function HomeScreen(props: HomeScreenProps) {
           snoozePresetMinute={item.snoozePresetMinute ?? ""}
           snoozeWakeLabelText={item.snoozeWakeLabelText}
           timeLabel={item.timeLabel}
+          status={item.status}
           statusDetail={item.statusDetail}
           showTrailingDivider={item.showTrailingDivider}
           project={

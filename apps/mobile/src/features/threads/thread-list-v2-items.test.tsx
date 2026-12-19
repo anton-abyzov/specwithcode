@@ -86,6 +86,12 @@ vi.mock("./thread-list-v2-row-appearance", () => ({
 
 import { makeThreadShellFixture } from "../../test-fixtures";
 import { ThreadListV2Row } from "./thread-list-v2-items";
+import {
+  buildThreadListV2Items,
+  buildThreadListV2ListItems,
+  threadListV2ListItemsAreEqual,
+  type ThreadListV2ThreadListItem,
+} from "./threadListV2";
 
 const NOW = "2026-12-18T12:00:00.000Z";
 const noop = () => {};
@@ -102,6 +108,47 @@ function renderRow(
       hasActiveDelegatedWork={extra?.hasActiveDelegatedWork}
       timeLabel=""
       snoozePresetMinute=""
+      project={null}
+      providers={undefined}
+      providerInstance={null}
+      environmentLabel={null}
+      onSelectThread={noop}
+      onDeleteThread={noop}
+      onNewThreadOnBranch={noop}
+      onRenameThread={noop}
+      onRegenerateThreadTitle={noop}
+      onSettleThread={noopAsync}
+      onSnoozeThread={noop}
+      onUnsnoozeThread={noop}
+      onUnsettleThread={noop}
+      onArchiveThread={noop}
+      onPinThread={noop}
+      onUnpinThread={noop}
+      onSetThreadAutoSettle={noop}
+      settlementSupported
+      snoozeSupported
+      pinningSupported
+      autoSettleOptOutSupported
+      titleRegenerationSupported
+      onSwipeableWillOpen={noop}
+      onSwipeableClose={noop}
+    />,
+  );
+}
+
+function renderListItem(entry: ThreadListV2ThreadListItem): string {
+  return renderToStaticMarkup(
+    <ThreadListV2Row
+      thread={entry.item.thread}
+      variant={entry.item.variant}
+      snoozed={entry.item.snoozed}
+      pinned={entry.item.pinned}
+      hasActiveDelegatedWork={entry.item.hasActiveDelegatedWork}
+      snoozeWakeLabelText={entry.snoozeWakeLabelText}
+      timeLabel={entry.timeLabel}
+      status={entry.status}
+      statusDetail={entry.statusDetail}
+      snoozePresetMinute={entry.snoozePresetMinute ?? ""}
       project={null}
       providers={undefined}
       providerInstance={null}
@@ -257,5 +304,126 @@ describe("ThreadListV2Row canonical status and detail rendering", () => {
     expect(html).toContain("Await staging canary metrics");
     expect(html).toContain("release-bot");
     expect(html).toContain("Canary check green");
+  });
+
+  it("renders a mid-minute user obligation as Input with its action, then transitions to Unknown on expiry through the full list pipeline", () => {
+    const snoozeLabelNow = "2026-12-19T11:00:00.000Z";
+    const arrivalMs = Date.parse("2026-12-19T11:00:24.000Z");
+    const expiryMs = Date.parse("2026-12-19T11:00:41.000Z");
+    vi.setSystemTime(arrivalMs);
+
+    const thread = makeThreadShellFixture({
+      id: ThreadId.make("mid-minute-pipeline"),
+      title: "Approve production cutover",
+      latestRun: {
+        runId: RunId.make("run-mid"),
+        status: "completed",
+        requestedAt: "2026-12-19T10:59:00.000Z",
+        startedAt: "2026-12-19T10:59:00.000Z",
+        completedAt: "2026-12-19T11:00:20.000Z",
+        assistantMessageId: null,
+      },
+      lifecycleSummary: {
+        threadLifecycleRevision: "rev-mid",
+        runId: "run-mid",
+        acceptanceRevision: "rev-mid",
+        requestedAt: "2026-12-19T10:59:00.000Z",
+        recordedAt: "2026-12-19T11:00:23.000Z",
+        validUntil: "2026-12-19T11:00:40.000Z",
+        kind: "code",
+        scope: "Cutover approval",
+        reportedBy: "coordinator",
+        obligationCount: 1,
+        obligations: [
+          {
+            kind: "user_action",
+            reason: "Approve cutover",
+            owner: "owner",
+            nextEvent: "Approval",
+            needsUserOutput: true,
+          },
+        ],
+        goalObligationCount: 0,
+        goalObligations: [],
+        gates: {
+          push: "verified",
+          merge: "verified",
+          deployment: "verified",
+          deliverable: "verified",
+          verification: "verified",
+        },
+        pendingGates: [],
+        scopedDeploymentExempt: false,
+      },
+    });
+
+    const buildEntry = (lifecycleNowMs: number): ThreadListV2ThreadListItem => {
+      const layout = buildThreadListV2Items({
+        threads: [thread],
+        allThreads: [thread],
+        environmentId: null,
+        searchQuery: "",
+        now: new Date(lifecycleNowMs).toISOString(),
+      });
+      const list = buildThreadListV2ListItems({
+        items: layout.items,
+        pendingTasks: [],
+        snoozeLabelNow,
+        lifecycleNowMs,
+      });
+      return list.find((entry): entry is ThreadListV2ThreadListItem => entry.type === "v2-thread")!;
+    };
+
+    const liveEntry = buildEntry(arrivalMs);
+    const liveHtml = renderListItem(liveEntry);
+    expect(liveHtml).toContain("Input");
+    expect(liveHtml).toContain("Approve cutover");
+    expect(liveHtml).toContain("owner");
+    expect(liveHtml).toContain("Approval");
+    expect(liveHtml).not.toContain("Delivery evidence expired");
+
+    vi.setSystemTime(expiryMs);
+    const expiredEntry = buildEntry(expiryMs);
+    expect(threadListV2ListItemsAreEqual(liveEntry, expiredEntry)).toBe(false);
+    const expiredHtml = renderListItem(expiredEntry);
+    expect(expiredHtml).toContain("Unknown");
+    expect(expiredHtml).toContain("Recorded by coordinator. Delivery evidence expired.");
+    expect(expiredHtml).not.toContain("Approve cutover");
+  });
+
+  it("renders Paused alongside the wake countdown for expanded snoozed-shelf slim rows", () => {
+    const snoozeLabelNow = "2026-12-18T12:00:00.000Z";
+    const thread = makeThreadShellFixture({
+      id: ThreadId.make("snoozed-shelf-slim"),
+      title: "Deferred schema review",
+      snoozedUntil: "2026-12-18T19:00:00.000Z",
+    });
+    const layout = buildThreadListV2Items({
+      threads: [thread],
+      allThreads: [thread],
+      environmentId: null,
+      searchQuery: "",
+      now: snoozeLabelNow,
+      snoozedShelfExpanded: true,
+    });
+    const list = buildThreadListV2ListItems({
+      items: layout.items,
+      pendingTasks: [],
+      snoozedCount: layout.snoozedCount,
+      snoozedShelfExpanded: true,
+      snoozedShelfHeaderIndex: layout.snoozedShelfHeaderIndex,
+      snoozeLabelNow,
+      lifecycleNowMs: Date.parse(snoozeLabelNow),
+    });
+    const snoozedEntry = list.find(
+      (entry): entry is ThreadListV2ThreadListItem => entry.type === "v2-thread",
+    )!;
+    expect(snoozedEntry.item.variant).toBe("slim");
+    expect(snoozedEntry.item.snoozed).toBe(true);
+    expect(snoozedEntry.snoozeWakeLabelText).toBe("7h");
+
+    const html = renderListItem(snoozedEntry);
+    expect(html).toContain("Deferred schema review");
+    expect(html).toContain("Paused · 7h");
   });
 });

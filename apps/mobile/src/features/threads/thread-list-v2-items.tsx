@@ -482,6 +482,8 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       list's extraData — so the minute tick re-renders only rows whose
       displayed text moved. */
   readonly timeLabel: string;
+  /** Precomputed canonical status from the parent lifecycle clock. */
+  readonly status?: ThreadListV2Status;
   /** Canonical recorded open-reason detail (reason, owner, next event, pending gate). */
   readonly statusDetail?: string | null;
   /** Parent minute tick carried on the row's list item, present only when the
@@ -607,9 +609,11 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const selected = props.selected === true;
   const rowAppearance = getThreadListV2RowAppearance(theme, sidebarPane, selected);
 
-  const status = resolveThreadListV2Status(thread, {
-    hasActiveDelegatedWork: props.hasActiveDelegatedWork,
-  });
+  const status =
+    props.status ??
+    resolveThreadListV2Status(thread, {
+      hasActiveDelegatedWork: props.hasActiveDelegatedWork,
+    });
   const statusDetail =
     props.statusDetail !== undefined
       ? props.statusDetail
@@ -1255,8 +1259,10 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
             )}
             style={{ fontFamily: MONO_FONT }}
           >
-            {snoozedRow && props.snoozeWakeLabelText !== undefined
-              ? props.snoozeWakeLabelText
+            {snoozedRow
+              ? props.snoozeWakeLabelText !== undefined
+                ? `Paused · ${props.snoozeWakeLabelText}`
+                : "Paused"
               : timeLabel}
           </Text>
         </View>

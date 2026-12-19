@@ -80,6 +80,7 @@ import {
   THREAD_LIST_V2_SETTLED_PAGE_COUNT,
   type ThreadListV2ListItem,
 } from "./threadListV2";
+import { useMobileLifecycleNow } from "./useMobileLifecycleNow";
 
 /** The sidebar list: flat v2 rows with queued tasks spliced in, plus a
     settled "Show more" pager row. */
@@ -312,6 +313,7 @@ function ThreadNavigationSidebarPane(
   } = useThreadListV2ShelfPreferences();
   // The queued-start and snooze helpers need a clock while the pane stays open.
   const [nowMinute, setNowMinute] = useState(() => new Date().toISOString().slice(0, 16));
+  const lifecycleNowMs = useMobileLifecycleNow(threads, nowMinute);
   // Snooze wake times are second-precise; a counter bumped exactly at the
   // next wake boundary re-runs the partition with a fresh clock so a woken
   // thread reappears immediately instead of on the next minute tick.
@@ -413,7 +415,7 @@ function ThreadNavigationSidebarPane(
       snoozeEnvironmentIds,
       queuedThreadKeys,
       settledLimit: settledVisibleCount,
-      now: new Date().toISOString(),
+      now: new Date(lifecycleNowMs).toISOString(),
       workingShelfEnabled,
       workingShelfExpanded,
       inboxReturnAt: threadListInboxReturns.returnedAt,
@@ -426,6 +428,7 @@ function ThreadNavigationSidebarPane(
     workingShelfExpanded,
     pendingOrder,
     queuedThreadKeys,
+    lifecycleNowMs,
     nowMinute,
     snoozeWakeTick,
     snoozedShelfExpanded,
@@ -488,6 +491,7 @@ function ThreadNavigationSidebarPane(
       settledShelfExpanded,
       settledShelfHeaderIndex: threadListV2Layout.settledShelfHeaderIndex,
       snoozeLabelNow: `${nowMinute}:00.000Z`,
+      lifecycleNowMs,
       snoozeEnvironmentIds,
       queuedThreadKeys,
       moveAvailability: threadMoveAvailability,
@@ -502,6 +506,7 @@ function ThreadNavigationSidebarPane(
     }
     return items;
   }, [
+    lifecycleNowMs,
     nowMinute,
     options.selectedEnvironmentId,
     pendingTasks,
@@ -738,6 +743,7 @@ function ThreadNavigationSidebarPane(
               snoozePresetMinute={item.snoozePresetMinute ?? ""}
               snoozeWakeLabelText={item.snoozeWakeLabelText}
               timeLabel={item.timeLabel}
+              status={item.status}
               statusDetail={item.statusDetail}
               project={projectByKey.get(scopeKey) ?? null}
               projectTitle={projectTitleByProjectKey.get(scopeKey)}

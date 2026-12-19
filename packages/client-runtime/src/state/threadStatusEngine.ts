@@ -245,7 +245,7 @@ export function isThreadStopped(
 ): boolean {
   if (threadRuntimeIsActive(thread.runtime)) return false;
   if (thread.runtime?.status === "failed") return false;
-  const status = thread.latestRun?.status;
+  const status = thread.latestRun?.status ?? thread.runtime?.status;
   return status === "cancelled" || status === "interrupted";
 }
 

@@ -15,9 +15,15 @@ import {
   TurnItemId,
 } from "@specweave-studio/contracts";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as PubSub from "effect/PubSub";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import { deferredResolutionBlocked } from "./DeferredThreadResolution.ts";
 import * as EventSink from "./EventSink.ts";
@@ -26,7 +32,12 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import type { ProviderAdapterV2Shape } from "./ProviderAdapter.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import { LifecycleEvidenceActivation } from "./ThreadLifecycleAcceptance.ts";
+import * as ProjectStore from "./ProjectStore.ts";
+import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.ts";
+import * as ProjectService from "../project/ProjectService.ts";
+import { subscribeOrchestrationV2Shell } from "../ws.ts";
 
 const instanceId = ProviderInstanceId.make("codex");
 const modelSelection = { instanceId, model: "gpt-5.1-codex" };
@@ -960,4 +971,137 @@ it.effect(
         "claimed",
       );
     }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect(
+  "emits live subscribed thread.updated shell frames with lifecycleSummary on receipt record and update without refetching",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const { threadId, run } = yield* completedThread("live-shell-sub");
+
+      const stream = yield* subscribeOrchestrationV2Shell({
+        requestCompletionMarker: true,
+      }).pipe(
+        Effect.provideService(ThreadManagementService.ThreadManagementService, {
+          getShellSnapshot: (opts?: Parameters<typeof projections.getShellSnapshot>[0]) =>
+            projections.getShellSnapshot(opts),
+          getThreadShell: (id: ThreadId) =>
+            projections.getThreadProjection(id).pipe(
+              Effect.map(ProjectionStore.threadShellFromProjection),
+              Effect.orElseSucceed(() => null),
+            ),
+        } as never),
+        Effect.provideService(ProjectStore.ProjectStoreV2, {
+          listShells: () => Effect.succeed([]),
+        } as never),
+        Effect.provideService(ProjectService.ProjectService, {} as never),
+        Effect.provideService(ProjectEnrichmentService.ProjectEnrichmentService, {
+          subscribeChanges: PubSub.unbounded().pipe(Effect.flatMap(PubSub.subscribe)),
+          getAvailable: () => Effect.succeed({ repositoryIdentity: null }),
+        } as never),
+      );
+
+      const received =
+        yield* Queue.unbounded<
+          import("@specweave-studio/contracts").OrchestrationV2ShellStreamItem
+        >();
+      const reader = yield* stream.pipe(
+        Stream.runForEach((item) => Queue.offer(received, item).pipe(Effect.asVoid)),
+        Effect.forkChild,
+      );
+
+      // Drain initial snapshot + synchronized marker BEFORE recording any receipt.
+      let initialSnapshotSeen = false;
+      while (true) {
+        const item = yield* Queue.take(received);
+        if (item.kind === "snapshot") {
+          const initialThread = item.snapshot.threads.find((entry) => entry.id === threadId);
+          assert.isDefined(initialThread);
+          assert.isUndefined(initialThread?.lifecycleSummary);
+          initialSnapshotSeen = true;
+        }
+        if (item.kind === "synchronized") break;
+      }
+      assert.isTrue(initialSnapshotSeen);
+
+      // Record first receipt with an obligation and a pending deployment gate.
+      const now = yield* DateTime.now;
+      yield* orchestrator.dispatch({
+        type: "thread.lifecycle-receipt.record",
+        commandId: CommandId.make("receipt:live-sub:first"),
+        threadId,
+        runId: run.id,
+        reportedBy: "thread:coordinator",
+        report: report(now, {
+          deployment: { status: "pending", reason: "Release train queued" },
+          obligations: [
+            {
+              kind: "deployment",
+              reason: "Waiting for scheduled release train",
+              owner: "thread:release-owner",
+              nextEvent: "Installed verification receipt",
+              needsUserOutput: false,
+            },
+          ],
+        }),
+      });
+
+      // Advance past the 50 ms shell-stream batching window and take the live frame directly.
+      yield* TestClock.adjust(Duration.millis(100));
+      let firstLiveUpdate:
+        | Extract<
+            import("@specweave-studio/contracts").OrchestrationV2ShellStreamItem,
+            { readonly kind: "thread.updated" }
+          >
+        | undefined;
+      while (!firstLiveUpdate) {
+        const next = yield* Queue.take(received);
+        if (next.kind === "thread.updated" && next.thread.id === threadId) {
+          firstLiveUpdate = next;
+        }
+      }
+      assert.equal(firstLiveUpdate.thread.lifecycleSummary?.runId, run.id);
+      assert.equal(firstLiveUpdate.thread.lifecycleSummary?.obligationCount, 1);
+      assert.equal(
+        firstLiveUpdate.thread.lifecycleSummary?.obligations[0]?.owner,
+        "thread:release-owner",
+      );
+      assert.equal(firstLiveUpdate.thread.lifecycleSummary?.pendingGates[0]?.gate, "deployment");
+
+      // Record a second receipt update well inside the 5 s unchanged-shell resend window
+      // and verify skipUnchangedThreadShells does not swallow the lifecycleSummary delta.
+      yield* TestClock.adjust(Duration.seconds(1));
+      const later = yield* DateTime.now;
+      yield* orchestrator.dispatch({
+        type: "thread.lifecycle-receipt.record",
+        commandId: CommandId.make("receipt:live-sub:second"),
+        threadId,
+        runId: run.id,
+        reportedBy: "thread:coordinator",
+        report: report(later, {
+          obligations: [],
+        }),
+      });
+
+      yield* TestClock.adjust(Duration.millis(100));
+      let secondLiveUpdate:
+        | Extract<
+            import("@specweave-studio/contracts").OrchestrationV2ShellStreamItem,
+            { readonly kind: "thread.updated" }
+          >
+        | undefined;
+      while (!secondLiveUpdate) {
+        const next = yield* Queue.take(received);
+        if (next.kind === "thread.updated" && next.thread.id === threadId) {
+          secondLiveUpdate = next;
+        }
+      }
+      assert.equal(secondLiveUpdate.thread.lifecycleSummary?.runId, run.id);
+      assert.equal(secondLiveUpdate.thread.lifecycleSummary?.obligationCount, 0);
+      assert.deepEqual(secondLiveUpdate.thread.lifecycleSummary?.pendingGates, []);
+
+      yield* Fiber.interrupt(reader);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
 );

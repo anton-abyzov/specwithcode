@@ -14,6 +14,7 @@ import type { SqlError } from "effect/sql/SqlError";
 
 import * as CheckpointStore from "../../checkpointing/CheckpointStore.ts";
 import * as ServerConfig from "../../config.ts";
+import * as OrchestrationEventStore from "../../persistence/OrchestrationEventStore.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as ThreadManagementService from "../ThreadManagementService.ts";
@@ -276,6 +277,7 @@ export function layerWithRegistry<Error>(
     readonly beforeCommit?: Effect.Effect<void>;
   } = {},
 ): Layer.Layer<
+  | OrchestrationEventStore.OrchestrationEventStore
   | Orchestrator.OrchestratorV2
   | EffectWorker.OrchestrationEffectWorkerV2
   | EventSink.EventSinkV2
@@ -322,8 +324,9 @@ export function layerWithRegistry<Error>(
       ? {}
       : { continueThreadsAfterServerUpdate: options.continueThreadsAfterServerUpdate }),
   }).pipe(Layer.orDie);
+  const layerApplicationEvents = OrchestrationEventStore.layer.pipe(Layer.provide(layerDatabase));
   const layerStores = Layer.mergeAll(
-    EventStore.layer,
+    EventStore.layerFromOrchestrationEventStore.pipe(Layer.provide(layerApplicationEvents)),
     ProjectionStore.layer,
     ProjectStore.layer,
     CommandReceiptStore.layer,
@@ -532,6 +535,7 @@ export function layerWithRegistry<Error>(
     Layer.provide(Layer.merge(layerStores, layerEffectExecutorProvided)),
   );
   const layerReplayRuntime = Layer.mergeAll(
+    layerApplicationEvents,
     layerOrchestratorProvided,
     layerProviderSessionManagerProvided,
     layerEffectWorkerProvided,
