@@ -5,6 +5,7 @@
 import { describe, expect, it, vi } from "@effect/vitest";
 
 import { parseCommandLine } from "@specweave-studio/shared/liveAgent/commandLines";
+import { voiceCodexTested } from "@specweave-studio/shared/liveAgent/planStatus";
 
 import {
   CodexPlanClient,
@@ -992,6 +993,20 @@ describe("the Codex binary the plan route runs (t101)", () => {
     expect(planCodexBinary({ ...brew, version: "0.179.0" }, managed)).toBe("/opt/brew/codex");
     // Exact releases only: a patch nobody measured is not tested by its line.
     expect(planCodexBinary({ ...brew, version: "0.177.1" }, managed)).toBe("/persi/codex");
+  });
+
+  it("picks the copy ChatGPT voice was tested on by its own list", () => {
+    const brew = { executablePath: "/opt/brew/codex", source: "local", version: "0.178.0" };
+    const managed = { executablePath: "/persi/codex", version: "0.177.3" };
+    // 0.178.0 plans, so the planner keeps it, but voice was never tested on it.
+    expect(planCodexBinary(brew, managed)).toBe("/opt/brew/codex");
+    expect(planCodexBinary(brew, managed, voiceCodexTested)).toBe("/persi/codex");
+    expect(planCodexBinary({ ...brew, version: "0.177.3" }, null, voiceCodexTested)).toBe(
+      "/opt/brew/codex",
+    );
+    expect(planCodexBinary(brew, { ...managed, version: "0.177.4" }, voiceCodexTested)).toBe(
+      "/opt/brew/codex",
+    );
   });
 });
 

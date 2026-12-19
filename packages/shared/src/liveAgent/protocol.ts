@@ -3634,6 +3634,7 @@ export const LIVE_AGENT_SPEECH_BACKENDS = [
   "openai-realtime",
   "parakeet-v3",
   "openai-live",
+  "chatgpt-voice",
 ] as const;
 export type LiveAgentSpeechBackend = (typeof LIVE_AGENT_SPEECH_BACKENDS)[number];
 
@@ -3670,6 +3671,22 @@ export const LIVE_AGENT_LIVE_AUDIO_RECIPIENT = "OpenAI GPT-Live";
 /** The team rules provider id that turns GPT-Live off, for the phone and Persi Jarvis alike. */
 export const LIVE_AGENT_LIVE_TEAM_RULE = "openaiLive";
 
+/**
+ * ChatGPT voice for Persi Jarvis (1953, route B): the person's own signed-in Codex CLI hears them
+ * and speaks the lines the planner released, over WebRTC, on their ChatGPT plan. Never an API key.
+ * Offered only while this is true; it stays false until the voice check passes end to end on this
+ * Mac. While false the choice is not shown, cannot be saved, and a saved choice reads as `apple`.
+ * Separate from `LIVE_AGENT_LIVE_VOICE`.
+ */
+export const LIVE_AGENT_PLAN_VOICE: boolean = false;
+/** The backend id of ChatGPT voice. */
+export const LIVE_AGENT_PLAN_VOICE_BACKEND = "chatgpt-voice";
+/**
+ * The audio recipient consent names for ChatGPT voice. Consent naming "OpenAI" or "OpenAI
+ * GPT-Live" never covers it.
+ */
+export const LIVE_AGENT_PLAN_VOICE_AUDIO_RECIPIENT = "OpenAI ChatGPT voice";
+
 /** The GPT-Live model this build runs for a config: the saved one when offered, else the default. */
 export function liveModelOf(config: Pick<LiveAgentConfig, "liveModel"> | null): LiveAgentLiveModel {
   const saved = config?.liveModel;
@@ -3688,9 +3705,12 @@ export function speechBackendOf(
   local: boolean = false,
   /** Whether GPT-Live voice is offered: `LIVE_AGENT_LIVE_VOICE` (and, on the desktop, `liveVoice`). */
   live: boolean = LIVE_AGENT_LIVE_VOICE,
+  /** Whether ChatGPT voice is offered: `LIVE_AGENT_PLAN_VOICE`. */
+  plan: boolean = LIVE_AGENT_PLAN_VOICE,
 ): LiveAgentSpeechBackend {
   if (cloud && config?.speechBackend === "openai-realtime") return "openai-realtime";
   if (live && config?.speechBackend === LIVE_AGENT_LIVE_VOICE_BACKEND) return "openai-live";
+  if (plan && config?.speechBackend === LIVE_AGENT_PLAN_VOICE_BACKEND) return "chatgpt-voice";
   if (local && config?.speechBackend === LIVE_AGENT_LOCAL_SPEECH_BACKEND) return "parakeet-v3";
   return "apple";
 }
@@ -3737,20 +3757,24 @@ export function consentCovers(
 
 /**
  * Who receives microphone audio for this config: "OpenAI" with OpenAI transcription, "OpenAI
- * GPT-Live" with GPT-Live voice, else nobody. The names differ, so an agreement to transcription
- * never covers GPT-Live, which also hears the whole open session and gets Persi's replies as text.
+ * GPT-Live" with GPT-Live voice, "OpenAI ChatGPT voice" with ChatGPT voice, else nobody. The names
+ * differ, so an agreement to one never covers another: both voices hear the whole open session
+ * and get Persi's replies as text, and each is paid by someone else (a key, or the ChatGPT plan).
  */
 export function speechAudioRecipients(
   config: Pick<LiveAgentConfig, "speechBackend"> | null,
   cloud: boolean = LIVE_AGENT_CLOUD_SPEECH,
   live: boolean = LIVE_AGENT_LIVE_VOICE,
+  plan: boolean = LIVE_AGENT_PLAN_VOICE,
 ): readonly string[] {
-  const backend = speechBackendOf(config, cloud, false, live);
+  const backend = speechBackendOf(config, cloud, false, live, plan);
   return backend === "openai-realtime"
     ? ["OpenAI"]
     : backend === "openai-live"
       ? [LIVE_AGENT_LIVE_AUDIO_RECIPIENT]
-      : [];
+      : backend === "chatgpt-voice"
+        ? [LIVE_AGENT_PLAN_VOICE_AUDIO_RECIPIENT]
+        : [];
 }
 
 /**
@@ -3760,13 +3784,20 @@ export function speechAudioRecipients(
  */
 export function speechChoiceOffered(
   backend: string,
-  offered: { readonly cloud: boolean; readonly local: boolean; readonly live: boolean },
+  offered: {
+    readonly cloud: boolean;
+    readonly local: boolean;
+    readonly live: boolean;
+    /** ChatGPT voice; absent is off. */
+    readonly plan?: boolean;
+  },
 ): boolean {
   return (
     backend === "apple" ||
     (offered.cloud && backend === "openai-realtime") ||
     (offered.local && backend === LIVE_AGENT_LOCAL_SPEECH_BACKEND) ||
-    (offered.live && backend === LIVE_AGENT_LIVE_VOICE_BACKEND)
+    (offered.live && backend === LIVE_AGENT_LIVE_VOICE_BACKEND) ||
+    (offered.plan === true && backend === LIVE_AGENT_PLAN_VOICE_BACKEND)
   );
 }
 

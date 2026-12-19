@@ -1619,17 +1619,36 @@ export function testedCodexRelease(version: string): boolean {
 /**
  * t101: a `codex` on PATH wins over the copy Persi installs. When that one is a version the plan
  * route refuses (Homebrew moved on to 0.178) and Persi's own copy is installed, the plan uses
- * Persi's copy, so "Install Codex from Settings" is never a dead end.
+ * Persi's copy, so "Install Codex from Settings" is never a dead end. `tested` is the route's own
+ * list: the planner's by default, ChatGPT voice passes `voiceCodexTested`.
  */
 export function planCodexBinary(
   resolved: { readonly executablePath: string; readonly source: string; readonly version: string },
   managed: { readonly executablePath: string; readonly version: string } | null,
+  tested: (version: string) => boolean = testedCodexRelease,
 ): string {
-  if (resolved.source !== "local" || testedCodexRelease(resolved.version))
-    return resolved.executablePath;
-  return managed !== null && testedCodexRelease(managed.version)
+  if (resolved.source !== "local" || tested(resolved.version)) return resolved.executablePath;
+  return managed !== null && tested(managed.version)
     ? managed.executablePath
     : resolved.executablePath;
+}
+
+/**
+ * Whether a `config/read` answer shows the process isolated as `codexArgs()` asks: the native
+ * route, every guarded feature read back as false, every strict setting present and an MCP server
+ * table. A field the client leaves out (renamed, dropped) fails, never counts as off.
+ */
+export function codexConfigIsolated(config: unknown): boolean {
+  const read = rec(config);
+  const features = read === null ? null : rec(read.features);
+  return (
+    read !== null &&
+    features !== null &&
+    codexNativeRouteVerified(read as never) &&
+    GUARDED_FEATURES.every((key) => features[key] === false) &&
+    strictSettingsHeld(read) &&
+    rec(read.mcp_servers) !== null
+  );
 }
 
 /**

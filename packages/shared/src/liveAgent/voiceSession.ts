@@ -1,0 +1,330 @@
+/**
+ * Persi Jarvis voice routes (1953): the seam both voices implement, and the wire of route B,
+ * ChatGPT voice, on the person's own signed-in Codex CLI.
+ *
+ * Route A (GPT-Live on an API key) keeps its own `voice` and `voiceSend` wire in `protocol.ts`.
+ * Route B has a different shape: the hidden desktop voice window holds the WebRTC peer, the
+ * server holds the Codex app-server that posts the offer with its own sign-in, and the
+ * transcripts come from the app-server, not from the audio path.
+ *
+ *  voice window              desktop main                server                  codex app-server
+ *  createOffer        ->     POST planVoice {sdp}  ->    thread/realtime/start ->
+ *                     <-     chunk {t:"answer"}    <-    thread/realtime/sdp    <-
+ *                            chunk {t:"transcript"} <-   transcript/delta|done (role user)
+ *                            POST planVoiceSend utterance open/close (helper's own endpoint)
+ *  unmute line N      <-     chunk {t:"line", on}  <-    before appendSpeech; on its transcript/done
+ *                            POST planVoiceSend say ->   thread/realtime/appendSpeech
+ *
+ * Nothing on this wire starts or approves an action. A turn starts only from an utterance the
+ * helper opened (the talk shortcut or its own endpoint). A handoff, a Codex turn or an assistant
+ * transcript starts nothing; the server interrupts any Codex turn at once. Only released lines go
+ * up as `say`. No SDP, session id, key or token is ever logged; the SDPs live only for one call.
+ */
+import { LIVE_AGENT_MAX_SAY_TEXT, LIVE_AGENT_MAX_TEXT } from "./limits.ts";
+import { LIVE_AGENT_ROUTE_PREFIX } from "./protocol.ts";
+
+// The seam both routes implement ----------------------------------------------------------------
+
+/** Why a voice route closed. */
+export type VoiceRouteClosedReason = "requested" | "idle" | "limit" | "refused" | "error";
+
+/**
+ * What a voice route reports to the Jarvis loop, whichever route it is. `utterance` is the
+ * helper's utterance the words belong to; `revision` counts updates of that utterance. Exactly one
+ * `userFinal` per utterance may reach the turn entry.
+ */
+export type VoiceRouteEvent<Reason extends string = string> =
+  | {
+      readonly kind: "userPartial";
+      readonly utterance: number;
+      readonly revision: number;
+      readonly text: string;
+    }
+  | {
+      readonly kind: "userFinal";
+      readonly utterance: number;
+      readonly revision: number;
+      readonly text: string;
+    }
+  | { readonly kind: "speaking"; readonly on: boolean }
+  | { readonly kind: "fallback"; readonly reason: Reason }
+  | { readonly kind: "closed"; readonly reason: VoiceRouteClosedReason };
+
+/**
+ * One voice route for one Jarvis grant. `speak` takes only lines the planner released after the
+ * turn's effects are known; `interrupt` is the talk shortcut or Stop while it speaks.
+ */
+export interface VoiceRoute<Grant = string, Refusal extends string = string> {
+  start(grant: Grant): Promise<"ready" | Refusal>;
+  speak(text: string): Promise<void>;
+  interrupt(): void;
+  close(reason: VoiceRouteClosedReason): Promise<void>;
+}
+
+// Route B: ChatGPT voice through Codex ----------------------------------------------------------
+
+/**
+ * POST a `LiveAgentPlanVoiceOpen` on a live grant, only while ChatGPT voice is chosen and on:
+ * starts one Codex voice session and answers NDJSON `LiveAgentPlanVoiceChunk` lines until it
+ * ends. A refusal past the grant check streams `fallback` then `end`; the turn uses Apple.
+ */
+export const LIVE_AGENT_PLAN_VOICE_ROUTE = `${LIVE_AGENT_ROUTE_PREFIX}/voice-plan`;
+/** POST a `LiveAgentPlanVoiceSend` into an open ChatGPT voice session; answers `{ok: true}`. */
+export const LIVE_AGENT_PLAN_VOICE_SEND_ROUTE = `${LIVE_AGENT_ROUTE_PREFIX}/voice-plan-send`;
+
+/** The app-server must answer the offer within this long. */
+export const LIVE_AGENT_PLAN_VOICE_SDP_MS = 15_000;
+/**
+ * After the helper closes utterance U, its user transcript still binds to U this long: the final
+ * came 1.7 to 2.2 s after the audio ended in the proven runs. After that the Apple final wins.
+ */
+export const LIVE_AGENT_PLAN_VOICE_AWAIT_MS = 3_000;
+/** The session closes after this long with no utterance, line or transcript. */
+export const LIVE_AGENT_PLAN_VOICE_IDLE_MS = 60_000;
+/** One session is at most this long; the next press opens a new one. */
+export const LIVE_AGENT_PLAN_VOICE_LIMIT_MS = 20 * 60_000;
+/** A Chromium offer with one audio transceiver and one data channel is about 4 KB. */
+export const LIVE_AGENT_PLAN_VOICE_MAX_SDP = 24 * 1024;
+/** One NDJSON line or send body, with room for the largest SDP. */
+export const LIVE_AGENT_PLAN_VOICE_MAX_LINE = 32 * 1024;
+
+/** Why ChatGPT voice cannot serve this turn. Each one sends the turn to Apple, with a note. */
+export const LIVE_AGENT_PLAN_VOICE_FALLBACK_REASONS = [
+  /** `LIVE_AGENT_PLAN_VOICE` is off. */
+  "not_built",
+  /** The team rule `openaiLive` (GPT-Live family) refuses it. */
+  "team_rules",
+  /** The consent on file does not name "OpenAI ChatGPT voice", or Codex home moved since. */
+  "consent_required",
+  /** Another voice session is open for this grant. */
+  "busy",
+  /** No Codex CLI is installed, or Codex is off in Settings. */
+  "codex_missing",
+  /** The Codex release is not in `LIVE_AGENT_VOICE_TESTED_CODEX`. */
+  "untested_version",
+  /**
+   * Codex would not run isolated: a `.env` file in its home, or a guarded feature or strict
+   * setting that did not read back as set.
+   */
+  "not_isolated",
+  /** Codex is signed out. */
+  "signed_out",
+  /** Codex is signed in with an API key or another account type, not a ChatGPT sign-in. */
+  "not_chatgpt",
+  /** The plan reports a credits balance, so voice could be paid use, or its limits are unknown. */
+  "credits",
+  /** The plan's limit is reached. */
+  "limit_reached",
+  /** Codex refused the realtime start, or reported a realtime error. */
+  "refused",
+  /** Codex stopped, or did not answer in time. */
+  "unreachable",
+  /** Codex answered something this server does not accept. */
+  "invalid_response",
+] as const;
+export type LiveAgentPlanVoiceFallbackReason =
+  (typeof LIVE_AGENT_PLAN_VOICE_FALLBACK_REASONS)[number];
+
+/** Why a ChatGPT voice stream ended. `fallback` follows a `fallback` chunk. */
+export const LIVE_AGENT_PLAN_VOICE_END_REASONS = [
+  /** The desktop sent `close` (Stop, the session ending). */
+  "closed",
+  /** `LIVE_AGENT_PLAN_VOICE_IDLE_MS` with nothing heard or said. */
+  "idle",
+  /** `LIVE_AGENT_PLAN_VOICE_LIMIT_MS` passed. */
+  "limit",
+  "fallback",
+  /** The grant ended or was revoked. */
+  "revoked",
+] as const;
+export type LiveAgentPlanVoiceEndReason = (typeof LIVE_AGENT_PLAN_VOICE_END_REASONS)[number];
+
+/** The `planVoice` body: the live grant and the voice window's SDP offer. */
+export interface LiveAgentPlanVoiceOpen {
+  readonly session: string;
+  readonly sdp: string;
+}
+
+/** One NDJSON line of the `planVoice` stream, server to desktop. */
+export type LiveAgentPlanVoiceChunk =
+  /** First line of a served session: its id for `planVoiceSend`, and the SDP answer. */
+  | { readonly t: "answer"; readonly voice: string; readonly sdp: string }
+  /**
+   * What the person said in the helper's utterance `utterance`, the whole text so far. `final`
+   * is the app-server's own user `transcript/done`. Only a final enters the turn entry.
+   */
+  | {
+      readonly t: "transcript";
+      readonly utterance: number;
+      readonly revision: number;
+      readonly text: string;
+      readonly final: boolean;
+    }
+  /**
+   * The playback gate. `on: true` just before Persi's released line `line` is sent to be spoken:
+   * the window unmutes. `on: false` when its assistant transcript is done, or a new utterance
+   * opens: the window mutes. Audio outside that span plays to nobody.
+   */
+  | { readonly t: "line"; readonly line: number; readonly on: boolean }
+  /** ChatGPT voice cannot serve this turn: the turn uses Apple, and the note shows. */
+  | { readonly t: "fallback"; readonly reason: LiveAgentPlanVoiceFallbackReason }
+  /** Last line. The Codex process is gone. */
+  | { readonly t: "end"; readonly reason: LiveAgentPlanVoiceEndReason };
+
+/** The `planVoiceSend` body, desktop to server, into the open session `voice`. */
+export type LiveAgentPlanVoiceSend = {
+  readonly session: string;
+  readonly voice: string;
+} &
+  /**
+   * The helper opened (`open: true`) or closed utterance `utterance` (1, 2, ... per session). User
+   * transcripts bind to the open one, and to a closed one for `LIVE_AGENT_PLAN_VOICE_AWAIT_MS`.
+   */
+  (
+    | { readonly m: "utterance"; readonly utterance: number; readonly open: boolean }
+    /** A line the planner released for `utterance`; dropped when a later utterance opened. */
+    | { readonly m: "say"; readonly utterance: number; readonly text: string }
+    /** The talk shortcut or Stop while Persi speaks: the gate closes at once. */
+    | { readonly m: "interrupt" }
+    /** Stop: `thread/realtime/stop`, and the Codex process ends. */
+    | { readonly m: "close" }
+  );
+
+type Rec = Record<string, unknown>;
+const isRecord = (value: unknown): value is Rec =>
+  !!value && typeof value === "object" && !Array.isArray(value);
+const exactly = (value: Rec, names: readonly string[]) =>
+  Object.keys(value).length === names.length && names.every((name) => Object.hasOwn(value, name));
+const count = (value: unknown): value is number =>
+  typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 2 ** 31 - 1;
+const oneOf = <T extends string>(list: readonly T[], value: unknown): value is T =>
+  typeof value === "string" && (list as readonly string[]).includes(value);
+const SESSION = /^[A-Za-z0-9_-]{1,128}$/;
+const VOICE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const LINE_CONTROL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+const line = (value: unknown, max: number, allowEmpty: boolean): value is string =>
+  typeof value === "string" &&
+  value.length <= max &&
+  (allowEmpty || value.trim() !== "") &&
+  !LINE_CONTROL.test(value);
+
+/**
+ * An SDP as WebRTC writes it: starts with `v=0`, CRLF or LF lines of printable ASCII, within the
+ * cap. Anything else is refused unread.
+ */
+export function isPlanVoiceSdp(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length <= LIVE_AGENT_PLAN_VOICE_MAX_SDP &&
+    value.startsWith("v=0") &&
+    /^[\x20-\x7e\r\n]+$/.test(value)
+  );
+}
+
+export function parsePlanVoiceOpen(value: unknown): LiveAgentPlanVoiceOpen | null {
+  return isRecord(value) &&
+    exactly(value, ["session", "sdp"]) &&
+    typeof value.session === "string" &&
+    SESSION.test(value.session) &&
+    isPlanVoiceSdp(value.sdp)
+    ? (value as unknown as LiveAgentPlanVoiceOpen)
+    : null;
+}
+
+function readPlanVoiceChunk(v: unknown): LiveAgentPlanVoiceChunk | null {
+  if (!isRecord(v)) return null;
+  const ok = (() => {
+    switch (v.t) {
+      case "answer":
+        return (
+          exactly(v, ["t", "voice", "sdp"]) &&
+          typeof v.voice === "string" &&
+          VOICE_ID.test(v.voice) &&
+          isPlanVoiceSdp(v.sdp)
+        );
+      case "transcript":
+        return (
+          exactly(v, ["t", "utterance", "revision", "text", "final"]) &&
+          count(v.utterance) &&
+          count(v.revision) &&
+          line(v.text, LIVE_AGENT_MAX_TEXT, true) &&
+          typeof v.final === "boolean"
+        );
+      case "line":
+        return exactly(v, ["t", "line", "on"]) && count(v.line) && typeof v.on === "boolean";
+      case "fallback":
+        return (
+          exactly(v, ["t", "reason"]) && oneOf(LIVE_AGENT_PLAN_VOICE_FALLBACK_REASONS, v.reason)
+        );
+      case "end":
+        return exactly(v, ["t", "reason"]) && oneOf(LIVE_AGENT_PLAN_VOICE_END_REASONS, v.reason);
+      default:
+        return false;
+    }
+  })();
+  return ok ? (v as LiveAgentPlanVoiceChunk) : null;
+}
+
+/** One NDJSON line of the ChatGPT voice stream, without its newline. */
+export function parsePlanVoiceChunk(text: string): LiveAgentPlanVoiceChunk | null {
+  if (typeof text !== "string" || text.length > LIVE_AGENT_PLAN_VOICE_MAX_LINE) return null;
+  try {
+    return readPlanVoiceChunk(JSON.parse(text));
+  } catch {
+    return null;
+  }
+}
+
+/** The newline-terminated line, or null when the chunk is invalid or would not fit the parser. */
+export function encodePlanVoiceChunk(chunk: LiveAgentPlanVoiceChunk): string | null {
+  if (!readPlanVoiceChunk(chunk)) return null;
+  const text = JSON.stringify(chunk);
+  return text.length > LIVE_AGENT_PLAN_VOICE_MAX_LINE ? null : `${text}\n`;
+}
+
+export function parsePlanVoiceSend(value: unknown): LiveAgentPlanVoiceSend | null {
+  if (
+    !isRecord(value) ||
+    typeof value.session !== "string" ||
+    !SESSION.test(value.session) ||
+    typeof value.voice !== "string" ||
+    !VOICE_ID.test(value.voice)
+  )
+    return null;
+  const base = ["session", "voice", "m"];
+  const ok = (() => {
+    switch (value.m) {
+      case "utterance":
+        return (
+          exactly(value, [...base, "utterance", "open"]) &&
+          count(value.utterance) &&
+          typeof value.open === "boolean"
+        );
+      case "say":
+        return (
+          exactly(value, [...base, "utterance", "text"]) &&
+          count(value.utterance) &&
+          line(value.text, LIVE_AGENT_MAX_SAY_TEXT, false)
+        );
+      case "interrupt":
+      case "close":
+        return exactly(value, base);
+      default:
+        return false;
+    }
+  })();
+  return ok ? (value as unknown as LiveAgentPlanVoiceSend) : null;
+}
+
+/**
+ * A model id the session itself reported, as the voice window found it on `session.started` or
+ * `session.updated`. Only a `gpt-live` id of at most 40 characters passes; null shows no version.
+ * Never what Persi sent or the client's default.
+ */
+export function reportedVoiceModel(value: unknown): string | null {
+  return typeof value === "string" &&
+    value.length <= 40 &&
+    /^gpt-live-[0-9]+(\.[0-9]+)*(-[a-z]+)?$/.test(value)
+    ? value
+    : null;
+}

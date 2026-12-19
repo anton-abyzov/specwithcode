@@ -19,6 +19,12 @@
  * clears consent like any speech choice, and so does changing which key pays while it is chosen.
  * Its model (`liveModel`) moves no recipient, so changing only the model keeps consent. The
  * default model is saved as no model at all, and a model is kept only beside `openai-live`.
+ * ChatGPT voice (`chatgpt-voice`, 1953 route B) can be saved only while its own build switch is
+ * on, and choosing it clears consent like any speech choice. Its payer is the Codex sign-in, not a
+ * key, and the Codex home lives in the generic settings, which this file never sees. So a consent
+ * given on it is bound to the Codex home Settings named then, in a side file
+ * (`LIVE_AGENT_PLAN_VOICE_CONSENT_FILE`); once the home moves, the consent is cleared. Persi keeps
+ * no account identity, so another account signed in to the same home is not detected.
  *
  * The safety check follows the planner until someone picks one: OpenAI Decisions for an OpenAI
  * planner when the team rules allow its model, else Same model (`defaultDecider`). The file marks
@@ -47,6 +53,8 @@ import {
   LIVE_AGENT_LIVE_TEAM_RULE,
   LIVE_AGENT_LIVE_VOICE,
   LIVE_AGENT_LIVE_VOICE_BACKEND,
+  LIVE_AGENT_PLAN_VOICE,
+  LIVE_AGENT_PLAN_VOICE_BACKEND,
   LIVE_AGENT_SHARE_SCREEN,
   liveModelOf,
   speechBackendOf,
@@ -59,8 +67,10 @@ import {
   parseConfig,
   type LiveAgentConfig,
   type LiveAgentConfigPatch,
+  type LiveAgentConsent,
   type LiveAgentVisionCheck,
 } from "@specweave-studio/shared/liveAgent/protocol";
+import type { LiveAgentPlanVoiceFallbackReason } from "@specweave-studio/shared/liveAgent/voiceSession";
 import {
   anthropicPrices,
   compatibleRouteId,
@@ -82,12 +92,14 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Redacted from "effect/Redacted";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import { LiveAgentLiveVoice } from "./LiveAgentLiveVoice.ts";
+import { LiveAgentPlanVoice } from "./LiveAgentPlanVoice.ts";
 
 /** The planner's key slots: `<name>.a` and `<name>.b`. */
 export const LIVE_AGENT_KEY_SECRET = "live-agent-api-key";
@@ -118,6 +130,8 @@ type KeyKind = keyof KeyRefs;
 /** The secret name of one key slot. */
 export const keySlotName = (kind: KeyKind, slot: KeySlot) => `${KIND_SECRET[kind]}.${slot}`;
 export const LIVE_AGENT_CONFIG_FILE = "live-agent.json";
+/** The Codex home a ChatGPT voice consent was given for, beside the consent it belongs to. */
+export const LIVE_AGENT_PLAN_VOICE_CONSENT_FILE = "live-agent-plan-voice.json";
 /**
  * Written with every saved file. A file without it predates spoken replies being off by default
  * (and consent version 2), so it loads with `speak: false`; a later save keeps any choice.
@@ -201,6 +215,34 @@ interface Published {
 export interface SaveContext {
   /** Whether the team rules allow the OpenAI Decisions model now. Absent: they do not. */
   readonly decisionsAllowed?: boolean;
+  /**
+   * The Codex home Settings name now (null: Codex's own default). A consent saved on ChatGPT voice
+   * is bound to it. Absent: the save binds no home, so a ChatGPT voice consent covers nothing.
+   */
+  readonly codexHome?: string | null;
+}
+
+/** The side file's record: the consent it binds, and the Codex home that consent was given for. */
+interface PlanVoiceHome {
+  readonly consent: LiveAgentConsent;
+  readonly codexHome: string | null;
+}
+
+/**
+ * Whether the consent on file still covers ChatGPT voice for the Codex home named now. `holds`:
+ * the record binds this very consent to this home. `moved`: it binds this consent to another home,
+ * so the consent is cleared. `none`: no record binds this consent (never bound, or damaged).
+ */
+export function planVoiceHomeState(
+  record: unknown,
+  consent: LiveAgentConsent | null,
+  codexHomeNow: string | null,
+): "holds" | "moved" | "none" {
+  if (consent === null || record === null || typeof record !== "object") return "none";
+  const { consent: bound, codexHome } = record as Partial<PlanVoiceHome>;
+  if (codexHome !== null && typeof codexHome !== "string") return "none";
+  if (JSON.stringify(bound) !== JSON.stringify(consent)) return "none";
+  return codexHome === codexHomeNow ? "holds" : "moved";
 }
 
 const SLOT_ID = /^[A-Za-z0-9-]{1,64}$/;
@@ -260,6 +302,15 @@ function parsePublished(text: string): Published | null {
   }
 }
 
+/** The JSON in a file, or null when it is damaged. */
+const readJson = (text: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+};
+
 const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
 
 const CONSENT_FIELDS = ["provider", "baseUrl", "model", "decider", "speechBackend"] as const;
@@ -279,6 +330,8 @@ export function applyPatch(
   followDefault: { readonly decisionsAllowed: boolean } | null = null,
   /** Whether GPT-Live voice is offered (`LiveAgentLiveVoice`); while off it cannot be saved. */
   liveVoice: boolean = LIVE_AGENT_LIVE_VOICE,
+  /** Whether ChatGPT voice is offered (`LiveAgentPlanVoice`); while off it cannot be saved. */
+  planVoice: boolean = LIVE_AGENT_PLAN_VOICE,
 ): Stored | null {
   if (patch.expectedVersion !== undefined && patch.expectedVersion !== current.version) return null;
   if (
@@ -286,6 +339,7 @@ export function applyPatch(
     (patch.speechBackend === LIVE_AGENT_LIVE_VOICE_BACKEND || patch.liveModel !== undefined)
   )
     return null;
+  if (!planVoice && patch.speechBackend === LIVE_AGENT_PLAN_VOICE_BACKEND) return null;
   // Display only: nothing else moves, not even a check that follows its default, and the version
   // stays, so no grant or consent depends on it.
   if (isDisplayOnlyPatch(patch)) return { ...current, ...patch };
@@ -408,6 +462,26 @@ export function liveVoiceChoice(
   return { model };
 }
 
+/**
+ * Whether ChatGPT voice may serve a turn for this config, before consent and the Codex checks.
+ * Null: it is not the choice, so nothing about it applies. It is GPT-Live family, so the team rule
+ * `openaiLive` that turns GPT-Live off turns it off too.
+ */
+export function planVoiceChoice(
+  config: Pick<LiveAgentConfig, "speechBackend">,
+  planVoice: boolean,
+  rules: TeamRulesState,
+): {
+  readonly fallback: Extract<LiveAgentPlanVoiceFallbackReason, "not_built" | "team_rules">;
+} | null {
+  if (config.speechBackend !== LIVE_AGENT_PLAN_VOICE_BACKEND) return null;
+  if (speechBackendOf(config, false, false, false, planVoice) !== LIVE_AGENT_PLAN_VOICE_BACKEND)
+    return { fallback: "not_built" };
+  if (!teamRulesProviderAllowed(rules, LIVE_AGENT_LIVE_TEAM_RULE))
+    return { fallback: "team_rules" };
+  return null;
+}
+
 export class LiveAgentConfigStore extends Context.Service<
   LiveAgentConfigStore,
   {
@@ -439,6 +513,13 @@ export class LiveAgentConfigStore extends Context.Service<
     readonly speechKey: (
       config: LiveAgentConfig,
     ) => Effect.Effect<Redacted.Redacted<string> | null>;
+    /**
+     * Whether the published consent covers ChatGPT voice for the Codex home Settings name now
+     * (`codexHomeNow`, null for Codex's own default). A consent given for another home is cleared
+     * here, which bumps the version and so ends every grant. False when ChatGPT voice is not the
+     * saved choice or no consent binds a home.
+     */
+    readonly planVoiceConsent: (codexHomeNow: string | null) => Effect.Effect<boolean>;
   }
 >()("specweave-studio/liveAgent/LiveAgentConfig/LiveAgentConfigStore") {}
 
@@ -451,6 +532,8 @@ const make = Effect.gen(function* () {
   const file = path.join(stateDir, LIVE_AGENT_CONFIG_FILE);
   const lock = yield* Semaphore.make(1);
   const liveVoice = yield* LiveAgentLiveVoice;
+  const planVoice = yield* LiveAgentPlanVoice;
+  const homeFile = path.join(stateDir, LIVE_AGENT_PLAN_VOICE_CONSENT_FILE);
   let cached: Published | null = null;
   // Setup holds one unsaved choice per route, so probing a second route keeps the first.
   const drafts = new Map<ReturnType<typeof compatibleRouteId>, LiveAgentVisionCheck>();
@@ -531,27 +614,54 @@ const make = Effect.gen(function* () {
       } satisfies LiveAgentConfig;
     });
 
-  const persist = (published: Published) =>
+  /** Writes `value` as JSON to a private temporary file of its own, then moves it into place. */
+  const writePrivate = (target: string, value: unknown) =>
     Effect.gen(function* () {
       yield* fs.makeDirectory(stateDir, { recursive: true, mode: 0o700 });
-      const temp = `${file}.${yield* crypto.randomUUIDv4}.tmp`;
+      const temp = `${target}.${yield* crypto.randomUUIDv4}.tmp`;
       yield* Effect.scoped(
         Effect.gen(function* () {
           const handle = yield* fs.open(temp, { flag: "wx", mode: 0o600 });
-          yield* handle.writeAll(
-            encode({
-              ...published.stored,
-              keyRefs: published.refs,
-              speechDefault: SPEECH_DEFAULT,
-              deciderChosen: published.deciderChosen,
-            }),
-          );
+          yield* handle.writeAll(encode(value));
           yield* handle.sync;
         }),
       );
       yield* fs.chmod(temp, 0o600);
-      yield* fs.rename(temp, file).pipe(Effect.tapError(() => fs.remove(temp).pipe(Effect.ignore)));
+      yield* fs
+        .rename(temp, target)
+        .pipe(Effect.tapError(() => fs.remove(temp).pipe(Effect.ignore)));
     });
+
+  const persist = (published: Published) =>
+    writePrivate(file, {
+      ...published.stored,
+      keyRefs: published.refs,
+      speechDefault: SPEECH_DEFAULT,
+      deciderChosen: published.deciderChosen,
+    });
+
+  const planVoiceConsent = (codexHomeNow: string | null) =>
+    lock
+      .withPermits(1)(
+        Effect.gen(function* () {
+          const current = yield* load;
+          if (current.stored.speechBackend !== LIVE_AGENT_PLAN_VOICE_BACKEND) return false;
+          const text = yield* fs.readFileString(homeFile).pipe(Effect.option);
+          const record = Option.isSome(text) ? readJson(text.value) : null;
+          const state = planVoiceHomeState(record, current.stored.consent, codexHomeNow);
+          if (state !== "moved") return state === "holds";
+          // Another Codex home may be another account, and so another payer: asked again.
+          const published: Published = {
+            ...current,
+            stored: { ...current.stored, consent: null, version: current.stored.version + 1 },
+          };
+          const saved = yield* persist(published).pipe(Effect.result);
+          if (Result.isSuccess(saved)) cached = published;
+          yield* fs.remove(homeFile).pipe(Effect.ignore);
+          return false;
+        }),
+      )
+      .pipe(Effect.uninterruptible);
 
   const recordVision = (version: number, check: LiveAgentVisionCheck) =>
     lock
@@ -596,6 +706,7 @@ const make = Effect.gen(function* () {
             patch,
             current.deciderChosen ? null : { decisionsAllowed: context.decisionsAllowed === true },
             liveVoice,
+            planVoice,
           );
           if (next === null) return yield* new LiveAgentConfigError({ reason: "invalid" });
           // A setup draft can disappear on restart or be replaced by another check. Check the
@@ -652,6 +763,23 @@ const make = Effect.gen(function* () {
           for (const { kind } of writes)
             for (const slot of ["a", "b"] as const)
               if (refs[kind]?.slot !== slot) yield* clear(keySlotName(kind, slot));
+          // A consent given on ChatGPT voice is bound to the Codex home named now. A save that
+          // cannot bind it leaves no record, so that consent covers nothing.
+          const given = published.stored.consent;
+          if (
+            given !== null &&
+            patch.consent !== undefined &&
+            published.stored.speechBackend === LIVE_AGENT_PLAN_VOICE_BACKEND
+          ) {
+            yield* fs.remove(homeFile).pipe(Effect.ignore);
+            if (context.codexHome !== undefined)
+              yield* writePrivate(homeFile, {
+                consent: given,
+                codexHome: context.codexHome,
+              } satisfies PlanVoiceHome).pipe(
+                Effect.catch(() => fs.remove(homeFile).pipe(Effect.ignore)),
+              );
+          }
           return yield* redact(published);
         }),
       )
@@ -685,6 +813,7 @@ const make = Effect.gen(function* () {
     apiKey: (config) => published(config, planKey),
     decisionsKey: (config) => published(config, decisionsKeyFor),
     speechKey: (config) => published(config, speechKeyFor),
+    planVoiceConsent,
   });
 });
 

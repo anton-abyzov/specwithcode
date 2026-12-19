@@ -388,6 +388,10 @@
       "types": "./src/liveAgent/protocol.ts",
       "import": "./src/liveAgent/protocol.ts"
     },
+    "./liveAgent/voiceSession": {
+      "types": "./src/liveAgent/voiceSession.ts",
+      "import": "./src/liveAgent/voiceSession.ts"
+    },
     "./liveAgent/modelRoutes": {
       "types": "./src/liveAgent/modelRoutes.ts",
       "import": "./src/liveAgent/modelRoutes.ts"

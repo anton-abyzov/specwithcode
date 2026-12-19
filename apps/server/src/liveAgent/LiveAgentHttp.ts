@@ -71,6 +71,7 @@ import * as LiveAgentModelsLayer from "./LiveAgentModels.ts";
 import * as LiveAgentSpendLayer from "./LiveAgentSpend.ts";
 import * as LiveAgentVoiceLayer from "./LiveAgentVoice.ts";
 import { LiveAgentLiveVoice } from "./LiveAgentLiveVoice.ts";
+import { LiveAgentPlanVoice } from "./LiveAgentPlanVoice.ts";
 import { LiveAgentLocalSpeech } from "./LiveAgentLocalSpeech.ts";
 import { LiveAgentCloudSpeech, mintSpeechSecret } from "./LiveAgentSpeechSecret.ts";
 
@@ -162,6 +163,7 @@ export const routeLayer = HttpRouter.use((router) =>
     const cloudSpeech = yield* LiveAgentCloudSpeech;
     const localSpeech = yield* LiveAgentLocalSpeech;
     const liveVoice = yield* LiveAgentLiveVoice;
+    const planVoice = yield* LiveAgentPlanVoice;
     const voice = yield* LiveAgentVoiceLayer.LiveAgentVoice;
 
     /** The refusal for this request, or null when it is the desktop main process of this Mac. */
@@ -340,12 +342,17 @@ export const routeLayer = HttpRouter.use((router) =>
               cloud: cloudSpeech,
               local: localSpeech,
               live: liveVoice,
+              plan: planVoice,
             })
           )
             return refuse("bad_request");
           // A check nobody picked follows the planner: OpenAI Decisions where the rules allow it.
           const decisionsAllowed = yield* models.decisionsAllowed;
-          const saved = yield* store.save(patch, { decisionsAllowed }).pipe(Effect.result);
+          // A consent on ChatGPT voice is bound to the Codex home Settings name now.
+          const codexHome = yield* models.codexHome;
+          const saved = yield* store
+            .save(patch, { decisionsAllowed, codexHome })
+            .pipe(Effect.result);
           if (Result.isFailure(saved)) {
             // A failed write was rolled back, but a key may have changed for a moment: end every
             // grant anyway, so no session keeps running across a half-saved change.
