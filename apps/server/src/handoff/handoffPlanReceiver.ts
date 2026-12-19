@@ -178,7 +178,7 @@ export const makePeerCheck =
           // A Complex thread runs on the track's real entries. This machine's
           // Daily entries that take complex work count only when the source
           // allows it, this machine's own switch is on and it has no Complex
-          // entry; never a free, open-route or held source (1934).
+          // entry; never an open-route or held source (1934).
           const dailyFallback =
             thread.track === "complex" &&
             thread.allowDailyFallback === true &&

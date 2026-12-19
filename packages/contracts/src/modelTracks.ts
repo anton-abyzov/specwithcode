@@ -26,7 +26,7 @@ export interface DefaultTrackModel {
   readonly name: string;
   /**
    * Runs on a free account. Free entries close the Daily track and are never
-   * used for Complex or Review work.
+   * used for Review work.
    */
   readonly free?: true;
   /** The reasoning effort the entry starts at, matched to the nearest level the model offers. */

@@ -127,14 +127,15 @@ type Tx = ReturnType<typeof useTx>;
 
 const TRACK_HINTS: Record<ModelTrack, string> = {
   daily: "Routine work, and where a limited thread continues",
-  complex: "Hard, open-ended work. Never drops to a free model.",
+  complex: "Hard, open-ended work",
   review: "A different model family checks finished work",
 };
 
 export const TRACK_ENTRY_REFUSALS: Record<TrackEntryRefusal, string> = {
   duplicate: "That model is already in this list.",
   full: "This list is full. Remove a model first.",
-  "free-in-hard-track": "Free models only close Daily. Hard work and reviews wait for a reset.",
+  "free-in-hard-track":
+    "A free model does not run on Review. Add it to Daily or Complex, or pick it for one thread.",
   "free-not-last":
     "A free model stays last on Daily, so it is only used when nothing else has room.",
   "open-model-review":
@@ -822,7 +823,7 @@ function TrackCard(props: {
                 ) : null}
                 {row.misplaced ? (
                   <Badge variant="warning" size="sm">
-                    {tx("Free model: remove it, hard work waits for a reset")}
+                    {tx("Free model: remove it, reviews wait for a reset")}
                   </Badge>
                 ) : null}
                 {row.follows !== null ? (

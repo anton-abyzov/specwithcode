@@ -60,7 +60,7 @@ const SKIP_REASONS: Readonly<Record<ReplaceSkipReason, string>> = {
   "not-listed": "its source here does not list the new model",
   "per-token": "the new model is billed per token there",
   "unknown-billing": "the new model's billing is unknown there",
-  "free-in-hard-track": "a free model does not go on this track",
+  "free-in-hard-track": "Review never runs a free model",
   "free-not-last": "a free model has to stay last on Daily",
   "open-model-review": "Review never runs an open-model route",
 };

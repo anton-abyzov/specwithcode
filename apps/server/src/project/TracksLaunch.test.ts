@@ -344,48 +344,52 @@ const launchEmptied = (
     seededFromTrack: true,
   });
 
-it.effect("starts a draft's complex work on Daily when Complex was emptied, switch on", () =>
-  Effect.gen(function* () {
-    const result = yield* launchEmptied([luna, opusHere, shown], luna);
-    // The free model comes first on Daily and is passed over for complex work.
-    assert.deepEqual(
-      {
-        instanceId: result.modelSelection.instanceId,
-        model: result.modelSelection.model,
-      },
-      opusHere,
-    );
-    assert.strictEqual(result.routing?.lane, "complex");
-    assert.isNull(result.refused);
-  }),
+it.effect(
+  "starts a draft's complex work on Daily in Daily's order when Complex was emptied, switch on",
+  () =>
+    Effect.gen(function* () {
+      const firstPaid = yield* launchEmptied([opusHere, luna, shown], shown);
+      assert.deepEqual(
+        {
+          instanceId: firstPaid.modelSelection.instanceId,
+          model: firstPaid.modelSelection.model,
+        },
+        opusHere,
+      );
+      assert.strictEqual(firstPaid.routing?.lane, "complex");
+      assert.isNull(firstPaid.refused);
+
+      // When a free model comes first on Daily, complex work follows Daily's order and starts on it.
+      const firstFree = yield* launchEmptied([luna, opusHere, shown], shown);
+      assert.deepEqual(
+        {
+          instanceId: firstFree.modelSelection.instanceId,
+          model: firstFree.modelSelection.model,
+        },
+        luna,
+      );
+      assert.strictEqual(firstFree.routing?.lane, "complex");
+      assert.isNull(firstFree.refused);
+    }),
 );
 
-it.effect("refuses a draft seeded with a free model when only it is left for complex work", () =>
-  Effect.gen(function* () {
-    const result = yield* launchEmptied([luna], luna);
-    assert.deepEqual(result.modelSelection, luna);
-    assert.isNull(result.routing);
-    assert.isTrue(result.refused?.startsWith("No model that may take complex work can run now"));
-    assert.include(result.refused, "never takes complex work");
-  }),
+it.effect(
+  "starts a draft seeded with a free model when only it is left on Daily for complex work",
+  () =>
+    Effect.gen(function* () {
+      const result = yield* launchEmptied([luna], luna);
+      assert.deepEqual(
+        {
+          instanceId: result.modelSelection.instanceId,
+          model: result.modelSelection.model,
+        },
+        luna,
+      );
+      assert.strictEqual(result.routing?.lane, "complex");
+      assert.isNull(result.refused);
+    }),
 );
 
-// Review round 2: the free-model refusal wins whatever else made the baseline unusable.
-const busy = (percent: number) => ({
-  usageLimits: {
-    checkedAt: "2026-10-25T00:00:00.000Z",
-    windows: [
-      {
-        id: "five_hour",
-        kind: "session" as const,
-        label: "Session",
-        usedPercent: percent,
-        resetsAt: "2099-10-25T05:00:00.000Z",
-      },
-    ],
-  },
-});
-const lunaAt92 = [providers[0]!, { ...withLuna[1]!, ...busy(92) }];
 const freeLeft = (
   over: Record<string, unknown>,
   list: ReadonlyArray<ServerProvider>,
@@ -412,56 +416,75 @@ const freeLeft = (
       seededFromTrack,
     });
   });
-const refusedFree = (result: { readonly refused: string | null; readonly routing: unknown }) => {
-  assert.isNull(result.routing);
-  assert.isTrue(result.refused?.startsWith("No model that may take complex work can run now"));
-};
 
-it.effect("refuses complex work on a free model at 92% usage when Complex was emptied", () =>
-  Effect.gen(function* () {
-    refusedFree(yield* freeLeft({}, lunaAt92));
-  }),
-);
-
-it.effect("refuses complex work on a free model an avoid rule rules out", () =>
-  Effect.gen(function* () {
-    const avoid = {
-      learnedModelPreferences: [
-        {
-          id: "avoid-luna",
-          keywords: [],
-          lane: "complex" as const,
-          action: { kind: "avoid" as const, model: luna },
-          createdAt: "2026-10-25T00:00:00.000Z",
-        },
-      ],
-    };
-    refusedFree(yield* freeLeft(avoid, withLuna));
-  }),
-);
-
-it.effect("refuses complex work on a free model when every Complex entry is at its limit", () =>
-  Effect.gen(function* () {
-    const spent = [{ ...providers[0]!, ...busy(97) }, lunaAt92[1]!];
-    const lanes = { modelLanes: { complex: [opusHere], routine: [luna] } };
-    refusedFree(yield* freeLeft(lanes, spent));
-  }),
-);
-
-it.effect("refuses complex work on a free model it did not seed when the switch is off", () =>
-  Effect.gen(function* () {
-    const off = {
-      modelLanes: {
-        complex: [],
-        routine: [luna],
-        complexEmpty: true,
-        complexFallsBackToDaily: false,
+const busy = (percent: number) => ({
+  usageLimits: {
+    checkedAt: "2026-10-25T00:00:00.000Z",
+    windows: [
+      {
+        id: "five_hour",
+        kind: "session" as const,
+        label: "Session",
+        usedPercent: percent,
+        resetsAt: "2099-10-25T05:00:00.000Z",
       },
-    };
-    const result = yield* freeLeft(off, withLuna, false);
-    assert.isNull(result.routing);
-    assert.isTrue(result.refused?.startsWith("Complex work has no model that can run here"));
+    ],
+  },
+});
+
+it.effect("skips a free Daily entry at its usage threshold or ruled out by an avoid rule", () =>
+  Effect.gen(function* () {
+    const lunaAt92 = [providers[0]!, { ...withLuna[1]!, ...busy(92) }];
+    const byLimit = yield* freeLeft(
+      { modelLanes: { complex: [], routine: [luna, opusHere], complexEmpty: true } },
+      lunaAt92,
+    );
+    assert.strictEqual(byLimit.modelSelection.model, opusHere.model);
+    assert.strictEqual(byLimit.routing?.lane, "complex");
+    assert.isNull(byLimit.refused);
+
+    const byAvoid = yield* freeLeft(
+      {
+        modelLanes: { complex: [], routine: [luna, opusHere], complexEmpty: true },
+        learnedModelPreferences: [
+          {
+            id: "avoid-luna",
+            keywords: [],
+            lane: "complex" as const,
+            action: { kind: "avoid" as const, model: luna },
+            createdAt: "2026-10-25T00:00:00.000Z",
+          },
+        ],
+      },
+      withLuna,
+    );
+    assert.strictEqual(byAvoid.modelSelection.model, opusHere.model);
+    assert.strictEqual(byAvoid.routing?.lane, "complex");
+    assert.isNull(byAvoid.refused);
   }),
+);
+
+it.effect(
+  "keeps a free model the person picked when the switch is off, and refuses a seeded draft",
+  () =>
+    Effect.gen(function* () {
+      const off = {
+        modelLanes: {
+          complex: [],
+          routine: [luna],
+          complexEmpty: true,
+          complexFallsBackToDaily: false,
+        },
+      };
+      const picked = yield* freeLeft(off, withLuna, false);
+      assert.isNull(picked.routing);
+      assert.isNull(picked.refused);
+      assert.deepEqual(picked.modelSelection, luna);
+
+      const seeded = yield* freeLeft(off, withLuna, true);
+      assert.isNull(seeded.routing);
+      assert.isTrue(seeded.refused?.startsWith("Complex work has no model that can run here"));
+    }),
 );
 
 it.effect("records the preferred Complex row only when capacity diverted an unpicked launch", () =>

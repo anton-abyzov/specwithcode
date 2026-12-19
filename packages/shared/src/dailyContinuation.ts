@@ -8,11 +8,12 @@
  *
  * So, after every Complex entry (and before the thread waits), the resolver
  * tries the Daily track in its order. Only Complex crosses: Daily work never
- * moves up to Fable, and review work keeps the Review track. A free model
- * (GPT-6 Luna) and an open-model route are left out, as the non-Tracks chain
- * leaves them out for hard work; both stay a manual choice on the limit card.
- * The thread's track state is untouched, so a machine that still has the
- * Complex track takes the thread first when the project hands off on limits.
+ * moves up to Fable, and review work keeps the Review track. An open-model
+ * route and a held source (billed per use, unknown billing, Gemini spend) are
+ * left out so billing constraints hold; free models on Daily stay in Daily's
+ * configured order (owner decision, December 19, 2026). The thread's track
+ * state is untouched, so a machine that still has the Complex track takes the
+ * thread first when the project hands off on limits.
  *
  * The "Use Daily when Complex has no model" switch (1934, on unless set to
  * false) gates the crossing. It also lets a launch of complex work start on
@@ -30,7 +31,7 @@ import {
 } from "@specweave-studio/contracts";
 import { ADVERSARIAL_REVIEW_TITLE_PREFIX } from "./adversarialReview.ts";
 import { tierOfModel } from "./modelTiers.ts";
-import { isFreeTrackModel, isHeldSource } from "./modelTracks.ts";
+import { isHeldSource } from "./modelTracks.ts";
 import { isOpenModelRoute } from "./openModelPresets.ts";
 
 /**
@@ -66,16 +67,15 @@ export function crossesToDaily(input: {
 }
 
 /**
- * Whether a Daily entry may take Complex work by itself: never free, never an
- * open-model route, never a held source (billed per use, unknown billing,
- * Gemini spend), even one the person saved on Daily (1934 D-01). Launch and
- * limit crossing read the same rule.
+ * Whether a Daily entry may take Complex work by itself: never an open-model
+ * route, never a held source (billed per use, unknown billing, Gemini spend),
+ * even one the person saved on Daily. Free models in Daily's order are
+ * included. Launch and limit crossing read the same rule.
  */
 export function dailyEntryTakesComplexWork(
   selection: ModelSelection,
   providers: ReadonlyArray<ServerProvider>,
 ): boolean {
-  if (isFreeTrackModel({ slug: selection.model })) return false;
   const provider = providers.find((entry) => entry.instanceId === selection.instanceId);
   if (isOpenModelRoute(provider)) return false;
   return provider === undefined || !isHeldSource(provider, selection.model);
@@ -86,11 +86,11 @@ const entryKey = (selection: Pick<ModelSelection, "instanceId" | "model">) =>
 
 /**
  * The Daily entries, in Daily's order, that a launch may start complex work on
- * when no Complex entry can run (1934 D-01): never a free model, an open-model
- * route or a held source (billed per use, unknown billing, Gemini spend), even
- * one the person saved on Daily. An entry Complex already lists is left out:
- * it was tried there. An entry on a source this machine does not list stays,
- * so routing can say why it cannot run.
+ * when no Complex entry can run: never an open-model route or a held source
+ * (billed per use, unknown billing, Gemini spend), even one the person saved
+ * on Daily. Free models in Daily's order are included. An entry Complex
+ * already lists is left out: it was tried there. An entry on a source this
+ * machine does not list stays, so routing can say why it cannot run.
  */
 export function dailyForComplexWork(
   lanes: Pick<ModelLanes, "complex" | "routine">,

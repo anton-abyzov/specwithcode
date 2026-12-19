@@ -73,7 +73,7 @@ export function tierOfModel(
   // where that is what a source lists). A Complex track emptied by choice
   // still claims its built-in models here, on purpose (1934): an unrouted
   // thread on Fable keeps reading as Complex work, so its limit fallback
-  // never drops to a free Daily model.
+  // respects the Daily fallback switch and skips open-model routes and held sources.
   const builtIn = defaultLaneOfModel({ slug: model }, (entry, slug) => {
     if (laneEntryCovers(entry, slug)) return true;
     const [a, b] = [modelFamily(slug), modelFamily(entry)];
@@ -159,17 +159,14 @@ function tierFallbackChain(
       : tierOfModel(saved, input.defaultModelSelection?.model)) ??
     "routine";
   const other = first === "complex" ? "routine" : "complex";
-  // Hard work never continues on a free model: the wait for a reset costs
-  // less. Nor on an open-model route put on Daily: it runs only there (1513).
+  // An open-model route put on Daily runs only there (1513).
   const onOpenModelRoute = (entry: ModelSelection) =>
     isOpenModelRoute(providers.find((provider) => provider.instanceId === entry.instanceId));
   const rest =
     input.threadModelMode === "tracks"
       ? []
       : first === "complex"
-        ? lanes[other].filter(
-            (entry) => !isFreeTrackModel({ slug: entry.model }) && !onOpenModelRoute(entry),
-          )
+        ? lanes[other].filter((entry) => !onOpenModelRoute(entry))
         : lanes[other];
   const ranked = [
     ...followNewestReleases(lanes[first], providers).map((entry) => ({

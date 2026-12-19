@@ -185,7 +185,7 @@ export function isHeldSource(provider: ServerProvider, slug?: string | undefined
   );
 }
 
-/** Whether `model` is a built-in free entry: it closes Daily and never serves Complex or Review. */
+/** Whether `model` is a built-in free entry: it closes Daily and never serves Review. */
 export function isFreeTrackModel(model: ModelNames): boolean {
   return DEFAULT_MODEL_TRACKS.daily.some(
     (entry) => entry.free === true && isSameModel({ slug: entry.model }, model),

@@ -277,12 +277,12 @@ describe("the chain a limited thread follows with nothing saved", () => {
     ]);
   });
 
-  it("never offers a Complex thread the free tail", () => {
+  it("continues a Complex thread through Daily including the free tail", () => {
     const chain = effectiveFallbackOrder(noRule, "claude-fable-5-2", providers);
     const models = chain.order.map((entry) => entry.model);
     expect(models.slice(0, 2)).toEqual(["claude-fable-5-2", "gpt-6-astra"]);
-    expect(models).not.toContain("gpt-6-luna");
     expect(models).toContain("claude-opus-5-5");
+    expect(models).toContain("gpt-6-luna");
   });
 
   it("moves a limited Opus thread to GPT-6.1 Sol on Codex, where a reading shows room", () => {

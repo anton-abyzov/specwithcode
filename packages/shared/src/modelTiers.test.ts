@@ -99,7 +99,7 @@ describe("tierOfModel", () => {
 
   it("still reads Fable as Complex work when the Complex track was emptied (1934)", () => {
     // On purpose: an unrouted thread on Fable keeps a Complex limit fallback,
-    // which never drops hard work to a free Daily model.
+    // so it still respects the Daily fallback switch and skips open-model routes and held sources.
     const emptied = { complex: [], routine: [], complexEmpty: true };
     expect(tierOfModel(emptied, "claude-fable-5-2")).toBe("complex");
     expect(tierOfModel(emptied, "gpt-6-luna")).toBe("routine");
