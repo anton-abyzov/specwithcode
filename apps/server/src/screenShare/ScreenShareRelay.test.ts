@@ -161,7 +161,7 @@ describe("ScreenShareRelay", () => {
     opened.binary(bytes(SCREEN_SHARE_WIRE.challenge, 1));
     expect(host.binaries).toEqual([]);
     expect(viewer.closes).toEqual([{ code: SCREEN_SHARE_CLOSE_ENDED, reason: "protocol_error" }]);
-    expect(host.json().at(-1)).toEqual({ t: "closed", sid: SID });
+    expect(host.json().at(-1)).toEqual({ t: "closed", sid: SID, reason: "protocol_error" });
   });
 
   it("ends the session on an empty or unknown message from either end", () => {
@@ -302,7 +302,7 @@ describe("ScreenShareRelay", () => {
     );
     expect(viewer.binaries).toEqual([]);
     expect(viewer.closes).toEqual([{ code: SCREEN_SHARE_CLOSE_ENDED, reason: "viewer_silent" }]);
-    expect(host.json().at(-1)).toEqual({ t: "closed", sid: SID });
+    expect(host.json().at(-1)).toEqual({ t: "closed", sid: SID, reason: "viewer_silent" });
   });
 
   it("closes the viewer with the app's reason: refused before a session, ended after", () => {
@@ -388,7 +388,7 @@ describe("ScreenShareRelay", () => {
     expect(viewer.closes).toEqual([]);
     time.advance(1);
     expect(viewer.closes).toEqual([{ code: SCREEN_SHARE_CLOSE_ENDED, reason: "handshake_failed" }]);
-    expect(host.json().at(-1)).toEqual({ t: "closed", sid: SID });
+    expect(host.json().at(-1)).toEqual({ t: "closed", sid: SID, reason: "handshake_failed" });
     expect(relay.status().busy).toBe(false);
     expect(time.pending()).toBe(0);
   });
@@ -452,7 +452,21 @@ describe("ScreenShareRelay", () => {
     expect(second.viewer.closes).toEqual([
       { code: SCREEN_SHARE_CLOSE_ENDED, reason: "protocol_error" },
     ]);
-    expect(second.host.json().at(-1)).toEqual({ t: "closed", sid: SID });
+    expect(second.host.json().at(-1)).toEqual({ t: "closed", sid: SID, reason: "protocol_error" });
+  });
+
+  it("tells both viewer and app when ended for a removed device, once", () => {
+    const { relay, host } = ready();
+    const viewer = peer();
+    const opened = relay.openViewer(viewer.end, DEVICE, "env");
+    if ("refused" in opened) throw new Error("refused");
+    opened.end("device_removed");
+    opened.closed();
+    expect(viewer.closes).toEqual([{ code: SCREEN_SHARE_CLOSE_ENDED, reason: "device_removed" }]);
+    expect(host.json().filter((message) => message.t === "closed")).toEqual([
+      { t: "closed", sid: SID, reason: "device_removed" },
+    ]);
+    expect(relay.status().busy).toBe(false);
   });
 
   it("keeps what the routes made of the app's latest proof for them to check again", () => {

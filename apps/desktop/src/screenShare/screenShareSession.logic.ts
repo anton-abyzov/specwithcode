@@ -377,10 +377,10 @@ export class ScreenShareSessions {
     }
   }
 
-  /** The viewer's socket closed. */
-  closed(sid: string): void {
+  /** The viewer's socket closed, or the server ended it with a reason of its own. */
+  closed(sid: string, reason?: ScreenShareEndReason): void {
     const session = this.session;
-    if (session !== null && session.sid === sid) this.end(session, "viewer_ended");
+    if (session !== null && session.sid === sid) this.end(session, reason ?? "viewer_ended");
   }
 
   /** The server went away: every session it carried is over. */

@@ -795,7 +795,11 @@ export const ScreenShareHostInbound = Schema.Union([
     environmentId: Schema.String,
     device: ScreenShareViewerDevice,
   }),
-  Schema.Struct({ t: Schema.Literal("closed"), sid: Schema.String }),
+  Schema.Struct({
+    t: Schema.Literal("closed"),
+    sid: Schema.String,
+    reason: Schema.optionalKey(ScreenShareEndReason),
+  }),
   /**
    * 1519: a person's device asked the person at this Mac to finish setting
    * up. Sent only to an app whose status carried `readiness`; an older app

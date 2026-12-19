@@ -775,7 +775,8 @@ final class LiveAgentSpeech {
     return "Speech is unavailable. Try again or type."
   }
 
-  /// Spelling hints for both recognizers. Never substitute text or expand a command in dictation.
+  /// Spelling hints for both recognizers. Never substitute text or expand a command in dictation;
+  /// `JarvisTerms` fixes only the command shapes it lists.
   static let vocabulary = ["Persi", "Jarvis", "Persi Jarvis", "LinkedIn", "Google Chrome", "Safari", "TextEdit", "Finder",
                            "GitHub", "Gmail", "Slack", "YouTube", "Zoom", "Keynote", "Numbers",
                            "Cloudflare", "Kubernetes", "SpecWeave", "Higgsfield", "OpenAI", "VS Code"]
@@ -1298,5 +1299,118 @@ final class LiveAgentSpeech {
     guard let number = owners.removeValue(forKey: generation) else { return }
     guard let segment = segments[generation] as? SpeechSegmentTrace else { return }
     traces[number, default: SpeechTrace()].note(segment)
+  }
+}
+
+/// Fixes "GitHub" and "Persi" in the few spoken command shapes where recognizers were measured to
+/// mishear them (171 generated clips, 9 voices; M3-08). Apple writes "Open the hub releases page
+/// for Persi" and "Open up releases page for person"; the local model writes "for Percy" and
+/// "Percy Jarvis". A change that alters what the person said is worse than a miss, so each shape
+/// below is one measured pattern:
+/// - it starts the request, after an optional "<wake> Jarvis" closed by nothing or one comma, so a
+///   later sentence, a clause after a colon or text dictated into an app is never touched. After
+///   one ".", "!" or "?" only the wake word itself is fixed; after any other mark, nothing is;
+/// - its words follow each other across plain spaces only, with no punctuation between them;
+/// - a shape that must end the request ends at one ".", "!" or "?", or, on a final only, at the last
+///   word: a partial's last word is not yet the end, so a partial never shows a fix a later word
+///   takes back;
+/// - only the misheard word is replaced, and a word joined to anything else (`person’s`,
+///   `github_token`, a URL) never matches.
+/// Everything else in the text stays byte for byte. Pure.
+enum JarvisTerms {
+  /// Wake words heard for "Persi" directly before "Jarvis" at the start. "Press" was heard too,
+  /// but "Press Jarvis" is also a command to press a control, so it stays.
+  static let wakeHeard: Set<String> = ["percy", "hercy", "pressy", "firsi"]
+  /// "Persi" as heard at the end of "releases page(s) for ...": Percy, Pessy and person.
+  static let releasesFor: Set<String> = ["percy", "pessy", "person"]
+
+  private struct Token {
+    /// The word without the punctuation that ends it.
+    let core: Range<String.Index>
+    let key: String
+    /// The punctuation that ends it, empty when none: it ends the run of words a shape can match.
+    let trail: Substring
+    /// The text after it, up to the next token, is plain spaces.
+    let spaced: Bool
+  }
+
+  private static let enders: Set<Character> = [".", ",", "!", "?", ";", ":"]
+  private static let stops: Set<Character> = [".", "!", "?"]
+
+  private static func tokens(_ text: String) -> [Token] {
+    var found: [Token] = []
+    var index = text.startIndex
+    while index < text.endIndex {
+      guard !text[index].isWhitespace else { index = text.index(after: index); continue }
+      let start = index
+      while index < text.endIndex, !text[index].isWhitespace { index = text.index(after: index) }
+      var end = index
+      while end > start, enders.contains(text[text.index(before: end)]) { end = text.index(before: end) }
+      var gap = index
+      while gap < text.endIndex, text[gap] == " " { gap = text.index(after: gap) }
+      found.append(Token(core: start..<end, key: text[start..<end].lowercased(), trail: text[end..<index],
+                         spaced: gap == text.endIndex || !text[gap].isWhitespace))
+    }
+    return found
+  }
+
+  /// `final`: the recognizer's last word for this utterance. On a partial, more words may follow.
+  static func correct(_ text: String, final: Bool) -> String {
+    let all = tokens(text)
+    var edits: [(Range<String.Index>, String)] = []
+    func key(_ i: Int) -> String? { i < all.count ? all[i].key : nil }
+    /// Token `i` runs on into token `i + 1`: plain spaces between them and no punctuation.
+    func runs(_ i: Int) -> Bool { i + 1 < all.count && all[i].trail.isEmpty && all[i].spaced }
+    /// Token `i` ends the request or its sentence.
+    func ends(_ i: Int) -> Bool {
+      guard i < all.count else { return false }
+      if !all[i].trail.isEmpty { return all[i].trail.count == 1 && stops.contains(all[i].trail.first!) }
+      return final && i == all.count - 1
+    }
+    var at = 0
+    var wake = false
+    if key(1) == "jarvis", runs(0), let first = key(0), first == "persi" || wakeHeard.contains(first) {
+      wake = first != "persi"
+      at = 2
+    } else if key(0) == "jarvis" {
+      at = 1
+    }
+    if at > 0 {
+      // The wake ends at plain spaces, after nothing or one comma. One stop ends the request
+      // there: the wake word is still fixed, the next sentence is not. Any other mark, or a tab,
+      // leaves the text as said.
+      let jarvis = all[at - 1]
+      guard jarvis.spaced else { return text }
+      if wake { edits.append((all[0].core, "Persi")) }
+      if jarvis.trail.count == 1, stops.contains(jarvis.trail.first!) { return apply(text, edits) }
+      guard jarvis.trail.isEmpty || jarvis.trail == "," else { return text }
+    }
+    // "Open|Show (the) <GitHub|hub|up> releases page(s) ((as|just) for <Persi>)".
+    if let verb = key(at), verb == "open" || verb == "show" {
+      var i = at
+      if runs(i), key(i + 1) == "the" { i += 1 }
+      if runs(i), let name = key(i + 1), name == "github" || name == "hub" || (name == "up" && i == at && verb == "open"),
+         runs(i + 1), key(i + 2) == "releases", runs(i + 2), let page = key(i + 3), page == "page" || page == "pages" {
+        var j = i + 3
+        if runs(j), let filler = key(j + 1), filler == "as" || filler == "just" { j += 1 }
+        var target: Int?
+        if runs(j), key(j + 1) == "for", runs(j + 1), let heard = key(j + 2),
+           heard == "persi" || releasesFor.contains(heard), ends(j + 2) {
+          target = j + 2
+        }
+        // "hub" and "up" are ordinary words: only the measured whole request "... releases page for Persi".
+        if name != "github", target != nil { edits.append((all[i + 1].core, "GitHub")) }
+        if let target, key(target) != "persi" { edits.append((all[target].core, "Persi")) }
+      }
+    }
+    return apply(text, edits)
+  }
+
+  private static func apply(_ text: String, _ edits: [(Range<String.Index>, String)]) -> String {
+    var result = text
+    for (range, word) in edits.sorted(by: { $0.0.lowerBound > $1.0.lowerBound }) {
+      result.replaceSubrange(range, with: word)
+    }
+    return result
   }
 }

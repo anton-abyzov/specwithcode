@@ -16,7 +16,12 @@ import { EyeIcon, ShieldAlertIcon } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 
 import { useTx } from "../../i18n";
-import { formatRelativeTimeLabel } from "../../timestampFormat";
+import {
+  formatDayAwareTimestamp,
+  formatRelativeTimeLabel,
+  formatShortTimestamp,
+  parseTimestampDate,
+} from "../../timestampFormat";
 import { SettingsSection } from "../settings/settingsLayout";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -101,6 +106,33 @@ const sessionOutcome = (entry: ScreenShareAuditEntry): string =>
         : entry.outcome === "allowed_always"
           ? "Allowed, now always"
           : "Always allowed";
+
+const sameCalendarDay = (aIso: string, bIso: string): boolean => {
+  const a = parseTimestampDate(aIso);
+  const b = parseTimestampDate(bIso);
+  return (
+    a !== null &&
+    b !== null &&
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  );
+};
+
+const sessionTimes = (entry: ScreenShareAuditEntry, tx: ReturnType<typeof useTx>): string => {
+  if (entry.startedAt !== undefined) {
+    const start = formatDayAwareTimestamp(entry.startedAt, "locale");
+    if (entry.endedAt !== undefined) {
+      const end = sameCalendarDay(entry.startedAt, entry.endedAt)
+        ? formatShortTimestamp(entry.endedAt, "locale")
+        : formatDayAwareTimestamp(entry.endedAt, "locale");
+      if (start !== "" && end !== "") return tx("{start} to {end}", { start, end });
+    }
+    if (start !== "") return tx("Started {start}", { start });
+  }
+  const at = entry.endedAt ?? entry.at;
+  return formatDayAwareTimestamp(at, "locale") || formatRelativeTimeLabel(entry.at);
+};
 
 function Notice({ children }: { children: ReactNode }) {
   return (
@@ -376,6 +408,7 @@ export function ScreenShareSettingsView({
   onRelaunch,
 }: ScreenShareSettingsViewProps) {
   const tx = useTx();
+  const [showAllSessions, setShowAllSessions] = useState(false);
   if (place === "elsewhere")
     return (
       <SettingsSection id="screen-sharing" title={tx(SECTION_TITLE)}>
@@ -403,7 +436,8 @@ export function ScreenShareSettingsView({
       </SettingsSection>
     );
 
-  const sessions = state.audit.slice(0, SESSIONS_SHOWN);
+  const hasMoreSessions = state.audit.length > SESSIONS_SHOWN;
+  const sessions = showAllSessions ? state.audit : state.audit.slice(0, SESSIONS_SHOWN);
   // Each device once, with what it may do: view, control, or both (1519).
   const devices = [...state.grants, ...(state.controlGrants ?? [])]
     .filter(
@@ -614,48 +648,70 @@ export function ScreenShareSettingsView({
           {sessions.length === 0 ? (
             <p className="text-sm text-muted-foreground">{tx("No device has asked yet.")}</p>
           ) : (
-            <ul className="space-y-1.5">
-              {sessions.map((entry) => {
-                const reason = entry.reason === undefined ? undefined : REASON_HERE[entry.reason];
-                const lock = isUnlockGrantEntry(entry) ? null : lockSummary(entry);
-                return (
-                  <li
-                    key={entry.id}
-                    className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm"
-                    data-screen-share-session={entry.outcome}
-                  >
-                    <DeviceName label={entry.label} machine={entry.machine} />
-                    <ShortId id={entry.shortId} />
-                    <span
-                      className={
-                        entry.outcome === "refused"
-                          ? "text-muted-foreground"
-                          : "text-success-foreground"
-                      }
+            <>
+              <ul
+                className={
+                  showAllSessions ? "max-h-96 space-y-1.5 overflow-y-auto pr-1" : "space-y-1.5"
+                }
+              >
+                {sessions.map((entry) => {
+                  const lock = isUnlockGrantEntry(entry) ? null : lockSummary(entry);
+                  const reason = entry.reason === undefined ? undefined : REASON_HERE[entry.reason];
+                  return (
+                    <li
+                      key={entry.id}
+                      className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm"
+                      data-screen-share-session={entry.outcome}
                     >
-                      {tx(sessionOutcome(entry))}
-                      {entry.control !== undefined && entry.control.outcome !== "refused"
-                        ? tx(", and controlled")
-                        : null}
-                    </span>
-                    {reason ? (
-                      <span className="text-xs text-muted-foreground">{tx(reason)}</span>
-                    ) : null}
-                    {lock ? (
+                      <DeviceName label={entry.label} machine={entry.machine} />
+                      <ShortId id={entry.shortId} />
                       <span
-                        className={`text-xs ${lock.warn ? "text-warning-foreground" : "text-muted-foreground"}`}
-                        data-screen-share-lock=""
+                        className={
+                          entry.outcome === "refused"
+                            ? "text-muted-foreground"
+                            : "text-success-foreground"
+                        }
                       >
-                        {lock.parts.map((part) => tx(part)).join(", ")}
+                        {tx(sessionOutcome(entry))}
+                        {entry.control !== undefined && entry.control.outcome !== "refused"
+                          ? tx(", and controlled")
+                          : null}
                       </span>
-                    ) : null}
-                    <span className="ml-auto text-xs text-muted-foreground tabular-nums">
-                      {formatRelativeTimeLabel(entry.at)}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
+                      {reason ? (
+                        <span className="text-xs text-muted-foreground">{tx(reason)}</span>
+                      ) : null}
+                      {lock ? (
+                        <span
+                          className={`text-xs ${lock.warn ? "text-warning-foreground" : "text-muted-foreground"}`}
+                          data-screen-share-lock=""
+                        >
+                          {lock.parts.map((part) => tx(part)).join(", ")}
+                        </span>
+                      ) : null}
+                      <span
+                        className="ml-auto text-xs text-muted-foreground tabular-nums"
+                        data-screen-share-session-times=""
+                      >
+                        {sessionTimes(entry, tx)}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+              {hasMoreSessions ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="self-start"
+                  onClick={() => setShowAllSessions((shown) => !shown)}
+                  data-screen-share-sessions-toggle=""
+                >
+                  {showAllSessions
+                    ? tx("Show fewer")
+                    : tx("Show all {count} attempts", { count: state.audit.length })}
+                </Button>
+              ) : null}
+            </>
           )}
           <p className="text-xs text-muted-foreground">
             {tx(

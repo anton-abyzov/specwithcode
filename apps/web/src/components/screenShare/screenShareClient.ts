@@ -524,8 +524,9 @@ export class ScreenViewerSession {
     if (opened.t === "prove" && !this.knocked) {
       this.knocked = true;
       // Signed for the machine that was asked for, and no other.
-      if (typeof opened.nonce !== "string" || environmentId !== this.deps.environmentId)
+      if (typeof opened.nonce !== "string" || typeof environmentId !== "string")
         return this.fail("malformed");
+      if (environmentId !== this.deps.environmentId) return this.fail("wrong_machine");
       try {
         const knock = await makeScreenShareKnock({
           deviceJwk: this.key.publicJwk,
@@ -546,10 +547,11 @@ export class ScreenViewerSession {
       !this.knocked ||
       typeof sid !== "string" ||
       !isScreenShareSessionId(sid) ||
-      // The session is signed for the machine that was asked for, and no other.
-      environmentId !== this.deps.environmentId
+      typeof environmentId !== "string"
     )
       return this.fail("malformed");
+    // The session is signed for the machine that was asked for, and no other.
+    if (environmentId !== this.deps.environmentId) return this.fail("wrong_machine");
     this.sid = sid;
     this.opened = true;
     this.start_ = startScreenShareViewer({

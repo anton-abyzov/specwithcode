@@ -12,7 +12,6 @@
  * Logs and spans carry counts, stages and fixed codes only, never text, coordinates, labels,
  * keys or provider bodies.
  */
-import { speedInstruction } from "@specweave-studio/shared/liveAgent/instantCommands";
 import { ProviderInstanceId } from "@specweave-studio/contracts";
 import {
   LIVE_AGENT_GRID,
@@ -1392,13 +1391,10 @@ const make = Effect.gen(function* () {
       const state = grants.get(request.session)!;
       // On the plan: the session's warm thread, the saved tier and the frame lines parse on.
       const onPlan = checked.config.provider === "codex-plan";
-      // Ask for the highest supported tier only on this final request. The plan adapter
-      // checks actual model entitlement and steps down without changing the saved choice.
-      const tier = !onPlan
-        ? undefined
-        : !request.speculative && (request.boost || speedInstruction(request.task) !== null)
-          ? "ultrafast"
-          : yield* planTier;
+      // The saved speed is the ceiling: a spoken speed cue or boost may pick a tier up to it,
+      // never above it (increment 1959), so every request asks for the saved tier. The plan
+      // adapter checks actual model entitlement and steps down without changing the saved choice.
+      const tier = onPlan ? yield* planTier : undefined;
       /** On the plan: whether this turn took the session's warmed thread, once Codex said. */
       let warmThread: boolean | null = null;
       const setup = yield* planner(

@@ -72,7 +72,8 @@ function rig(
         calls.push(`opened:${sid}:${environmentId}:${device.label}`);
       },
       received: (sid, payload) => void calls.push(`received:${sid}:${[...payload].join(",")}`),
-      closed: (sid) => void calls.push(`closed:${sid}`),
+      closed: (sid, reason) =>
+        void calls.push(reason === undefined ? `closed:${sid}` : `closed:${sid}:${reason}`),
       disconnected: () => void calls.push("disconnected"),
     },
     onLink: (link) => void links.push(link),
@@ -144,9 +145,16 @@ describe("ScreenShareHost", () => {
     );
     socket.onMessage?.(encodeScreenShareHostFrame(SID, new Uint8Array([1, 2])));
     socket.onMessage?.(JSON.stringify({ t: "closed", sid: SID }));
+    socket.onMessage?.(JSON.stringify({ t: "closed", sid: SID, reason: "device_removed" }));
+    socket.onMessage?.(JSON.stringify({ t: "closed", sid: SID, reason: "not_a_real_reason" }));
+    // A real reason the relay never gives is not taken from the server either.
+    socket.onMessage?.(JSON.stringify({ t: "closed", sid: SID, reason: "denied" }));
     expect(r.calls).toEqual([
       `opened:${SID}:env:Work laptop`,
       `received:${SID}:1,2`,
+      `closed:${SID}`,
+      `closed:${SID}:device_removed`,
+      `closed:${SID}`,
       `closed:${SID}`,
     ]);
     r.host.send(SID, new Uint8Array([9]));
