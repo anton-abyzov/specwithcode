@@ -165,6 +165,21 @@ class MarkdownRenderingTest {
         assertEquals(listOf(Block.Image("art", MarkdownImageSource.Web(art))), MarkdownParser.parse("![art]($art)"))
     }
 
+    @Test fun audioDestinationsSurviveInlineParsing() {
+        for (url in listOf(
+            "https://example.com/Voice Memo (1).m4a",
+            "https://example.com/a)b.mp3?sig=x%2Fy#t=2",
+            "https://audio_host.example/clip.mp3?filter[type]=a|b{c}",
+            "https://example.com/clip%2Emp3?x=1",
+        )) {
+            val block = MarkdownParser.parse("![Take](<$url>)").single() as Block.Paragraph
+            assertEquals(url.replace(" ", "%20"), MarkdownParser.inline(block.text).single().url)
+        }
+        for (url in listOf("https://example.com/folder.mp3/", "https://example.com/.mp3")) {
+            assertEquals(listOf(Block.Image("Art", MarkdownImageSource.Web(url))), MarkdownParser.parse("![Art]($url)"))
+        }
+    }
+
     @Test fun mediaFallbackPicksTheFirstNamedPictureUnlessOneIsEmbedded() {
         val named = "Saved `/Users/me/shot.png` and [the log](/Users/me/run.log)."
         assertEquals("/Users/me/shot.png", MarkdownMedia.firstUnembeddedImage(MarkdownParser.parse(named)))

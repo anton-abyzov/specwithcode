@@ -34,10 +34,16 @@ object MarkdownMedia {
         val target = written.removeSurrounding("<", ">")
         val url = if (target.startsWith("//")) "https:$target" else target
         if (!url.startsWith("https://", true) && !url.startsWith("http://", true)) return null
+        val host = url.substringAfter("://").substringBefore('/')
+        if (host.isEmpty() || host.any { it.isWhitespace() || it in "?#" } || url.any { it.isISOControl() }) return null
         val address = url.replace(" ", "%20")
-        val uri = runCatching { java.net.URI(address) }.getOrNull() ?: return null
-        if (uri.host.isNullOrEmpty() || uri.path.orEmpty().substringAfterLast('.', "").lowercase() !in audio) return null
-        return address
+        // URI.host rejects underscores, and query syntax is independent of the file type.
+        val prefix = address.substringBefore('?').substringBefore('#')
+        val uri = runCatching { java.net.URI(prefix) }.getOrNull() ?: return null
+        if (uri.rawAuthority.isNullOrEmpty()) return null
+        val name = uri.path.orEmpty().substringAfterLast('/')
+        if (name.lastIndexOf('.') <= 0 || name.substringAfterLast('.').lowercase() !in audio) return null
+        return if ('(' in address || ')' in address) "<$address>" else address
     }
 
     private val imagePattern = Regex("""!\[([^\]\n]*)]\(\s*(<[^>\n]+>|[^)\s]+)(?:\s+"[^"\n]*")?\s*\)""")

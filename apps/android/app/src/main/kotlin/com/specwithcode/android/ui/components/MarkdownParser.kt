@@ -426,7 +426,13 @@ object MarkdownParser {
                 }
                 c == '[' -> {
                     val close = text.indexOf("](", i + 1)
-                    val end = if (close > i) text.indexOf(')', close + 2) else -1
+                    // Parentheses belong to the URL inside an angle-bracketed target.
+                    val angle = if (close > i && text.getOrNull(close + 2) == '<') text.indexOf('>', close + 3) else -1
+                    val end = when {
+                        close <= i -> -1
+                        angle >= 0 && text.getOrNull(angle + 1) == ')' -> angle + 1
+                        else -> text.indexOf(')', close + 2)
+                    }
                     if (close > i && end > close) {
                         val label = text.substring(i + 1, close)
                         var url = text.substring(close + 2, end).trim()

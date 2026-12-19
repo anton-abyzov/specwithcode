@@ -30,8 +30,10 @@ public nonisolated enum MarkdownMedia {
     let address = target.hasPrefix("//") ? "https:" + target : target
     guard let url = URL(string: address), let scheme = url.scheme?.lowercased(),
           scheme == "https" || scheme == "http", url.host?.isEmpty == false,
-          audio.contains(url.pathExtension.lowercased()) else { return nil }
-    return url.absoluteString
+          !url.hasDirectoryPath, audio.contains(url.pathExtension.lowercased()) else { return nil }
+    // A bare closing parenthesis ends an inline Markdown destination.
+    let link = url.absoluteString
+    return link.contains("(") || link.contains(")") ? "<\(link)>" : link
   }
 
   private static let imagePattern = try! NSRegularExpression(pattern: #"!\[([^\]\n]*)\]\(\s*(<[^>\n]+>|[^)\s]+)(?:\s+"[^"\n]*")?\s*\)"#)
