@@ -3,7 +3,9 @@ package com.specwithcode.sync
 import com.specwithcode.wire.AccessRequestCopy
 import com.specwithcode.wire.ModelOption
 import com.specwithcode.wire.ModelSelection
+import java.text.BreakIterator
 import java.time.Instant
+import java.util.Locale
 
 // The UI contract. Compose screens read `AppModel` and `ChatSession` only; they never see
 // wire types, sockets or reducers. An `AppEngine` fills the model: `LiveEngine` will talk to
@@ -477,6 +479,17 @@ data class ProjectReplyStyle(
 data class MachineSettings(val defaultRuntimeMode: RuntimeModeChoice?, val defaultModel: String?)
 
 // MARK: - New threads
+
+/** Preserve the existing 60 UTF-16 unit budget without cutting through a character. */
+internal fun initialThreadTitle(text: String): String {
+    val line = text.lineSequence().first().trim()
+    val limit = 60
+    if (line.length <= limit) return line
+    val characters = BreakIterator.getCharacterInstance(Locale.ROOT)
+    characters.setText(line)
+    val end = characters.preceding(limit + 1)
+    return line.substring(0, end).trimEnd() + "…"
+}
 
 /** What the new thread screen sends: the project, the first message and how the thread runs. */
 data class NewThreadRequest(

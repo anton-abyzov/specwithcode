@@ -535,8 +535,9 @@ public final class ChatSession: Identifiable {
   public var isStale = false
   public var isRunning = false
   public var queuedCount = 0
-  /// The predicted next prompt: set when the latest run completed with one.
-  public var promptSuggestion: String?
+  var suggestion = ComposerSuggestion()
+  /// The completed run’s suggestion until a new message is sent.
+  public var promptSuggestion: String? { suggestion.visible }
   public var plan: PlanProgress?
   public var machineLabel: String
   public var machineOnline: Bool

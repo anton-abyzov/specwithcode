@@ -188,7 +188,11 @@ public enum TranscriptMapper {
   /// The latest run's predicted next prompt, once that run has completed,
   /// as the machine's Suggested prompts setting allows.
   public static func promptSuggestion(_ projection: ThreadProjection, mode: String = "all") -> String? {
-    guard mode != "off", let run = projection.latestRun, run.status == .completed else { return nil }
+    promptSuggestion(for: projection.latestRun, mode: mode)
+  }
+
+  static func promptSuggestion(for run: Run?, mode: String) -> String? {
+    guard mode != "off", let run, run.status == .completed else { return nil }
     if mode == "native", run.promptSuggestion?.source == "generated" { return nil }
     let text = run.promptSuggestion?.text.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     return text.isEmpty ? nil : text

@@ -312,6 +312,19 @@ class FixtureEngineTest {
         assertEquals("Release 3.1 checklist", first.title)
     }
 
+    @Test fun launchTitlePreservesUnicodeAtTheLimitAndLeavesTheMessageIntact() = runTest {
+        val (model, engine) = make()
+        val prefix = "a".repeat(59)
+        val text = "$prefix🚀 launch\nSecond line"
+        val ref = engine.startThread(NewThreadRequest(FixtureSample.specweave, text))
+        assertEquals("$prefix…", model.thread(ref)?.title)
+        val session = model.session(ChatTarget.Thread(ref))
+        engine.open(session)
+        assertEquals(text, assertIs<Kind.User>(session.rows.first().kind).text)
+        assertEquals("a".repeat(58) + "🚀", initialThreadTitle("a".repeat(58) + "🚀"))
+        assertEquals("$prefix…", initialThreadTitle(prefix + "e\u0301 more"))
+    }
+
     @Test fun startThreadAddsAWorkingThreadWithItsMessage() = runTest {
         val (model, engine) = make()
         val choices = assertNotNull(model.value.modelChoices[studio])

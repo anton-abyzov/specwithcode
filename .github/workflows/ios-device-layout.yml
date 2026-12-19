@@ -78,7 +78,7 @@ jobs:
 
       - name: Layout, thread, Markdown and transcript tests
         working-directory: apps/ios/SWCKit
-        run: swift test --filter "LayoutClassTests|ChatKindTests|ConnectTests|ConnectEngineTests|PhoneRemoval|NotificationReconcileTests|DeliveredNotificationsTests|ThreadListCasesTests|SidebarSelectionTests|OverviewSpeechTests|FleetRowTests|WatchBridgeTests|ActivityTests|LogicTests|ModelChoicesTests|ThreadIdentityTests|WatchWireTests|ComposerDraftTests|LastOpenedTests|MarkdownMediaTests|TranscriptWindowTests"
+        run: swift test --filter "LayoutClassTests|ChatKindTests|ConnectTests|ConnectEngineTests|PhoneRemoval|NotificationReconcileTests|DeliveredNotificationsTests|ThreadListCasesTests|SidebarSelectionTests|OverviewSpeechTests|FleetRowTests|WatchBridgeTests|ActivityTests|LogicTests|ModelChoicesTests|ThreadIdentityTests|WatchWireTests|ComposerDraftTests|LastOpenedTests|MarkdownMediaTests|TranscriptWindowTests|PromptSuggestionSyncTests|chatSessionPromptSuggestion"
 
       - name: Layout tests at every phone width
         id: layout

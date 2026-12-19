@@ -706,7 +706,7 @@ internal class SessionHub(private val engine: LiveEngine) {
                 ?: entry.settings?.defaultModelSelection
                 ?: throw SyncError.SendBlocked("Choose a model for the new thread.")
         }
-        val title = text.lineSequence().first().trim().let { if (it.length > 60) it.take(60).trim() + "…" else it }
+        val title = initialThreadTitle(text)
         val input = ThreadLaunchInput(
             commandId = engine.newId(),
             projectId = request.project.projectId,
