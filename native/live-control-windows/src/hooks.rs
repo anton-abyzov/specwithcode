@@ -226,12 +226,12 @@ mod windows_hooks {
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         CallNextHookEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
-        GetMessageW, HC_ACTION, HHOOK, HWND_MESSAGE, KBDLLHOOKSTRUCT, KillTimer, LLKHF_INJECTED,
-        MSG, MSLLHOOKSTRUCT, PostThreadMessageW, RegisterClassW, SetTimer, SetWindowsHookExW,
-        UnhookWindowsHookEx, WH_KEYBOARD_LL, WH_MOUSE_LL, WINDOW_EX_STYLE, WINDOW_STYLE, WM_INPUT,
-        WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_MOUSEHWHEEL, WM_MOUSEMOVE,
-        WM_MOUSEWHEEL, WM_QUIT, WM_RBUTTONDOWN, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER,
-        WM_XBUTTONDOWN, WNDCLASSW,
+        GetMessageW, HC_ACTION, HHOOK, KBDLLHOOKSTRUCT, KillTimer, LLKHF_INJECTED, MSG,
+        MSLLHOOKSTRUCT, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, RegisterClassW, SetTimer,
+        SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WH_MOUSE_LL, WINDOW_EX_STYLE,
+        WINDOW_STYLE, WM_INPUT, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_MBUTTONDOWN,
+        WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_QUIT, WM_RBUTTONDOWN, WM_SYSKEYDOWN,
+        WM_SYSKEYUP, WM_TIMER, WM_XBUTTONDOWN, WNDCLASSW,
     };
     use windows::core::w;
 
@@ -267,6 +267,7 @@ mod windows_hooks {
         keyboard_calls: AtomicU64,
         mouse_calls: AtomicU64,
         tagged_calls: AtomicU64,
+        raw_calls: AtomicU64,
     }
 
     impl Shared {
@@ -456,6 +457,9 @@ mod windows_hooks {
         if read == u32::MAX || data.header.dwType != RIM_TYPEKEYBOARD.0 {
             return;
         }
+        with_current(|current| {
+            current.shared.raw_calls.fetch_add(1, Ordering::Relaxed);
+        });
         // SAFETY: dwType says the union holds a keyboard record.
         let keyboard = unsafe { data.data.keyboard };
         let physical = !data.header.hDevice.is_invalid();
@@ -479,8 +483,9 @@ mod windows_hooks {
     /// The hooks, installed on their own thread until dropped.
     pub struct Hooks {
         shared: Arc<Shared>,
-        thread_id: u32,
-        thread: Option<JoinHandle<()>>,
+        /// The hook thread and the sink thread (Raw Input and the idle tick), each with its own
+        /// message loop, so a slow message on one never delays a hook call on the other.
+        threads: Vec<(u32, JoinHandle<()>)>,
         raw_input: bool,
     }
 
@@ -498,21 +503,47 @@ mod windows_hooks {
                 keyboard_calls: AtomicU64::new(0),
                 mouse_calls: AtomicU64::new(0),
                 tagged_calls: AtomicU64::new(0),
+                raw_calls: AtomicU64::new(0),
             });
-            let (ready_send, ready) = mpsc::channel::<Result<(u32, bool), String>>();
-            let thread_shared = shared.clone();
-            let thread = std::thread::Builder::new()
-                .name("persi-hooks".into())
-                .spawn(move || run(thread_shared, ready_send))
-                .map_err(|e| e.to_string())?;
-            let (thread_id, raw_input) = ready
-                .recv_timeout(Duration::from_secs(5))
-                .map_err(|_| "the hook thread did not start".to_string())??;
+            let mut threads = Vec::new();
+            let mut raw_input = false;
+            for (name, sink) in [("persi-hooks", false), ("persi-hook-sink", true)] {
+                let (ready_send, ready) = mpsc::channel::<Result<(u32, bool), String>>();
+                let thread_shared = shared.clone();
+                let thread = std::thread::Builder::new()
+                    .name(name.into())
+                    .spawn(move || {
+                        if sink {
+                            run_sink(thread_shared, ready_send)
+                        } else {
+                            run_hooks(thread_shared, ready_send)
+                        }
+                    })
+                    .map_err(|e| e.to_string())?;
+                let started = ready
+                    .recv_timeout(Duration::from_secs(5))
+                    .map_err(|_| format!("the {name} thread did not start"))
+                    .and_then(|r| r);
+                match started {
+                    Ok((id, raw)) => {
+                        raw_input |= raw;
+                        threads.push((id, thread));
+                    }
+                    Err(e) => {
+                        let hooks = Hooks {
+                            shared,
+                            threads,
+                            raw_input,
+                        };
+                        drop(hooks);
+                        return Err(e);
+                    }
+                }
+            }
             Ok((
                 Hooks {
                     shared,
-                    thread_id,
-                    thread: Some(thread),
+                    threads,
                     raw_input,
                 },
                 events,
@@ -578,12 +609,14 @@ mod windows_hooks {
         }
 
         /// Every input of the person so far, pointer moves included.
-        /// How often each hook ran: keyboard calls, mouse calls, and calls with this helper's tag.
-        pub fn calls(&self) -> (u64, u64, u64) {
+        /// How often each hook ran: keyboard calls, mouse calls, calls with this helper's tag,
+        /// and Raw Input keyboard records.
+        pub fn calls(&self) -> (u64, u64, u64, u64) {
             (
                 self.shared.keyboard_calls.load(Ordering::Relaxed),
                 self.shared.mouse_calls.load(Ordering::Relaxed),
                 self.shared.tagged_calls.load(Ordering::Relaxed),
+                self.shared.raw_calls.load(Ordering::Relaxed),
             )
         }
 
@@ -611,17 +644,38 @@ mod windows_hooks {
 
     impl Drop for Hooks {
         fn drop(&mut self) {
-            // SAFETY: asks the hook thread's message loop to end; it unhooks on the way out.
-            let _ = unsafe { PostThreadMessageW(self.thread_id, WM_QUIT, WPARAM(0), LPARAM(0)) };
-            if let Some(thread) = self.thread.take() {
+            for (id, thread) in self.threads.drain(..) {
+                // SAFETY: asks the thread's message loop to end; it cleans up on the way out.
+                let _ = unsafe { PostThreadMessageW(id, WM_QUIT, WPARAM(0), LPARAM(0)) };
                 let _ = thread.join();
             }
         }
     }
 
-    fn run(shared: Arc<Shared>, ready: Sender<Result<(u32, bool), String>>) {
-        // SAFETY: every call below is a plain Win32 call on this thread; the hooks and the sink
-        // window live only as long as this thread's message loop.
+    fn set_current(shared: &Arc<Shared>) {
+        CURRENT.with(|cell| {
+            *cell.borrow_mut() = Some(HookThread {
+                shared: shared.clone(),
+                keys_down: HashSet::new(),
+                raw_escapes: 0,
+            })
+        });
+    }
+
+    /// The message loop of a thread, until WM_QUIT.
+    unsafe fn pump() {
+        let mut msg = MSG::default();
+        // SAFETY: the standard loop on this thread's own queue.
+        unsafe {
+            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                DispatchMessageW(&msg);
+            }
+        }
+    }
+
+    /// The hook thread: both low level hooks and nothing else, so every call returns at once.
+    fn run_hooks(shared: Arc<Shared>, ready: Sender<Result<(u32, bool), String>>) {
+        // SAFETY: plain Win32 calls on this thread; the hooks live as long as its loop.
         unsafe {
             let module = match GetModuleHandleW(None) {
                 Ok(m) => m,
@@ -630,13 +684,10 @@ mod windows_hooks {
                     return;
                 }
             };
-            CURRENT.with(|cell| {
-                *cell.borrow_mut() = Some(HookThread {
-                    shared: shared.clone(),
-                    keys_down: HashSet::new(),
-                    raw_escapes: 0,
-                })
-            });
+            set_current(&shared);
+            // The queue exists before the hooks do, so the first call finds the loop.
+            let mut msg = MSG::default();
+            let _ = PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE);
             let keyboard =
                 SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_proc), Some(module.into()), 0);
             let mouse = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), Some(module.into()), 0);
@@ -653,6 +704,26 @@ mod windows_hooks {
                     return;
                 }
             };
+            let _ = ready.send(Ok((GetCurrentThreadId(), false)));
+            pump();
+            let _ = UnhookWindowsHookEx(keyboard);
+            let _ = UnhookWindowsHookEx(mouse);
+            CURRENT.with(|cell| *cell.borrow_mut() = None);
+        }
+    }
+
+    /// The sink thread: the Raw Input Escape channel and the 100 ms idle tick.
+    fn run_sink(shared: Arc<Shared>, ready: Sender<Result<(u32, bool), String>>) {
+        // SAFETY: plain Win32 calls on this thread; the sink window lives as long as its loop.
+        unsafe {
+            let module = match GetModuleHandleW(None) {
+                Ok(m) => m,
+                Err(e) => {
+                    let _ = ready.send(Err(e.to_string()));
+                    return;
+                }
+            };
+            set_current(&shared);
             let class = WNDCLASSW {
                 lpfnWndProc: Some(sink_proc),
                 hInstance: module.into(),
@@ -661,7 +732,7 @@ mod windows_hooks {
             };
             RegisterClassW(&class);
             // Raw Input with RIDEV_INPUTSINK needs a real window, not a message-only one.
-            let sink = CreateWindowExW(
+            let Ok(sink) = CreateWindowExW(
                 WINDOW_EX_STYLE(0),
                 w!("PersiJarvisHookSink"),
                 w!(""),
@@ -674,50 +745,24 @@ mod windows_hooks {
                 None,
                 Some(module.into()),
                 None,
-            )
-            .or_else(|_| {
-                CreateWindowExW(
-                    WINDOW_EX_STYLE(0),
-                    w!("PersiJarvisHookSink"),
-                    w!(""),
-                    WINDOW_STYLE(0),
-                    0,
-                    0,
-                    0,
-                    0,
-                    Some(HWND_MESSAGE),
-                    None,
-                    Some(module.into()),
-                    None,
-                )
-            })
-            .ok();
-            let mut raw = false;
-            if let Some(sink) = sink {
-                let device = RAWINPUTDEVICE {
-                    usUsagePage: 0x01,
-                    usUsage: 0x06,
-                    dwFlags: RIDEV_INPUTSINK,
-                    hwndTarget: sink,
-                };
-                raw = RegisterRawInputDevices(
-                    &[device],
-                    std::mem::size_of::<RAWINPUTDEVICE>() as u32,
-                )
-                .is_ok();
-                SetTimer(Some(sink), TICK_TIMER, 100, None);
-            }
+            ) else {
+                let _ = ready.send(Err("the hook sink window did not open".into()));
+                return;
+            };
+            let device = RAWINPUTDEVICE {
+                usUsagePage: 0x01,
+                usUsage: 0x06,
+                dwFlags: RIDEV_INPUTSINK,
+                hwndTarget: sink,
+            };
+            let raw =
+                RegisterRawInputDevices(&[device], std::mem::size_of::<RAWINPUTDEVICE>() as u32)
+                    .is_ok();
+            SetTimer(Some(sink), TICK_TIMER, 100, None);
             let _ = ready.send(Ok((GetCurrentThreadId(), raw)));
-            let mut msg = MSG::default();
-            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-                DispatchMessageW(&msg);
-            }
-            if let Some(sink) = sink {
-                let _ = KillTimer(Some(sink), TICK_TIMER);
-                let _ = DestroyWindow(sink);
-            }
-            let _ = UnhookWindowsHookEx(keyboard);
-            let _ = UnhookWindowsHookEx(mouse);
+            pump();
+            let _ = KillTimer(Some(sink), TICK_TIMER);
+            let _ = DestroyWindow(sink);
             CURRENT.with(|cell| *cell.borrow_mut() = None);
         }
     }
