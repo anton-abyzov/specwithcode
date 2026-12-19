@@ -15,6 +15,8 @@ import {
 import {
   parsePlanVoiceCheck,
   type LiveAgentPlanVoiceCheck,
+  LIVE_AGENT_PLAN_VOICE_CHECK_STEPS,
+  type LiveAgentPlanVoiceCheckStep,
 } from "@specweave-studio/shared/liveAgent/voiceSession";
 
 import { useTx } from "../../i18n";
@@ -78,7 +80,12 @@ export type PlanVoiceCheckView =
   /** This desktop build has no check, so the choice cannot be made. */
   | { readonly kind: "unsupported" }
   | { readonly kind: "reading" }
-  | { readonly kind: "checking"; readonly last: LiveAgentPlanVoiceCheck | null }
+  | {
+      readonly kind: "checking";
+      readonly last: LiveAgentPlanVoiceCheck | null;
+      /** The step the running check is on, once the desktop named one. */
+      readonly step?: LiveAgentPlanVoiceCheckStep;
+    }
   | { readonly kind: "read"; readonly check: LiveAgentPlanVoiceCheck }
   /** The answer could not be read. Nothing is selectable until one is. */
   | { readonly kind: "failed" };
@@ -111,8 +118,17 @@ export function usePlanVoiceCheck(bridge: HandsBridge, wanted: boolean) {
             }
           : { kind: "reading" },
       );
+      // Each step the desktop names shows while this check is the latest one.
+      const onStep = (step: string) => {
+        if (ticket.current !== mine) return;
+        const known = LIVE_AGENT_PLAN_VOICE_CHECK_STEPS.find((name) => name === step);
+        if (known !== undefined)
+          setView((previous) =>
+            previous.kind === "checking" ? { ...previous, step: known } : previous,
+          );
+      };
       try {
-        const result = await ask(go);
+        const result = go ? await ask(true, onStep) : await ask(false);
         if (ticket.current !== mine) return;
         const check = result.ok ? parsePlanVoiceCheck(result.value) : null;
         setView(check ? { kind: "read", check } : { kind: "failed" });
@@ -153,7 +169,19 @@ export function planVoiceCheckNote(view: PlanVoiceCheckView | undefined, tx: Tx)
       "This version of the Persi app cannot check ChatGPT voice yet, so it cannot be chosen.",
     );
   if (view.kind === "reading") return tx("Reading the ChatGPT voice check…");
-  if (view.kind === "checking") return tx("Checking ChatGPT voice…");
+  if (view.kind === "checking")
+    switch (view.step) {
+      case "starting":
+        return tx("Checking ChatGPT voice: starting Codex…");
+      case "connecting":
+        return tx("Checking ChatGPT voice: connecting…");
+      case "listening":
+        return tx("Checking ChatGPT voice: playing a test sentence…");
+      case "stopping":
+        return tx("Checking ChatGPT voice: stopping…");
+      default:
+        return tx("Checking ChatGPT voice. This takes about 20 seconds…");
+    }
   if (view.kind === "failed") return tx("Persi could not read the ChatGPT voice check. Try again.");
   const { state, version } = view.check;
   switch (state) {
@@ -166,7 +194,7 @@ export function planVoiceCheckNote(view: PlanVoiceCheckView | undefined, tx: Tx)
         "Check ChatGPT voice before you use it. The check uses a little of your plan's voice allowance and no microphone.",
       );
     case "failed":
-      return tx("The last check did not pass, so ChatGPT voice is off. You can check again.");
+      return planVoiceFailureNote(view.check.failure, tx);
     case "codex_missing":
       return tx(
         "ChatGPT voice needs the Codex CLI on this Mac. Install it in Settings > Providers > Codex, then check again.",
@@ -187,6 +215,42 @@ export function planVoiceCheckNote(view: PlanVoiceCheckView | undefined, tx: Tx)
       return tx(
         "ChatGPT voice is off. Persi turns off your Codex MCP servers for voice, but one would still start, your Codex config.toml changes its realtime settings, or a .env file in the Codex home folder could add an API key. Remove those realtime settings or the .env file, then check again.",
       );
+  }
+}
+
+/** Why the last check did not pass, in plain words, and what the person can do. */
+function planVoiceFailureNote(failure: LiveAgentPlanVoiceCheck["failure"], tx: Tx): string {
+  switch (failure) {
+    case "start":
+      return tx(
+        "The last check did not pass: Codex did not start ChatGPT voice, so it is off. You can check again.",
+      );
+    case "credits":
+      return tx(
+        "The check stopped: your ChatGPT plan could charge credits for voice, so ChatGPT voice is off.",
+      );
+    case "limit_reached":
+      return tx(
+        "The check stopped: your ChatGPT plan's voice limit is reached. Check again after it resets.",
+      );
+    case "connect":
+      return tx(
+        "The last check did not pass: the voice connection did not open on this Mac. Check your network, then check again.",
+      );
+    case "not_heard":
+      return tx(
+        "The last check did not pass: ChatGPT voice did not hear the test sentence as it was said. You can check again.",
+      );
+    case "handoff":
+      return tx(
+        "The last check did not pass: Codex took the test sentence as a task and did not stop at once, so ChatGPT voice is off.",
+      );
+    case "stop":
+      return tx(
+        "The last check did not pass: ChatGPT voice or Codex did not stop cleanly, so it is off. You can check again.",
+      );
+    default:
+      return tx("The last check did not pass, so ChatGPT voice is off. You can check again.");
   }
 }
 

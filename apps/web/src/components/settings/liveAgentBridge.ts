@@ -45,10 +45,15 @@ type PermissionActions = {
   readonly planChoose?: (choice: LiveAgentPlanChoice) => Promise<LiveAgentBridgeResult<unknown>>;
   /**
    * The ChatGPT voice check. `run: false` reads the last result for this Mac; `run: true` runs a
-   * new check, which uses some of the plan's voice allowance, so only a click asks for it. Absent
+   * new check, which uses some of the plan's voice allowance, so only a click asks for it. It plays
+   * a test sentence made on this Mac into the hidden voice window, never the microphone. Absent
    * on desktop builds before it. The value is read with `parsePlanVoiceCheck`.
    */
-  readonly planVoiceCheck?: (run: boolean) => Promise<LiveAgentBridgeResult<unknown>>;
+  readonly planVoiceCheck?: (
+    run: boolean,
+    /** Only with `run`: each step of the running check, as the desktop names it. */
+    onStep?: (step: string) => void,
+  ) => Promise<LiveAgentBridgeResult<unknown>>;
   /**
    * The sidebar button's start: the same activation as the File menu and the talk shortcut, in
    * the desktop's main process. Absent on desktop builds before it, which use `start`.

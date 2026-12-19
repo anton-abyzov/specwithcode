@@ -296,7 +296,7 @@ describe("SpeechBackendChoice", () => {
       expect(group().props["data-value"]).toBe("apple");
 
       await click("Check ChatGPT voice");
-      expect(bridge.planVoiceCheck.mock.calls).toEqual([[false], [true]]);
+      expect(bridge.planVoiceCheck.mock.calls).toEqual([[false], [true, expect.any(Function)]]);
       expect(text()).toContain("ChatGPT voice passed its check on this Mac with Codex 0.177.3.");
       await choose("chatgpt-voice");
       expect(save).toHaveBeenCalledExactlyOnceWith({ speechBackend: "chatgpt-voice" });
@@ -391,6 +391,46 @@ describe("SpeechBackendChoice", () => {
       expect(save).not.toHaveBeenCalled();
     });
 
+    it("shows each step of a running check, then why it did not pass", async () => {
+      let step: (name: string) => void = () => undefined;
+      let finish: (value: unknown) => void = () => undefined;
+      const bridge = {
+        planVoiceCheck: vi.fn((run: boolean, onStep?: (name: string) => void) => {
+          if (!run) return Promise.resolve(status("needed"));
+          step = onStep ?? (() => undefined);
+          return new Promise((resolve) => {
+            finish = resolve;
+          });
+        }),
+      } as unknown as HandsBridge;
+      await render({}, false, false, { on: true, bridge });
+      await click("Check ChatGPT voice");
+      expect(text()).toContain("Checking ChatGPT voice. This takes about 20 seconds");
+      for (const [name, shown] of [
+        ["starting", "Checking ChatGPT voice: starting Codex"],
+        ["connecting", "Checking ChatGPT voice: connecting"],
+        ["listening", "Checking ChatGPT voice: playing a test sentence"],
+        ["stopping", "Checking ChatGPT voice: stopping"],
+      ] as const) {
+        await act(async () => step(name));
+        expect(text()).toContain(shown);
+      }
+      // A step name the app does not know changes nothing.
+      await act(async () => step("acting"));
+      expect(text()).toContain("Checking ChatGPT voice: stopping");
+      await act(async () =>
+        finish({
+          ok: true,
+          value: { state: "failed", version: "0.177.3", checkedAtMs: 3, failure: "not_heard" },
+        }),
+      );
+      expect(text()).toContain(
+        "The last check did not pass: ChatGPT voice did not hear the test sentence as it was said. You can check again.",
+      );
+      await choose("chatgpt-voice");
+      expect(group().props["data-value"]).toBe("apple");
+    });
+
     it("drops a slow read that answers after a check the person ran", async () => {
       let answerRead: (value: unknown) => void = () => undefined;
       const bridge = {
@@ -431,7 +471,25 @@ describe("SpeechBackendChoice", () => {
           tx,
         ),
       );
+      const failures = (
+        ["start", "credits", "limit_reached", "connect", "not_heard", "handoff", "stop"] as const
+      ).map((failure) =>
+        planVoiceCheckNote(
+          {
+            kind: "read",
+            check: { state: "failed", version: "0.177.3", checkedAtMs: 1, failure },
+          },
+          tx,
+        ),
+      );
+      const steps = (["starting", "connecting", "listening", "stopping"] as const).map((step) =>
+        planVoiceCheckNote({ kind: "checking", last: null, step }, tx),
+      );
+      // Every failed step has its own sentence.
+      expect(new Set(failures).size).toBe(failures.length);
       const all = [
+        ...failures,
+        ...steps,
         jarvisSpeech.PLAN_VOICE_LABEL,
         jarvisSpeech.PLAN_VOICE_DETAIL,
         jarvisSpeech.planVoiceBilling(tx),

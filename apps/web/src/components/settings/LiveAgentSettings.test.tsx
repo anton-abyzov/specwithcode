@@ -1187,6 +1187,16 @@ describe("LiveAgentSettings", () => {
       expect(bridge.planVoiceCheck.mock.calls.every(([run]) => run === false)).toBe(true);
     });
 
+    it("offers no check, and asks no bridge, while Settings shows another machine", async () => {
+      const bridge = withCheck({ ...configured, speechBackend: "chatgpt-voice" });
+      setBridge(bridge);
+      // The switch on, but a remote target: the check can only run on this Mac's own app.
+      await render(false, false, false, true);
+      expect(text()).not.toContain("Check ChatGPT voice");
+      expect(bridge.planVoiceCheck).not.toHaveBeenCalled();
+      expect(bridge.getConfig).not.toHaveBeenCalled();
+    });
+
     it("is not shown while its switch is off, and a saved choice keeps screen-only consent", async () => {
       const bridge = withCheck(
         { ...configured, consent: null, speechBackend: "chatgpt-voice" },

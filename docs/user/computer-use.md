@@ -336,8 +336,11 @@ model, access, voice and the summary. Nothing opens Settings.
    remove those realtime settings or that `.env` file, then check again.
 
    You can choose it only after **Check ChatGPT voice** passes on this Mac.
-   The check runs only when you select the button. It uses a little of your
-   plan's voice allowance and no microphone. Persi asks for a new check after
+   The check runs only when you select the button. It plays a short test
+   sentence that Persi makes on this Mac, never your microphone, and takes
+   about 20 seconds. It uses a little of your plan's voice allowance. It
+   passes when ChatGPT voice hears the sentence as said, Codex does not act
+   on it, and voice and Codex stop cleanly. Persi asks for a new check after
    you update Codex or change the Codex home folder, and after a Persi update
    that changes how voice works.
 
