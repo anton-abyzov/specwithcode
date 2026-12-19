@@ -161,6 +161,9 @@ describe("the Persi Jarvis voice window (1953, route B)", () => {
     expect((session.handlers.device as () => boolean)()).toBe(false);
     // The page is the voice page, from a private file that is gone once it loaded.
     expect(window.page?.html).toBe(voicePageHtml());
+    // The remote track plays only into a muted element and a zero gain: nothing is heard here.
+    expect(voicePageHtml()).toContain("player.muted = true;");
+    expect(voicePageHtml()).toContain("silent.gain.value = 0;");
     expect(NodeFS.existsSync(window.page!.path)).toBe(false);
     const filter = session.handlers.filter as (
       details: { url: string },
