@@ -44,7 +44,7 @@ export interface ScreenShareHostDeps {
     readonly status: () => ScreenShareHostStatus;
     readonly opened: (sid: string, environmentId: string, device: ScreenShareViewerDevice) => void;
     readonly received: (sid: string, payload: Uint8Array) => void;
-    readonly closed: (sid: string) => void;
+    readonly closed: (sid: string, reason?: ScreenShareEndReason) => void;
     readonly disconnected: () => void;
   };
   readonly onLink: (link: ScreenShareHostLink) => void;
@@ -61,6 +61,24 @@ export interface ScreenShareHostDeps {
 export const HOST_RETRY_MS = [2_000, 4_000, 8_000, 15_000, 30_000] as const;
 /** After the server refused the proof, or another program took the link. */
 export const HOST_REFUSED_RETRY_MS = 60_000;
+
+/**
+ * The reasons the server's relay ends a session with on its own (1490 AC-12). Anything else in a
+ * `closed` reads as the viewer leaving, so the server cannot write the app's own outcomes
+ * (a denial, a wrong code) into the session list.
+ */
+const RELAY_END_REASONS: ReadonlySet<ScreenShareEndReason> = new Set<ScreenShareEndReason>([
+  "device_removed",
+  "protocol_error",
+  "viewer_silent",
+  "handshake_failed",
+  "time_limit",
+]);
+
+const endReasonOf = (value: unknown): ScreenShareEndReason | undefined =>
+  typeof value === "string" && RELAY_END_REASONS.has(value as ScreenShareEndReason)
+    ? (value as ScreenShareEndReason)
+    : undefined;
 
 /**
  * The device in an `open`, or null when it does not read. Only the fields this
@@ -264,7 +282,7 @@ export class ScreenShareHost {
       return;
     }
     if (typeof message.sid !== "string" || !isScreenShareSessionId(message.sid)) return;
-    if (message.t === "closed") return sessions.closed(message.sid);
+    if (message.t === "closed") return sessions.closed(message.sid, endReasonOf(message.reason));
     if (message.t !== "open" || typeof message.environmentId !== "string") return;
     const device = deviceOf(message.device);
     if (device !== null) sessions.opened(message.sid, message.environmentId, device);

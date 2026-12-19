@@ -367,6 +367,16 @@ describe("ending", () => {
     expect(words.detail).toContain("different screen sharing key");
     expect(words.detail).toContain("Nothing was shown");
     expect(screenViewerCanRetry({ kind: "machine_key_changed" })).toBe(false);
+    // Another machine answering has its own end state and offers no plain retry (1490 AC-15).
+    const wrong = run([{ t: "handshake_failed", failure: "wrong_machine" }]);
+    expect(wrong.model.phase).toEqual({ kind: "ended", end: { kind: "wrong_machine" } });
+    expect(kinds(wrong.effects)).toEqual(["clear_picture", "close"]);
+    const wrongWords = screenViewerEndWords({ kind: "wrong_machine" });
+    expect(wrongWords.title).toBe("Another machine answered");
+    expect(wrongWords.detail).toContain("different machine");
+    expect(wrongWords.detail).toContain("Nothing was signed or shown");
+    expect(screenViewerCanRetry({ kind: "wrong_machine" })).toBe(false);
+
     // Any other handshake failure is a plain failure.
     expect(run([{ t: "handshake_failed", failure: "machine_signature" }]).model.phase).toEqual({
       kind: "ended",

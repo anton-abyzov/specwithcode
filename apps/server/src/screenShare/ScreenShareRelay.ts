@@ -339,6 +339,8 @@ export class ScreenShareRelay<Standing = unknown> {
         readonly binary: (message: Uint8Array) => void;
         /** A viewer has nothing to say in text: any text ends its session. */
         readonly text: () => void;
+        /** Ends the session with a server-known reason (e.g. device removed) and tells both sides. */
+        readonly end: (reason: ScreenShareEndReason) => void;
         readonly closed: () => void;
       } {
     const host = this.host;
@@ -385,6 +387,9 @@ export class ScreenShareRelay<Standing = unknown> {
       },
       text: () => {
         if (this.sessions.get(sid) === session) this.end(sid, "protocol_error", true);
+      },
+      end: (reason) => {
+        if (this.sessions.get(sid) === session) this.end(sid, reason, true);
       },
       closed: () => {
         if (this.sessions.get(sid) !== session) return;
@@ -455,8 +460,9 @@ export class ScreenShareRelay<Standing = unknown> {
     return true;
   }
 
-  private tellHostClosed(sid: string): void {
-    const inbound: ScreenShareHostInbound = { t: "closed", sid };
+  private tellHostClosed(sid: string, reason?: ScreenShareEndReason): void {
+    const inbound: ScreenShareHostInbound =
+      reason === undefined ? { t: "closed", sid } : { t: "closed", sid, reason };
     this.host?.peer.sendText(JSON.stringify(inbound));
   }
 
@@ -469,7 +475,7 @@ export class ScreenShareRelay<Standing = unknown> {
       REFUSALS.has(reason) ? SCREEN_SHARE_CLOSE_REFUSED : SCREEN_SHARE_CLOSE_ENDED,
       reason,
     );
-    if (tellHost) this.tellHostClosed(sid);
+    if (tellHost) this.tellHostClosed(sid, reason);
   }
 
   private endAll(reason: ScreenShareEndReason): void {
