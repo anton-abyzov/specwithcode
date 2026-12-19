@@ -990,7 +990,10 @@ export class GhosttyTerminalCore {
         }
       }
       let wide = 0;
-      if (text.length === 0 && cells.at(-1)?.text.length) {
+      // A wrap placeholder can follow untouched cells when the cursor
+      // moved directly to the final column before printing a wide glyph.
+      const wrapEdge = wrapsToNext && cells.length === cols - 1;
+      if (text.length === 0 && (wrapEdge || cells.at(-1)?.text.length)) {
         this.assertSuccess(
           "ghostty_render_state_row_cells_get(raw)",
           this.runtime.call(

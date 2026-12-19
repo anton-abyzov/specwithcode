@@ -65,6 +65,7 @@ describe("GhosttyTerminalSurface visibility", () => {
       value = "";
       private readonly captures = new Set<number>();
 
+      select() {}
       setAttribute() {}
       append(...children: TerminalTestElement[]) {
         for (const child of children) child.parentElement = this;
@@ -416,6 +417,134 @@ describe("GhosttyTerminalSurface visibility", () => {
     surface.clearSelection();
     harness.pointer("pointerdown", 5, 4, false, 1);
     expect(readText).not.toHaveBeenCalled();
+  });
+
+  it("maps both halves of a wrapped wide filename but not the preceding gap", async () => {
+    const harness = createHarness();
+    const surface = await harness.create();
+    harness.flushFrame();
+    const cols = harness.renderedSnapshot.rowData[0]!.cells.length;
+    surface.write(" ".repeat(cols - 1) + "界/資料");
+    harness.flushFrame();
+    const rows = harness.renderedSnapshot.rowData;
+    expect(terminalLinkAtPositionWithRange(rows, 0, cols - 1)).toBeNull();
+    for (const x of [0, 1, 2, 3, 4, 5, 6]) {
+      expect(terminalLinkAtPositionWithRange(rows, 1, x)).toEqual({
+        text: "界/資料",
+        range: { start: { x: 0, y: 1 }, end: { x: 6, y: 1 } },
+      });
+    }
+    expect(terminalLinkAtPositionWithRange(rows, 1, 7)).toBeNull();
+  });
+
+  it.each(["printed", "untouched"])(
+    "does not activate an OSC 8 link on a wide wrap placeholder after %s cells",
+    async (prefix) => {
+      const harness = createHarness();
+      const onLinkActivate = vi.fn();
+      const surface = await harness.create({ onLinkActivate });
+      harness.flushFrame();
+      const cols = harness.renderedSnapshot.rowData[0]!.cells.length;
+      const before = prefix === "printed" ? " ".repeat(cols - 1) : "\x1b[" + cols + "G";
+      surface.write(before + "\x1b]8;;https://example.org\x1b\\界\x1b]8;;\x1b\\");
+      harness.flushFrame();
+      const x = 5 + 8 * (cols - 1);
+      harness.pointer("pointerdown", x, 1);
+      harness.pointer("pointerup", x, 0);
+      expect(onLinkActivate).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([-3, 4])("encodes one mouse report for a %i-row wheel event", async (deltaY) => {
+    const harness = createHarness();
+    const surface = await harness.create();
+    surface.write("\x1b[?1000h\x1b[?1006h");
+    harness.flushFrame();
+    const encode = vi.spyOn(GhosttyTerminalCore.prototype, "encodeMouse");
+    surface.canvas.dispatchEvent(
+      Object.assign(new Event("wheel", { cancelable: true }), {
+        deltaY,
+        deltaMode: 1,
+        clientX: 5,
+        clientY: 5,
+        buttons: 0,
+      }),
+    );
+    const report = deltaY < 0 ? "\x1b[<64;1;1M" : "\x1b[<65;1;1M";
+    expect(harness.onData.mock.calls).toEqual([[report.repeat(Math.abs(deltaY))]]);
+    expect(encode).toHaveBeenCalledOnce();
+  });
+
+  it("keeps large wheel writes bounded without losing legacy reports", async () => {
+    const harness = createHarness();
+    const surface = await harness.create();
+    surface.write("\x1b[?1000h");
+    harness.flushFrame();
+    const encode = vi.spyOn(GhosttyTerminalCore.prototype, "encodeMouse");
+    surface.canvas.dispatchEvent(
+      Object.assign(new Event("wheel", { cancelable: true }), {
+        deltaY: -900,
+        deltaMode: 1,
+        clientX: 5,
+        clientY: 5,
+        buttons: 0,
+      }),
+    );
+    const writes = harness.onData.mock.calls.map(([data]) => data);
+    expect(writes.join("")).toBe("\x1b[M\x60!!".repeat(900));
+    expect(writes.every((data) => data.length <= 4096)).toBe(true);
+    expect(encode).toHaveBeenCalledOnce();
+  });
+
+  it("reuses a hovered OSC 8 span only until the next viewport change", async () => {
+    const harness = createHarness();
+    const surface = await harness.create();
+    const link = (label: string) => "\x1b]8;;https://example.org\x1b\\" + label + "\x1b]8;;\x1b\\";
+    surface.write(link("long label"));
+    harness.flushFrame();
+    const lookup = vi.spyOn(GhosttyTerminalCore.prototype, "hyperlinkAt");
+    harness.pointer("pointermove", 5, 0);
+    lookup.mockClear();
+    harness.pointer("pointermove", 21, 0);
+    expect(lookup).toHaveBeenCalledOnce();
+    surface.write("\r\x1b[2K" + link("new"));
+    lookup.mockClear();
+    harness.pointer("pointermove", 21, 0);
+    expect(lookup.mock.calls.length).toBeGreaterThan(1);
+    harness.flushFrame();
+    harness.pointer("pointermove", 61, 0);
+    expect(surface.canvas.style.cursor).toBe("");
+  });
+
+  it("formats the selection once per keyboard or native copy event", async () => {
+    const harness = createHarness();
+    vi.stubGlobal("navigator", { platform: "MacIntel" });
+    const surface = await harness.create({ beforeKey: () => true });
+    surface.write("copy this");
+    harness.flushFrame();
+    harness.pointer("pointerdown", 5, 1);
+    harness.pointer("pointermove", 29, 1);
+    harness.pointer("pointerup", 29, 0);
+    const format = vi.spyOn(GhosttyTerminalCore.prototype, "selectionText");
+    surface.input.dispatchEvent(
+      Object.assign(new Event("keydown"), {
+        key: "c",
+        code: "KeyC",
+        metaKey: true,
+        getModifierState: () => false,
+      }),
+    );
+    expect(surface.input.value).toBe("copy");
+    expect(format).toHaveBeenCalledOnce();
+    format.mockClear();
+    const setData = vi.fn();
+    surface.input.dispatchEvent(
+      Object.assign(new Event("copy", { cancelable: true }), {
+        clipboardData: { setData },
+      }),
+    );
+    expect(setData).toHaveBeenCalledWith("text/plain", "copy");
+    expect(format).toHaveBeenCalledOnce();
   });
 
   it("starts a selection when dragging from a link", async () => {
