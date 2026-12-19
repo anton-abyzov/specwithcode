@@ -403,8 +403,13 @@ mod windows_input {
     }
 
     /// Posting through SendInput, with the hooks as the proof of delivery.
+    /// Reads the length, in UTF-16 units, of the text in the field with keyboard focus, or
+    /// `None` when there is no readable plain field. Never reads a password field.
+    pub type FieldReader = Box<dyn Fn() -> Option<usize> + Send + Sync>;
+
     pub struct Input {
         hooks: Arc<Hooks>,
+        field: Mutex<Option<FieldReader>>,
         state: Mutex<State>,
         cancels: AtomicU64,
         in_flight: AtomicBool,
@@ -424,6 +429,7 @@ mod windows_input {
         pub fn new(hooks: Arc<Hooks>) -> Self {
             Input {
                 hooks,
+                field: Mutex::new(None),
                 state: Mutex::new(State {
                     ledger: Ledger::default(),
                     seq: 0,
@@ -433,6 +439,19 @@ mod windows_input {
                 in_flight: AtomicBool::new(false),
                 stopped: AtomicBool::new(false),
             }
+        }
+
+        /// The second proof for typed runs. Windows sends a Unicode packet past Raw Input, so where
+        /// the keyboard hook is silent, a run is confirmed only when the focused field's text
+        /// changed within the same 400 ms (uia.rs `focused_text_len`).
+        pub fn set_field_reader(&self, reader: FieldReader) {
+            if let Ok(mut field) = self.field.lock() {
+                *field = Some(reader);
+            }
+        }
+
+        fn field_len(&self) -> Option<usize> {
+            self.field.lock().ok()?.as_ref()?()
         }
 
         pub fn hooks(&self) -> &Arc<Hooks> {
@@ -448,7 +467,19 @@ mod windows_input {
         }
 
         /// Posts one step under the state lock and waits for its acknowledgement.
-        fn post(&self, state: &mut State, mut step: Step, post_t: &mut Option<f64>) -> Posted {
+        fn post(&self, state: &mut State, step: Step, post_t: &mut Option<f64>) -> Posted {
+            self.post_with(state, step, post_t, None)
+        }
+
+        /// As `post`; when the hooks did not see every event, `effect` may still confirm the step
+        /// within the same 400 ms.
+        fn post_with(
+            &self,
+            state: &mut State,
+            mut step: Step,
+            post_t: &mut Option<f64>,
+            effect: Option<&dyn Fn() -> bool>,
+        ) -> Posted {
             if step.events.is_empty() {
                 return Posted::Acked(helper_time());
             }
@@ -473,9 +504,26 @@ mod windows_input {
             if sent == 0 {
                 return Posted::Blocked;
             }
-            let ack = self
-                .hooks
-                .wait_ack(seq, sent as u32, Duration::from_millis(super::ACK_MS));
+            let deadline = std::time::Instant::now() + Duration::from_millis(super::ACK_MS);
+            let ack = match effect {
+                None => self
+                    .hooks
+                    .wait_ack(seq, sent as u32, Duration::from_millis(super::ACK_MS)),
+                Some(effect) => loop {
+                    if let Some(at) =
+                        self.hooks
+                            .wait_ack(seq, sent as u32, Duration::from_millis(10))
+                    {
+                        break Some(at);
+                    }
+                    if effect() {
+                        break Some(helper_time());
+                    }
+                    if std::time::Instant::now() >= deadline {
+                        break None;
+                    }
+                },
+            };
             match ack {
                 Some(at) if sent == step.events.len() => {
                     state.missed = 0;
@@ -705,7 +753,14 @@ mod windows_input {
                     }
                     Segment::Tab => unreachable!("refused above"),
                 }
-                match self.post(state, step, post_t) {
+                let before = match segment {
+                    Segment::Run(_) => self.field_len(),
+                    _ => None,
+                };
+                let changed = || before.is_some() && self.field_len() != before;
+                let effect: Option<&dyn Fn() -> bool> =
+                    before.map(|_| &changed as &dyn Fn() -> bool);
+                match self.post_with(state, step, post_t, effect) {
                     Posted::Acked(at) => last = Some(at),
                     Posted::Blocked if i == 0 => return Err(("refused", "event_failed")),
                     Posted::Blocked => return Err(("unknown_effect", "event_failed")),

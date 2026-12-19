@@ -598,6 +598,26 @@ mod windows_uia {
             }
         }
 
+        /// The length in UTF-16 units of the focused field's value, read through the Value
+        /// pattern; `None` for a password field, a read-only one, or one without the pattern.
+        pub fn focused_text_len(&self) -> Option<usize> {
+            // SAFETY: live reads of the focused element; a password field's value is never read.
+            unsafe {
+                let node = self.automation.GetFocusedElement().ok()?;
+                if node
+                    .CurrentIsPassword()
+                    .map(|b| b.as_bool())
+                    .unwrap_or(true)
+                {
+                    return None;
+                }
+                let value = node
+                    .GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+                    .ok()?;
+                Some(value.CurrentValue().ok()?.len())
+            }
+        }
+
         /// The physical rectangle UI Automation reports for a listed element now.
         pub fn rect(&self, table: &Table, n: u32) -> Option<RECT> {
             // SAFETY: one live property read.
@@ -620,6 +640,22 @@ mod windows_uia {
 
 #[cfg(windows)]
 pub use windows_uia::Table;
+
+/// `Uia::focused_text_len` from a client of the calling thread, made on first use: the field
+/// reader `input.rs` confirms typed runs with.
+#[cfg(windows)]
+pub fn focused_text_len() -> Option<usize> {
+    thread_local! {
+        static CLIENT: std::cell::RefCell<Option<Uia>> = const { std::cell::RefCell::new(None) };
+    }
+    CLIENT.with(|cell| {
+        let mut client = cell.borrow_mut();
+        if client.is_none() {
+            *client = Uia::new().ok();
+        }
+        client.as_ref()?.focused_text_len()
+    })
+}
 
 #[cfg(test)]
 mod tests {

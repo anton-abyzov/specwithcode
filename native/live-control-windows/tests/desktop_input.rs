@@ -435,6 +435,7 @@ fn acts_in_a_scratch_window_with_the_takeover_rule() {
     let hooks = Arc::new(hooks);
     println!("hooks: raw input escape channel {}", hooks.raw_input());
     let input = Arc::new(Input::new(hooks.clone()));
+    input.set_field_reader(Box::new(persi_live_control::uia::focused_text_len));
     let mut moves = Timings::new("move");
     let mut clicks = Timings::new("click");
     let mut typing = Timings::new("type run");
