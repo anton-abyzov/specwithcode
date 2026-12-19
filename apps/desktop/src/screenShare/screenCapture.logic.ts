@@ -84,7 +84,17 @@ export const makeLockWatch = (ask: () => string) => {
   };
 };
 
+/** The source pixels of the last validated desktop capture, before any viewer resize.
+ * Only dimensions and a digest stay on the host. */
+export interface DesktopBaseline {
+  readonly via: "thumbnail" | "screencapture";
+  readonly width: number;
+  readonly height: number;
+  readonly digest: string;
+}
+
 export interface Still {
+  readonly baseline?: DesktopBaseline;
   readonly jpeg: Uint8Array;
   readonly width: number;
   readonly height: number;
@@ -130,6 +140,7 @@ export const makeFrameGrabber = (deps: {
   readonly still: (
     displayId: string,
     look?: ScreenShareLook,
+    desktop?: DesktopBaseline,
   ) => Promise<Still | typeof SAME_PICTURE | null>;
   readonly pointer: (
     displayId: string,
@@ -139,7 +150,7 @@ export const makeFrameGrabber = (deps: {
 }) => {
   // An unchanged picture is safe to keep only if we previously validated it as
   // a lock frame on this display. An old desktop digest is never enough.
-  const desktop = new Map<string, string>();
+  const desktop = new Map<string, { digest: string; baseline: DesktopBaseline | undefined }>();
   const lockFrame = new Map<string, string>();
   return async (displayId: string, look?: ScreenShareLook): Promise<ScreenShareGrab> => {
     const locked = look?.lockScreenView === true;
@@ -153,7 +164,11 @@ export const makeFrameGrabber = (deps: {
     if (!locked) lockFrame.delete(displayId);
     let still: Still | typeof SAME_PICTURE | null;
     try {
-      still = await deps.still(displayId, look);
+      still = await deps.still(
+        displayId,
+        look,
+        locked ? desktop.get(displayId)?.baseline : undefined,
+      );
     } catch {
       still = null;
     }
@@ -168,10 +183,10 @@ export const makeFrameGrabber = (deps: {
     const digest = still.digest ?? deps.digest(still.jpeg);
     if (locked) {
       const visible = (still.nonBlack ?? 0) >= LOCK_FRAME_MIN_NON_BLACK;
-      if (!visible || digest === desktop.get(displayId)) return refused();
+      if (!visible || digest === desktop.get(displayId)?.digest) return refused();
       lockFrame.set(displayId, digest);
     } else {
-      desktop.set(displayId, digest);
+      desktop.set(displayId, { digest, baseline: still.baseline });
     }
     const pointer = deps.pointer(displayId, still);
     return {
