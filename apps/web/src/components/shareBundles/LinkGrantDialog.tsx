@@ -130,15 +130,23 @@ function QueuedNotice({
   const account = useAtomValue(connectAccountStateAtom);
   const ended =
     (isReady && !environment) ||
-    // Bearer rotation can briefly block authentication without ending the session.
     environment?.connection.reapprovalRequired ||
     environment?.connection.connectSignInRequired ||
     (environment?.connection.phase === "connected" && session.data?.authenticated === false) ||
     (account === "signed-out" &&
       (hostedStatic || result.relayManaged || environment?.relayManaged));
+  const blocked = environment?.connection.blockedReason === "authentication";
   useLayoutEffect(() => {
-    if (ended) remove(id);
-  }, [ended, id, remove]);
+    if (ended) {
+      remove(id);
+      return;
+    }
+    // Bearer rotation can briefly block authentication. Only retain the notice
+    // id in the timer, and let each queued notice recover independently.
+    if (!blocked) return;
+    const timer = window.setTimeout(remove, 10_000, id);
+    return () => window.clearTimeout(timer);
+  }, [blocked, ended, id, remove]);
   if (ended || !first || !environment) return null;
   const dismiss = () => remove(id);
   return "warning" in result ? (

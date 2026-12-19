@@ -38,6 +38,7 @@ async function click(text: string) {
 afterEach(() => {
   Object.assign(state, { phase: "connected", enabled: true, linked: true });
   act(() => root.unmount());
+  vi.useRealTimers();
   setConnectAccountState("unknown");
   Object.assign(access, {
     authenticated: true,
@@ -474,19 +475,52 @@ it.each(["relay", "hosted", "local"])(
   },
 );
 
-it("keeps the passcode through a temporary bearer block and stale session data", async () => {
+async function blockReceipt() {
   await issue();
+  vi.useFakeTimers();
   state.phase = "blocked";
   access.blocked = true;
   access.authenticated = false;
   await render(null);
+}
+
+it("keeps the passcode when bearer rotation clears the block at nine seconds", async () => {
+  await blockReceipt();
+  act(() => {
+    vi.advanceTimersByTime(9_000);
+  });
   expect(host.querySelectorAll("textarea")[1]?.value).toBe("fixture-code");
   state.phase = "connected";
   access.blocked = false;
   access.authenticated = true;
   await render(null);
+  act(() => {
+    vi.advanceTimersByTime(10_000);
+  });
   expect(host.querySelectorAll("textarea")[1]?.value).toBe("fixture-code");
 });
+
+it("drops a continuously blocked receipt ten seconds after the first block", async () => {
+  await blockReceipt();
+  act(() => {
+    vi.advanceTimersByTime(9_999);
+  });
+  await render(<p>Another page</p>);
+  expect(host.querySelectorAll("textarea")[1]?.value).toBe("fixture-code");
+  act(() => {
+    vi.advanceTimersByTime(1);
+  });
+  expect(host.querySelector("textarea")).toBeNull();
+  expect(host.textContent).not.toContain("Link created");
+});
+
+it("cancels the authentication deadline when the receipt queue unmounts", async () => {
+  await blockReceipt();
+  expect(vi.getTimerCount()).toBe(1);
+  await act(async () => root.render(null));
+  expect(vi.getTimerCount()).toBe(0);
+});
+
 it("clears on Connect sign-out when a relay was added after issue", async () => {
   await issue();
   access.relay = true;
