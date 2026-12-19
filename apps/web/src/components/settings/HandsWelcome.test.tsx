@@ -502,6 +502,11 @@ it("never preselects a paid model, saves only a listed one with its price and wa
   // t98: the measured step time shows beside the price; a tie is never called fastest.
   expect(text()).toContain("About 1.7 s a step in testing.");
   expect(text()).not.toContain("fastest");
+  // Terra and Astra measured the same, so no card calls one fast and the other slower. The
+  // mark names its job: GPT-6.1 Terra is recommended for planning, not for hearing or speaking.
+  expect(text()).not.toMatch(/Fast\. |Slower/);
+  expect(text()).toContain("Recommended for planning");
+  expect(text()).toContain("This model plans and acts.");
   // One key: a saved OpenAI key is never asked for again here.
   expect(text()).not.toContain("Paste your OpenAI API key");
   expect(bridge.visionModels).not.toHaveBeenCalled();
@@ -2044,7 +2049,7 @@ it("picks the plan's model and speed on the model page, Terra first, and saves t
         .props.onClick(),
     );
   expect(radios()[0]).toContain("Terra");
-  expect(radios()[0]).toContain("Recommended, fastest");
+  expect(radios()[0]).toContain("Recommended for planning, fastest");
   expect(radios()[0]).toContain("About 1.9 s a step in testing.");
   expect(radios()[1]).toContain("Astra");
   expect(textOf(panel())).toContain("asks you to agree again");
@@ -2060,7 +2065,7 @@ it("picks the plan's model and speed on the model page, Terra first, and saves t
   expect(planChoose).not.toHaveBeenCalled();
   expect(text()).toContain("each step uses more of your plan");
   // Ultrafast on a model that lists only Faster: the panel and the summary say it runs at Faster.
-  await choose("Fastest answers");
+  await choose("Uses your plan fastest");
   expect(text()).toContain("Astra has no Ultrafast tier on your plan, so its steps run at Faster.");
   await click("Done");
   expect(textOf(tree.root.findAll((el) => el.props["data-plan-choice-open"] === true)[0]!)).toBe(

@@ -171,8 +171,8 @@ const descriptions = {
 } as const;
 
 const MODEL_NOTES: Readonly<Record<string, string>> = {
-  "gpt-6.1-terra": "Fast. Best for most tasks.",
-  "gpt-6.3-astra": "Most capable. Slower and about 8 times the price.",
+  "gpt-6.1-terra": "Best for most tasks.",
+  "gpt-6.3-astra": "For complex visual tasks. About 8 times the price.",
 };
 type Preset = (typeof LIVE_AGENT_VISION_MODELS)[number];
 /** Presets a new setup is offered, the recommended one first. */
@@ -1752,7 +1752,7 @@ export function HandsSteps({
               plan.check.kind === "read" && !planUsable(plan.check)
             : nothingConnected(config, false) && !planUsable(plan.check))
         ? tx("Connect a model first. Pick one way below and follow its steps.")
-        : tx("The model sees your screen and decides each step."),
+        : tx("This model plans and acts. It sees your screen and decides each step."),
     review:
       view === "check"
         ? tx(SAFETY_CHECK_PAGE_LINE)
@@ -1855,11 +1855,11 @@ export function HandsSteps({
                       preset?.value === p.value ? (
                         <Badge tone="success">{tx("Saved")}</Badge>
                       ) : p.recommended && p.value === FASTEST_VISION_MODEL ? (
-                        <Badge tone="gold">{tx("Recommended, fastest")}</Badge>
+                        <Badge tone="gold">{tx("Recommended for planning, fastest")}</Badge>
                       ) : p.value === FASTEST_VISION_MODEL ? (
-                        <Badge tone="gold">{tx("Fastest")}</Badge>
+                        <Badge tone="gold">{tx("Fastest for planning")}</Badge>
                       ) : p.recommended ? (
-                        <Badge tone="gold">{tx("Recommended")}</Badge>
+                        <Badge tone="gold">{tx("Recommended for planning")}</Badge>
                       ) : undefined
                     }
                     // The server's own fields take this room while they are open.

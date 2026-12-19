@@ -171,6 +171,26 @@ The longer walkthrough in Settings uses the floating bar. Click its mic
 and say **“Show me Stop”** or **“Make the reply bigger”**. The square ends
 practice. Appearance changes in practice last until the walkthrough closes.
 
+### Which model does what
+
+Persi Jarvis has three jobs, and each one is set on its own. The top of
+**Settings > Persi Jarvis** shows them under **Who does what**.
+
+| Job                | What it does                             | Default or recommended                                                                                  | Who pays                                                                                                    |
+| ------------------ | ---------------------------------------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| **Plans and acts** | Looks at your screen and picks each step | **GPT-6.1 Terra** is recommended for planning                                                           | Your ChatGPT plan, through your signed-in Codex, or your OpenAI API key                                     |
+| **Hears you**      | Turns your speech into text              | **Apple speech on this Mac** is the default. **OpenAI transcription (GPT-Live Transcribe)** is optional | Apple speech is free and stays on this Mac. OpenAI transcription costs $0.017 a minute on an OpenAI API key |
+| **Speaks**         | Reads short replies aloud                | Off by default. When on, it uses your Mac voice                                                         | Free, on this Mac                                                                                           |
+
+The recommended model is for planning, because that job must see your
+screen and act. Voice models listen and talk, but they cannot see your
+screen or act, so they cannot plan. A **Recommended for planning** mark is
+about the first job only.
+
+The safety check is a separate role. It rates each planned step for risk
+before it runs and never picks a step. You choose it in setup and in
+Settings.
+
 ### Set it up
 
 Everything you need is set up in this one window, in five steps: welcome,
@@ -199,12 +219,12 @@ model, access, voice and the summary. Nothing opens Settings.
      key, or choose **Jev**. Voice is set up separately.
      Once the plan is ready, pick its model and speed. The models your plan
      offers with pictures are listed, **GPT-6.1 Terra** first and marked
-     recommended; one that was not tested says so. A different model asks you
+     recommended for planning; one that was not tested says so. A different model asks you
      to agree again to who receives your screen. **Standard** uses your plan
      at its normal rate, and each step also readies the next one, about one
      more turn of your plan. **Faster** answers sooner, but each step uses
-     more of your plan. **Ultrafast** answers fastest and uses your plan
-     fastest. Only some models offer it, and the list marks them. In
+     more of your plan. **Ultrafast** uses your plan fastest. Only some
+     models offer it, and the list marks them. In
      December 2026 that was GPT-6.2 Sol, GPT-6.1 Sol, GPT-6.2 Astra and
      GPT-6 Astra; GPT-6.1 Terra and GPT-6.3 Astra offer Faster only. A
      model without Ultrafast runs at Faster, and one without a faster tier
@@ -218,8 +238,9 @@ model, access, voice and the summary. Nothing opens Settings.
      for the chosen model. A speed you saved
      before, or the speed a plan you already use runs at, is never changed.
      Ultrafast is never picked for you.
-   - **GPT-6.1 Terra** is recommended: fast and best for most tasks. **GPT-6.3
-     Astra** is the most capable, slower and about 8 times the price. Paste
+   - **GPT-6.1 Terra** is recommended for planning and is best for most
+     tasks. **GPT-6.3 Astra** is for complex visual tasks and costs about 8
+     times as much. Both took about 1.7 s a step in testing. Paste
      your OpenAI API key if none is saved. One key is enough: the safety check
      uses it too.
    - **Claude** connects directly to Anthropic. Paste a developer API key

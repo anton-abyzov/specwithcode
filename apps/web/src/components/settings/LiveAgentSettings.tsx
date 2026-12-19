@@ -68,7 +68,6 @@ import {
   DECIDER_MEASURED,
   JEV_SUGGESTED,
   MISSING_DECISIONS_KEY,
-  MODEL_ROLE_SHORT,
   SAFETY_CHECK_ROLE,
   SAFETY_CHECK_ROLE_SHORT,
   claudeModelLabel,
@@ -84,6 +83,8 @@ import { LiveAgentTextWindowRows } from "./LiveAgentTextWindowRows";
 import { JarvisSpeechWave } from "./JarvisSpeechWave";
 import { speechBilling, speechKeyFrom, speechKeySource } from "./jarvisSpeech";
 import { SpeechBackendChoice } from "./SpeechBackendChoice";
+import { JarvisJobsGlance, type JarvisGlanceRow } from "./JarvisJobsGlance";
+import { jarvisModelRoles } from "./jarvisModelRoles";
 import { localSpeechOption, WithLocalSpeech } from "./LocalSpeechModel";
 import { voiceGrantMet } from "./speechAccess";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
@@ -727,6 +728,33 @@ function LiveAgentControls({
         : config.provider === "openai"
           ? tx("{model} with your OpenAI key", { model: plannerName })
           : tx("{model} on your own server", { model: plannerName });
+  // Who does what: the three jobs, then the safety check. Only the model and the check have a
+  // Change here; hearing and speaking are set in the rows right below.
+  const [plansJob, hearsJob, speaksJob] = jarvisModelRoles(
+    config,
+    { planner: modelNow, cloud },
+    tx,
+  );
+  const glanceRows: readonly JarvisGlanceRow[] = [
+    {
+      ...plansJob!,
+      id: "model",
+      changeLabel: tx("Change the planning model"),
+      onChange: () => goToStep(modelStep),
+    },
+    { ...hearsJob!, id: "hears" },
+    { ...speaksJob!, id: "speaks" },
+    {
+      id: "check",
+      label: tx("Safety check"),
+      role: tx(SAFETY_CHECK_ROLE_SHORT),
+      value: deciderTitle(config.decider, tx),
+      ...(blockingReason === "no_decision_key"
+        ? { alert: statusReasonText(blockingReason, config.decider, tx) }
+        : {}),
+      onChange: () => goToStep("decider"),
+    },
+  ];
   function goToStep(id: string) {
     if (id === "setup") return showHandsWelcome();
     const row = document.getElementById("live-agent-" + id);
@@ -798,30 +826,7 @@ function LiveAgentControls({
           </Button>
         </div>
       ) : null}
-      {config.enabled ? (
-        <AtAGlance
-          busy={busy}
-          rows={[
-            {
-              id: "model",
-              label: tx("Model"),
-              role: tx(MODEL_ROLE_SHORT),
-              value: modelNow,
-              onChange: () => goToStep(modelStep),
-            },
-            {
-              id: "check",
-              label: tx("Safety check"),
-              role: tx(SAFETY_CHECK_ROLE_SHORT),
-              value: deciderTitle(config.decider, tx),
-              ...(blockingReason === "no_decision_key"
-                ? { alert: statusReasonText(blockingReason, config.decider, tx) }
-                : {}),
-              onChange: () => goToStep("decider"),
-            },
-          ]}
-        />
-      ) : null}
+      {config.enabled ? <JarvisJobsGlance busy={busy} rows={glanceRows} /> : null}
       <WithLocalSpeech>
         {(local) => (
           <SpeechBackendChoice
@@ -1577,58 +1582,6 @@ function VoiceIntroduction(props: {
         </p>
       ) : null}
     </div>
-  );
-}
-
-/**
- * The model and the safety check side by side at the top of Persi Jarvis settings: what each one
- * does, what is chosen now, and a Change that goes to its row. Quick to reach from the sidebar.
- */
-function AtAGlance(props: {
-  readonly busy: boolean;
-  readonly rows: ReadonlyArray<{
-    readonly id: string;
-    readonly label: string;
-    readonly role: string;
-    readonly value: string;
-    readonly alert?: string;
-    readonly onChange: () => void;
-  }>;
-}) {
-  const tx = useTx();
-  return (
-    <dl
-      id="live-agent-glance"
-      data-live-agent-glance
-      className="grid gap-3 border-b border-border/60 px-4 py-3"
-    >
-      {props.rows.map((row) => (
-        <div
-          key={row.id}
-          data-glance={row.id}
-          className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1"
-        >
-          <div className="grid min-w-0 flex-1 gap-0.5">
-            <dt className="text-xs text-muted-foreground">{`${row.label} · ${row.role}`}</dt>
-            <dd className="text-sm font-medium">{row.value}</dd>
-            {row.alert ? (
-              <dd role="alert" className="text-xs text-warning-foreground">
-                {row.alert}
-              </dd>
-            ) : null}
-          </div>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={props.busy}
-            aria-label={tx("Change {topic}", { topic: row.label })}
-            onClick={row.onChange}
-          >
-            {tx("Change")}
-          </Button>
-        </div>
-      ))}
-    </dl>
   );
 }
 
