@@ -468,3 +468,31 @@ export function formatZoomHowToReply(isMac = true): string {
   const keys = zoomShortcutSet(isMac);
   return `Use View > Zoom In (${keys.zoomIn}), View > Zoom Out (${keys.zoomOut}), or View > Actual Size (${keys.actualSize}). To change Persi's saved text size instead, say "make the font bigger" or "make the font smaller".`;
 }
+
+/** Screen guidance stays in the conversation. Local commands take precedence. */
+export function parseJarvisGuideRequest(raw: string): "explicit" | "context" | "next" | null {
+  const line = normalizeUtterance(raw);
+  if (!line || parseJarvisAssistantIntent(raw)) return null;
+  const words = line.words
+    .replace(/^(?:can|could|would) you (?:please )?/, "")
+    .replace(/^open and show me /, "show me ");
+  if (/^(?:next|(?:show me )?(?:the )?next step|show me the next one)$/.test(words)) return "next";
+  if (
+    /^(?:(?:where(?: exactly)?(?:,? and what to enter)?|what (?:do i|to) enter)[?!. ]+)?(?:just )?(?:show me(?: how| where| that| it)?|walk me through it|open (?:it|that) and (?:show me|demonstrate(?: it)?)|point (?:it|that) out)$/.test(
+      words,
+    )
+  )
+    return "context";
+  // Whole requests only. In particular, "show me the diff" remains ordinary project work.
+  if (
+    /\b(?:not|never|don't|without|instead|then|and|submit|pay|buy|example|test|diff|code|password|passcode|secret|token|card|payment|checkout)\b|["“”`]/.test(
+      words,
+    )
+  )
+    return null;
+  return /^(?:show me (?:where (?:to |i (?:can |should )?)?(?:click|tap|type|enter|paste|find)|what to enter)|(?:show me|highlight|point (?:at|to)) (?:[\w .-]{1,60} )?(?:button|field|control|tab|on (?:my |the )?screen)|guide me on screen)(?: [\w .-]{1,100})?$/.test(
+    words,
+  )
+    ? "explicit"
+    : null;
+}

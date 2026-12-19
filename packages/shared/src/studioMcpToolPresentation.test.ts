@@ -6,6 +6,12 @@ import {
 } from "./studioMcpToolPresentation.ts";
 
 describe("resolveStudioMcpToolPresentation", () => {
+  it("identifies the guide step without exposing the wire name", () => {
+    expect(
+      resolveStudioMcpToolPresentation("studio-code-chrome_jarvis_show")?.displayName,
+    ).toContain("Jarvis");
+  });
+
   it("names every computer-use tool, so agents that send only the wire name show a real label", () => {
     for (const tool of [
       "computer_screenshot",

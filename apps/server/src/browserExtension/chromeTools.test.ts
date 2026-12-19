@@ -34,6 +34,56 @@ import {
 } from "./pairingState.ts";
 
 describe("pairing", () => {
+  it("withholds Guide from older builds even on an attached tab with the same manifest version", async () => {
+    const { extension, token } = setup();
+    const calls: string[] = [];
+    const session = extension.hub.open({
+      send: (text) => {
+        const { id, method } = JSON.parse(text);
+        calls.push(method);
+        if (method === "chrome.tabs.query") {
+          const result = [
+            { id: 1, windowId: 2, url: "https://settings.example.test/", title: "Settings" },
+          ];
+          queueMicrotask(() => session.receive(JSON.stringify({ id, result })));
+        } else if (id) {
+          queueMicrotask(() => session.receive(JSON.stringify({ id, error: "Unsupported" })));
+        }
+      },
+      close: () => {},
+    });
+    session.receive(
+      JSON.stringify({
+        method: "hello",
+        params: {
+          protocol: 1,
+          token,
+          label: "Work",
+          extensionVersion: "1.0.10",
+          extensionId: "ext-Work",
+        },
+      }),
+    );
+    extension.hub.profiles()[0]!.attachedTabs.add(1);
+    const tools = new ChromeTools(extension.hub);
+    const listed = await tools.tabs("worker", "Work");
+    expect(listed.tabs[0]!.guideTarget).toBeUndefined();
+    await expect(
+      tools.showJarvis(
+        "worker",
+        {
+          machine: "local",
+          profile: "Work",
+          tabId: 1,
+          guideTarget: "stale",
+          control: "Site name",
+        },
+        () => true,
+      ),
+    ).rejects.toThrow("Update the paired Persi extension");
+    expect(calls).toEqual(["welcome", "chrome.tabs.query"]);
+  });
+
   it("encodes a loopback relay URL, a long token and the machine name", () => {
     const { json, extension, stateDir } = setup();
     expect(json.u).toBe("ws://127.0.0.1:8319/api/browser-relay");
@@ -688,6 +738,7 @@ describe("ChromeTools", () => {
     });
     const listed = await tools.tabs("chat-b", undefined);
     expect(listed.tabs.find((t) => t.tabId === a.tabId)).toMatchObject({ anotherThread: true });
+    expect(listed.tabs.find((t) => t.tabId === a.tabId)?.guideTarget).toBeUndefined();
     expect(listed.tabs.find((t) => t.tabId === b.tabId)).toMatchObject({ thisThread: true });
 
     const summary = extension.status().profiles[0]!;

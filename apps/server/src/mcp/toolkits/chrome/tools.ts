@@ -1,5 +1,7 @@
 import {
   BrowserExtensionToolError,
+  ChromeJarvisShowInput,
+  ChromeJarvisShowResult,
   ChromeClickInput,
   ChromeCloseInput,
   ChromeCloseResult,
@@ -97,6 +99,14 @@ const ChromeTabsTool = make(
   ChromeTabsInput,
   ChromeTabsResult,
   READ,
+);
+const ChromeJarvisShowTool = make(
+  "chrome_jarvis_show",
+  "Show one step with Persi Jarvis",
+  "Only after the user asks for on-screen guidance. Bring forward one verified tab and point, never click or type. Pass the exact machine id (or local), profile, tabId and guideTarget from chrome_tabs, and the exact public control label. No values, secrets or payments. If unclear, ask. Wait for the user after each step.",
+  ChromeJarvisShowInput,
+  ChromeJarvisShowResult,
+  ACT,
 );
 const ChromeOpenTool = make(
   "chrome_open",
@@ -205,6 +215,7 @@ const ChromeSignInNeededTool = Tool.make("chrome_sign_in_needed", {
 export const ChromeStandardToolkit = Toolkit.make(
   ChromeProfilesTool,
   ChromeTabsTool,
+  ChromeJarvisShowTool,
   ChromeOpenTool,
   ChromeNavigateTool,
   ChromeSnapshotTool,
@@ -223,6 +234,7 @@ export const ChromeScreenshotToolkit = Toolkit.make(ChromeScreenshotTool);
 export const ChromeToolkit = Toolkit.make(
   ChromeProfilesTool,
   ChromeTabsTool,
+  ChromeJarvisShowTool,
   ChromeOpenTool,
   ChromeNavigateTool,
   ChromeSnapshotTool,

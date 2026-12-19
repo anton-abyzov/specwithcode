@@ -49,6 +49,8 @@ import {
   setFilesScript,
   snapshotScript,
 } from "./pageScripts.ts";
+import { showGuide } from "./jarvisGuide.ts";
+import type { ChromeJarvisShowInput } from "@specweave-studio/contracts";
 import type { UploadPathCheck } from "./uploadPaths.ts";
 
 const LOAD_TIMEOUT_MS = 15_000;
@@ -76,10 +78,32 @@ const UPLOAD_TYPES: Readonly<Record<string, string>> = {
 interface ChromeTab {
   readonly id?: number;
   readonly openerTabId?: number;
+  readonly windowId?: number;
   readonly title?: string;
   readonly url?: string;
   readonly pendingUrl?: string;
   readonly active?: boolean;
+}
+
+// A tab number alone survives navigation and can be reused in another browser.
+// Bind the listing to its live connection, window, page and calling thread.
+function guideTarget(profile: RelayProfile, threadId: string, tab: ChromeTab) {
+  if (!profile.jarvisGuide || !tab.url || tab.pendingUrl || !/^https?:\/\//i.test(tab.url))
+    return undefined;
+  return NodeCrypto.createHash("sha256")
+    .update(
+      JSON.stringify([
+        profile.id,
+        profile.connectedAt,
+        threadId,
+        tab.windowId,
+        tab.id,
+        tab.url,
+        tab.title,
+      ]),
+    )
+    .digest("hex")
+    .slice(0, 24);
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -185,6 +209,7 @@ async function uploadFiles(paths: ReadonlyArray<string>, check: UploadPathCheck 
 
 export class ChromeTools {
   private readonly hub: BrowserRelayHub;
+  private readonly realFocus = new WeakMap<RelayProfile, Set<number>>();
   private readonly captureQueue = new WeakMap<RelayProfile, Promise<void>>();
   constructor(hub: BrowserRelayHub) {
     this.hub = hub;
@@ -195,7 +220,17 @@ export class ChromeTools {
   }
 
   private async attach(profile: RelayProfile, tabId: number) {
-    if (profile.attachedTabs.has(tabId)) return;
+    // Guide leaves focus real while the cue is visible. Restore automation
+    // only when a regular operation has reclaimed and checked this tab.
+    const paused = this.realFocus.get(profile);
+    if (profile.attachedTabs.has(tabId)) {
+      if (paused?.has(tabId)) {
+        await this.cdp(profile, tabId, "Emulation.setFocusEmulationEnabled", { enabled: true });
+        paused.delete(tabId);
+      }
+      return;
+    }
+    paused?.delete(tabId);
     try {
       await this.hub.call(profile.id, "chrome.debugger.attach", [{ tabId }, "1.3"]);
     } catch (error) {
@@ -368,22 +403,171 @@ export class ChromeTools {
     }
     return {
       profile: profile.label,
-      tabs: (Array.isArray(tabs) ? tabs : []).flatMap((tab) =>
+      tabs: (Array.isArray(tabs) ? tabs : []).flatMap((tab) => {
         // A tab held for the owner's sign-in is invisible to threads (1488).
-        tab.id === undefined || this.hub.heldForPerson(profile, tab.id)
-          ? []
-          : [
-              {
-                tabId: tab.id,
-                title: (tab.title ?? "").slice(0, 200),
-                url: (tab.url || tab.pendingUrl || "").slice(0, 500),
-                active: tab.active === true,
-                agentTab: profile.agentTabs.has(tab.id) || profile.attachedTabs.has(tab.id),
-                ...this.ownership(profile, threadId, tab.id),
-              },
-            ],
-      ),
+        if (tab.id === undefined || this.hub.heldForPerson(profile, tab.id)) return [];
+        const ownership = this.ownership(profile, threadId, tab.id);
+        return [
+          {
+            tabId: tab.id,
+            title: (tab.title ?? "").slice(0, 200),
+            url: (tab.url || tab.pendingUrl || "").slice(0, 500),
+            active: tab.active === true,
+            guideTarget: ownership.anotherThread ? undefined : guideTarget(profile, threadId, tab),
+            agentTab: profile.agentTabs.has(tab.id) || profile.attachedTabs.has(tab.id),
+            ...ownership,
+          },
+        ];
+      }),
     };
+  }
+
+  /** Guide does not change the current automation tab, grant close rights or dispatch input. */
+  async showJarvis(threadId: string, input: ChromeJarvisShowInput, allowed: () => boolean) {
+    let focusStarted = false;
+    try {
+      return await this.pointToControl(threadId, input, allowed, () => {
+        focusStarted = true;
+      });
+    } catch (error) {
+      // Only an explicit refusal before focus can restore a step. A lost
+      // response, timeout or exception after focus may already have shown it.
+      if (
+        !focusStarted &&
+        error instanceof BrowserRelayError &&
+        (error.code === "choose_profile" ||
+          error.code === "tab_not_found" ||
+          error.code === "element_not_found")
+      )
+        return { shown: false as const, miss: error.code };
+      throw error;
+    }
+  }
+
+  private async pointToControl(
+    threadId: string,
+    input: ChromeJarvisShowInput,
+    allowed: () => boolean,
+    onFocus: () => void,
+  ) {
+    const { tabId, control } = input;
+    const profiles = this.hub.profiles().filter((p) => p.label === input.profile);
+    const profile = profiles[0];
+    if (!profile || profiles.length !== 1)
+      throw new BrowserRelayError(
+        "choose_profile",
+        "Select one exact connected Chrome profile for Jarvis.",
+      );
+    if (!profile.jarvisGuide)
+      throw new BrowserRelayError(
+        "page_error",
+        "Update the paired Persi extension to use Jarvis Guide.",
+      );
+    const changed = () =>
+      new BrowserRelayError(
+        "tab_not_found",
+        "The Jarvis target changed or is ambiguous. Stop and confirm the tab with the user.",
+      );
+    const tabs = (await this.tabs(threadId, profile.label)).tabs;
+    const tab = tabs.find((item) => item.tabId === tabId);
+    if (
+      !tab ||
+      tab.anotherThread ||
+      !tab.guideTarget ||
+      tab.guideTarget !== input.guideTarget ||
+      tabs.some(
+        (other) => other.tabId !== tabId && other.url === tab.url && other.title === tab.title,
+      )
+    )
+      throw changed();
+    const current = async () => {
+      const found = (await this.hub.call(profile.id, "chrome.tabs.get", [tabId])) as ChromeTab;
+      if (
+        !allowed() ||
+        !found.url ||
+        found.id !== tabId ||
+        guideTarget(profile, threadId, found) !== input.guideTarget ||
+        (found.openerTabId !== undefined && this.hub.heldForPerson(profile, found.openerTabId))
+      )
+        throw changed();
+      return { tabId, windowId: found.windowId, title: found.title, url: found.url };
+    };
+    const target = await current();
+    const guideCall = async (method: "persi.guideAttach" | "persi.guideFocus") => {
+      try {
+        return await this.hub.call(profile.id, method, [target]);
+      } catch (error) {
+        if (error instanceof BrowserRelayError && error.message === `Unknown method: ${method}`)
+          throw new BrowserRelayError(
+            "page_error",
+            "Update the paired Persi extension to use Jarvis Guide.",
+          );
+        throw error;
+      }
+    };
+    const prior = this.hub.tabOwner(profile, tabId);
+    this.hub.claimTab(profile, threadId, tabId);
+    this.hub.record(profile, threadId, "chrome_jarvis_show");
+    const held = () =>
+      allowed() &&
+      this.hub.tabOwner(profile, tabId) === threadId &&
+      !this.hub.heldForPerson(profile, tabId);
+    const attached = profile.attachedTabs.has(tabId);
+    let temporary = false;
+    try {
+      // No Page.enable (automatic dialog answers), synthetic user gesture or focus emulation.
+      if (!attached) {
+        await guideCall("persi.guideAttach");
+        temporary = true;
+        profile.attachedTabs.add(tabId);
+      } else {
+        await this.cdp(profile, tabId, "Emulation.setFocusEmulationEnabled", { enabled: false });
+        const paused = this.realFocus.get(profile) ?? new Set<number>();
+        for (const id of paused) if (!profile.attachedTabs.has(id)) paused.delete(id);
+        paused.add(tabId);
+        this.realFocus.set(profile, paused);
+      }
+      await showGuide(
+        async (method, params) => {
+          if (method === "Page.bringToFront") await current();
+          if (!held() || !profile.attachedTabs.has(tabId)) throw changed();
+          if (method === "Page.bringToFront") onFocus();
+          return this.cdp(profile, tabId, method, params);
+        },
+        target.url,
+        control,
+        async () => {
+          if (!held() || !profile.attachedTabs.has(tabId)) return false;
+          const window = (await guideCall("persi.guideFocus")) as { focused?: boolean };
+          if (!window?.focused) return false;
+          // Give the window manager time to update lastFocusedWindow. Never
+          // request focus a second time if the person chose another window.
+          await sleep(SETTLE_MS);
+          if (!held() || !profile.attachedTabs.has(tabId)) return false;
+          const focused = (await this.hub.call(profile.id, "chrome.tabs.query", [
+            { active: true, lastFocusedWindow: true },
+          ])) as ChromeTab[];
+          return (
+            focused.length === 1 &&
+            focused[0]?.id === tabId &&
+            guideTarget(profile, threadId, focused[0]) === input.guideTarget
+          );
+        },
+      );
+      return { profile: profile.label, tabId, shown: true as const };
+    } finally {
+      if (
+        temporary &&
+        (this.hub.tabOwner(profile, tabId) === threadId || !this.hub.tabOwner(profile, tabId))
+      ) {
+        await this.hub
+          .call(profile.id, "chrome.debugger.detach", [{ tabId }], 5000)
+          .catch(() => {});
+        profile.attachedTabs.delete(tabId);
+      }
+      if (!prior && this.hub.tabOwner(profile, tabId) === threadId)
+        this.hub.releaseTab(profile, tabId);
+    }
   }
 
   private ownership(profile: RelayProfile, threadId: string, tabId: number) {

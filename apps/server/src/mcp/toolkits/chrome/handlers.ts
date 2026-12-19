@@ -2,6 +2,8 @@ import { checkPayment, PAYMENT_PROBE } from "../paymentApproval.ts";
 import { namedLinkCheck } from "../../../safety/linkForm.ts";
 import {
   BrowserExtensionToolError,
+  ChromeJarvisShowInput,
+  ChromeJarvisShowResult,
   ChromeClickInput,
   ChromeCloseInput,
   ChromeCloseResult,
@@ -32,6 +34,11 @@ import { currentTeamRules } from "../../../teamRules/TeamRules.ts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
+import { guideRun, reserveGuideStep } from "../../../orchestration-v2/jarvisHandoff.ts";
+import {
+  latestActiveRun,
+  ThreadManagementService,
+} from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as BrowserExtension from "../../../browserExtension/BrowserExtension.ts";
 import { ChromeTools } from "../../../browserExtension/chromeTools.ts";
 import { BrowserRelayError, OTHER_BROWSERS_LAST } from "../../../browserExtension/relayHub.ts";
@@ -103,6 +110,18 @@ const toolsFor = (hub: object & ConstructorParameters<typeof ChromeTools>[0]) =>
 /** Each chrome_* action's input and answer, for checking calls that cross machines. */
 const actions = {
   chrome_profiles: { input: ChromeProfilesInput, success: ChromeProfilesResult },
+  chrome_jarvis_show: {
+    input: ChromeJarvisShowInput,
+    // Keep a definite pre-focus refusal across the fleet hop. The public
+    // handler returns it as a tool error, never as a successful display.
+    success: Schema.Union([
+      ChromeJarvisShowResult,
+      Schema.Struct({
+        shown: Schema.Literal(false),
+        miss: Schema.Literals(["choose_profile", "tab_not_found", "element_not_found"]),
+      }),
+    ]),
+  },
   chrome_tabs: { input: ChromeTabsInput, success: ChromeTabsResult },
   chrome_open: { input: ChromeOpenInput, success: ChromePageResult },
   chrome_navigate: { input: ChromeNavigateInput, success: ChromePageResult },
@@ -135,12 +154,15 @@ const perform = (
   action: ChromeToolName,
   input: never,
   approvedCloudAction: string | undefined,
+  allowed: () => boolean,
 ) => {
   switch (action) {
     case "chrome_profiles":
       return tools.profiles(threadId);
     case "chrome_tabs":
       return tools.tabs(threadId, (input as { profile?: string }).profile);
+    case "chrome_jarvis_show":
+      return tools.showJarvis(threadId, input, allowed);
     case "chrome_open":
       return tools.open(threadId, input);
     case "chrome_navigate":
@@ -170,12 +192,21 @@ const runLocal = <N extends ChromeToolName>(
   action: N,
   input: unknown,
   approvedCloudAction?: string | undefined,
+  peerAllowed?: () => boolean,
 ) =>
   Effect.gen(function* () {
     const extension = yield* BrowserExtension.BrowserExtension;
     const tools = toolsFor(extension.hub);
     return (yield* Effect.tryPromise({
-      try: async () => perform(tools, threadId, action, input as never, approvedCloudAction),
+      try: async (signal) =>
+        perform(
+          tools,
+          threadId,
+          action,
+          input as never,
+          approvedCloudAction,
+          () => !signal.aborted && (peerAllowed?.() ?? true),
+        ),
       catch: toToolError,
     })) as Answer<N>;
   });
@@ -246,7 +277,10 @@ const sendToPeer = <N extends ChromeToolName>(
         tool: "chrome_peer",
         arguments: {
           action,
-          input: withoutMachine(input),
+          input:
+            action === "chrome_jarvis_show"
+              ? { ...input, machine: "local" }
+              : withoutMachine(input),
           caller,
           ...(approvedCloudAction === undefined ? {} : { approvedCloudAction }),
         },
@@ -509,12 +543,107 @@ const run = <N extends ChromeToolName>(action: N, input: Record<string, unknown>
   return dispatchChrome(action, input).pipe(Effect.map((result) => ({ ...result, ...check })));
 };
 
+// The agent cannot supply the consent text, a prior handoff or a step number.
+// Bind a single display to this live provider session and its stored user message.
+const authorizeGuide = (
+  scope: McpInvocationContext.McpThreadInvocationScope,
+  destination: string,
+  profile: string,
+) =>
+  Effect.gen(function* () {
+    const { threadId, providerInstanceId, providerSessionId } = scope.thread;
+    const threads = yield* ThreadManagementService;
+    const refused = new BrowserExtensionToolError({
+      code: "needs_approval",
+      reason:
+        "Jarvis needs a current request from the person for this step. Wait for them, without taking another action.",
+    });
+    const records = yield* threads
+      .getThreadRecords(threadId, ["runs", "providerThreads"])
+      .pipe(Effect.mapError(() => refused));
+    const run = latestActiveRun(records);
+    if (
+      !run ||
+      run.status !== "running" ||
+      run.providerInstanceId !== providerInstanceId ||
+      !records.providerThreads.some(
+        (row) => row.id === run.providerThreadId && row.providerSessionId === providerSessionId,
+      )
+    )
+      return yield* refused;
+    const settle = reserveGuideStep(run, destination, profile);
+    if (!settle) return yield* refused;
+    return settle;
+  });
+
+// A continuation can reuse a provider session. Do not carry a completed
+// run's Chrome restrictions over to a distinct run that has already started.
+const guiding = (threadId: McpInvocationContext.McpThreadInvocationScope["thread"]["threadId"]) =>
+  Effect.gen(function* () {
+    const id = guideRun(threadId);
+    if (!id) return false;
+    const threads = yield* ThreadManagementService;
+    const records = yield* threads
+      .getThreadRecords(threadId, ["runs"])
+      .pipe(Effect.orElseSucceed(() => null));
+    const current = records && latestActiveRun(records);
+    return !current || guideRun(threadId) === current.id;
+  });
+
+const showJarvis = (input: ChromeJarvisShowInput) =>
+  Effect.gen(function* () {
+    const scope = yield* requireChromeAccess;
+    const threadId = scope.thread.threadId;
+    if (!input.machine.trim())
+      return yield* new BrowserExtensionToolError({
+        code: "invalid_request",
+        reason: "Choose the exact machine for Jarvis.",
+      });
+    const target = yield* route(threadId, input.machine);
+    const destination =
+      target.kind === "local" ? scope.environmentId : target.machine.environmentId;
+    const settle = yield* authorizeGuide(scope, destination, input.profile);
+    const result =
+      target.kind === "local"
+        ? yield* runLocal(threadId, "chrome_jarvis_show", input)
+        : yield* forward(target.machine, threadId, "chrome_jarvis_show", input);
+    if (!result.shown) {
+      settle(result.miss === "choose_profile" ? "choose_profile" : "miss");
+      return yield* new BrowserExtensionToolError({
+        code: result.miss,
+        reason:
+          result.miss === "choose_profile"
+            ? "Select one exact connected Chrome profile on the same machine for Jarvis."
+            : "Jarvis could not verify one safe target. No cue was shown. Confirm the tab and exact control label. Never guess.",
+      });
+    }
+    settle("shown");
+    return result;
+  });
+
 const dispatchChrome = <N extends ChromeToolName>(action: N, input: Record<string, unknown>) =>
   Effect.gen(function* () {
+    if (action === "chrome_jarvis_show")
+      return (yield* showJarvis(input as ChromeJarvisShowInput)) as Answer<N>;
     const scope = yield* requireChromeAccess;
     const threadId = scope.thread.threadId;
     const named = typeof input.machine === "string" ? input.machine : undefined;
     if (action === "chrome_profiles") return (yield* listProfiles(threadId, named)) as Answer<N>;
+    if (
+      !(
+        action === "chrome_tabs" &&
+        named?.trim() &&
+        typeof input.profile === "string" &&
+        input.profile.trim()
+      ) &&
+      (yield* guiding(threadId))
+    ) {
+      return yield* new BrowserExtensionToolError({
+        code: "invalid_request",
+        reason:
+          "Jarvis Guide can only list profiles, list tabs on an explicit machine and profile, and point once. Leave input to the person.",
+      });
+    }
     if (action === "chrome_upload") {
       // Never looks for Chrome elsewhere, and leaves the thread's machine as it was.
       const workers = yield* RemoteWorkers.RemoteWorkers;
@@ -701,7 +830,13 @@ const peer = (payload: ChromePeerInput) =>
     );
     // Preserve only the fixed probe's unreadable-page result before the
     // fleet transport collapses Chrome error codes. Never classify by text.
-    const result = yield* runLocal(key, payload.action, input, payload.approvedCloudAction).pipe(
+    const result = yield* runLocal(
+      key,
+      payload.action,
+      input,
+      payload.approvedCloudAction,
+      () => extension.peerState(client.sessionId) === "allowed",
+    ).pipe(
       Effect.ensuring(stillAllowed),
       Effect.catch((error) =>
         payload.action === "chrome_evaluate" &&
@@ -727,6 +862,7 @@ const peer = (payload: ChromePeerInput) =>
 
 const handlers = {
   chrome_profiles: McpToolAccess.readsAsCaller((input) => run("chrome_profiles", input)),
+  chrome_jarvis_show: McpToolAccess.actsAsCaller(showJarvis),
   chrome_tabs: McpToolAccess.readsAsCaller((input) => run("chrome_tabs", input)),
   chrome_open: McpToolAccess.actsAsCaller((input) => run("chrome_open", input)),
   chrome_navigate: McpToolAccess.actsAsCaller((input) => run("chrome_navigate", input)),
@@ -740,7 +876,18 @@ const handlers = {
   chrome_close: McpToolAccess.actsAsCaller((input) => run("chrome_close", input)),
   // This machine's Chrome only: the card and the view are for the machine with the tab.
   chrome_sign_in_needed: McpToolAccess.actsAsCaller((input) =>
-    requireChromeAccess.pipe(Effect.flatMap((scope) => signInNeeded(scope, input))),
+    requireChromeAccess.pipe(
+      Effect.flatMap((scope) =>
+        Effect.gen(function* () {
+          if (yield* guiding(scope.thread.threadId))
+            return yield* new BrowserExtensionToolError({
+              code: "invalid_request",
+              reason: "Leave sign-in to the person during Jarvis Guide.",
+            });
+          return yield* signInNeeded(scope, input);
+        }),
+      ),
+    ),
   ),
   // Checks its own caller: another machine, never an agent.
   chrome_peer: McpToolAccess.reads(peer),

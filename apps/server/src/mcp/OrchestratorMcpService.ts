@@ -1265,7 +1265,7 @@ import {
 } from "@specweave-studio/shared/codexSpeed";
 import { requestedOptionsRefusal } from "./requestedOptions.ts";
 import { trackLaunchBaseline, withTrackEntryUltracode } from "@specweave-studio/shared/modelTracks";
-import { workerFollowUpText } from "../project/workerFollowUp.ts";
+import { forwardedRequestKey, workerFollowUpText } from "../project/workerFollowUp.ts";
 import {
   launchIncrementFields,
   resolveLaunchIncrement,
@@ -5112,7 +5112,7 @@ const make = Effect.gen(function* () {
         const key = yield* requestKey(
           forwardMessageId === undefined
             ? input.clientRequestId
-            : `forward:${forwardMessageId}:${input.threadId}`,
+            : forwardedRequestKey(forwardMessageId, input.threadId),
         );
         const messageId = stableOperationMessageId({
           scope,

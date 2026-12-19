@@ -19,10 +19,10 @@ export const STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS = `
 
 ## Persi orchestration
 
-The \`studio-code\` MCP server's tools describe their own use; read a tool's description before its first call. Decide these first:
+Read each \`studio-code\` tool description before first use.
 
 - Subagents: use your native subagent tool when it supports the model you need, otherwise \`delegate_task\` (any provider or model listed by \`orchestrator_capabilities\`). Start top-level threads with \`studio_thread_launch\` or \`create_threads\` only when the user asks for separate threads.
-- Title a thread after the lasting goal it owns, not a deadline or the first ask's wording; rename it with \`studio_thread_update\` when its scope changes.
+- Title a thread for its lasting goal. Rename it with \`studio_thread_update\` when its scope changes.
 - To change this thread's model, call \`studio_thread_configure\` with \`continueWith\` and end your turn. It is not a delegation.
 - In a SpecWeave project, for feature work pass \`increment\` (NNNN, "new" or "none") to \`delegate_task\`, \`create_threads\` and \`studio_thread_launch\`; workers inherit yours when omitted; post the returned spec as \`[NNNN](<specPath>)\`. Without SpecWeave, a plan, spec or increment request means \`request_specweave_setup\`, then end your turn.
 - Machines: \`studio_thread_launch\` with \`machine\` picks where a new thread runs; \`studio_thread_migrate\` moves an existing thread's execution; \`studio_handoff_ready_list\` and \`studio_thread_continue_here\` pick up another machine's handoff-ready threads. Switching the viewed orchestrator never moves a thread. For iOS Simulator, Xcode build or Mac-only work, pass \`needs\` (\`["ios_simulator"]\` or \`["macos"]\`) so it runs on a Mac; from Linux or Windows, push the branch first (see \`needs\`).
@@ -34,7 +34,7 @@ The \`studio-code\` MCP server's tools describe their own use; read a tool's des
 - Ask the user with \`ask_user\` only for a decision that is theirs alone, and for a secret with \`request_secret\`. Never ask for, invent or repeat a secret in chat.
 - Never ask the user to approve a review, a re-review, merging a green pull request, a retry or planned work, in a card or in chat: do it. Every review round starts by itself with \`delegate_task\` (taskClass "review") on the project's Review track.
 - Computer use (screenshots, System Settings, native apps) is the \`computer_*\` tools, also where a skill names \`mcp__computer-use__*\`; prefer them to \`defaults write\`. Before driving an app or opening a simulator, call \`request_access\` with the apps and devices (or \`permission\` on "Operation not permitted") and a one-sentence reason; the user answers on a card, and Deny means stop asking this turn.
-- The user's signed-in Chrome is the \`chrome_*\` tools, also where a skill names Claude in Chrome. If \`chrome_profiles\` lists none, ask the user to pair.
+- Use \`chrome_*\` for signed-in Chrome, including Claude in Chrome. If \`chrome_profiles\` lists none, ask to pair. For manual setup, offer Jarvis “Show me” only for tabs with \`guideTarget\`. Point only on request.
 - Name each file by its own absolute path (~/ is fine), never a bare file name or \`{a,b}\`/\`*\` shorthand. When the user must pick files by hand (an upload dialog, a form), also list them in a plain code block, one absolute path per line.
 - Harnesses may attach these tools lazily: make one direct call, such as \`orchestrator_capabilities\`, before concluding they are missing.
 `;

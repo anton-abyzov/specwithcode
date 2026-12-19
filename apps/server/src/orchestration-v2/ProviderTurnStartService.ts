@@ -41,7 +41,6 @@ import {
   type OrchestrationV2Run,
   type OrchestrationV2RunAttempt,
   type OrchestrationV2ThreadShell,
-  type OrchestrationV2TurnItem,
   type ProviderTurnId,
   ProjectEnvironmentError,
   ProjectWorkspaceError,
@@ -121,6 +120,7 @@ import {
   verifiedTopicHint,
 } from "../project/coordinatorRouting.ts";
 import { ownerCheckWords, workerFollowUpText } from "../project/workerFollowUp.ts";
+import { coordinatorGuideNote, guideNote, prepareGuide } from "./jarvisHandoff.ts";
 import { questionAnswerRequestId, withAskedQuestions } from "./questionAnswerText.ts";
 import * as RunExecutionService from "./RunExecutionService.ts";
 import { missedBeforeRun } from "./startOnlyDispatch.ts";
@@ -1650,9 +1650,27 @@ export const layer: Layer.Layer<
             yield* projectionStore.getThreadShell(candidate).pipe(Effect.orElseSucceed(() => null)),
           )
         : "";
+      // Only workers can use Chrome. Preserve the selected worker's ownership
+      // and the user's original words across the coordinator hop.
+      const guide = resolvedRuntimePolicy.isCoordinator
+        ? null
+        : yield* prepareGuide(
+            message,
+            run,
+            projection.runs,
+            projectionStore.getThreadRecords,
+            projectionStore.getShellSnapshot,
+          );
+      const guideRoute = resolvedRuntimePolicy.isCoordinator
+        ? coordinatorGuideNote(message, routingNote)
+        : routingNote;
       const providerText = projectComposerContextForProvider({
         // Words said aloud carry one short instruction for the reply (1886).
-        text: [routingNote, hint, withSpokenTurnNote(message, message.text)]
+        text: [
+          guide ? guideNote(guide) : guideRoute,
+          hint,
+          withSpokenTurnNote(message, message.text),
+        ]
           .filter(Boolean)
           .join("\n\n"),
         records: message.context?.records ?? [],

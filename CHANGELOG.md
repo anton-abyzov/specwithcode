@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Show me the next step.** After a worker gives setup instructions, ask Persi Jarvis to point to a control in a paired Chrome tab. You keep control of all clicks and typing. [How to use it](README.md#see-the-next-setup-step-in-chrome).
+
 - **Check sign-in on an MCP server’s row.** In **MCP connections**, select **Check sign-in** to see each tool’s status and sign in where needed. **Manage** in the catalog opens the existing server.
 
 - **Run tests in VS Code with Persi Jarvis on Mac.** With Visual Studio Code in front, say “run the test”, “run the tests in this file” or “run all tests”. Persi Jarvis opens the Testing view, starts the run with VS Code's own commands, waits for that run and says which tests passed or failed and why. It runs nothing while a file has unsaved changes, never reports an older result, and uses no model.

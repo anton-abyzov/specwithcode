@@ -158,6 +158,12 @@ Use `bars` in the first line for independent values. These bars start at zero an
 
 On Mac, use **Persi Jarvis** in the sidebar or **File → Persi Jarvis…** for local Mac projects. On remote machine projects, web, Windows, and Linux, open a project and choose **Persi Jarvis** beside the voice menu to start an approval-required project thread or enable project calls. Use **Open full thread** to review work and approve requests. [How Persi Jarvis works in a project](docs/user/computer-use.md#persi-jarvis-in-a-project).
 
+### See the next setup step in Chrome
+
+When a worker gives you setup steps, reply **Show me** in that conversation. With Chrome paired and browser access allowed, Persi Jarvis brings the matching open tab forward and marks one visible control for six seconds. Press Escape to dismiss the cue. You do the step. Reply **Next** for the next one.
+
+If several tabs could match, name the machine, profile and tab. If Chrome cannot confirm focus, bring the window forward and reply **Show me** after the worker finishes replying. After Stop, an interrupted run or a service restart, name the step again. The paired extension needs Guide support. Keep passwords and payment details out of chat. The guide uses the paired browser without starting a microphone or screen-sharing session.
+
 ### Find a control on your Mac
 
 Open **File → Live Control** (⌃⌘L) on Mac. Choose a supported window and type the name of a control, or turn on the microphone. Check the highlighted match. Each supported press needs a separate click. [See supported apps, models and privacy](docs/user/computer-use.md#live-control-on-mac).

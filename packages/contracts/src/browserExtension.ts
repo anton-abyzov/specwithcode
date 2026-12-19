@@ -195,6 +195,7 @@ export class BrowserExtensionToolError extends Schema.TaggedError<BrowserExtensi
       "tab_in_use",
       "needs_approval",
       "tab_not_found",
+      "not_foreground",
       "element_not_found",
       "page_error",
       "timeout",
@@ -261,6 +262,8 @@ export const ChromeTabSummary = Schema.Struct({
   active: Schema.Boolean,
   /** Opened or used by an agent; sits in the Persi tab group. */
   agentTab: Schema.Boolean,
+  /** Opaque identity of this page in this profile for a Jarvis Guide request. */
+  guideTarget: Schema.optional(Schema.String),
   /** This thread drives the tab. */
   thisThread: Schema.optional(Schema.Boolean),
   /** Another thread drives the tab; leave it alone and use chrome_open. */
@@ -269,6 +272,20 @@ export const ChromeTabSummary = Schema.Struct({
 export const ChromeTabsResult = Schema.Struct({
   profile: Schema.String,
   tabs: Schema.Array(ChromeTabSummary),
+});
+
+export const ChromeJarvisShowInput = Schema.Struct({
+  machine: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80)),
+  profile: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)),
+  tabId: Schema.Int,
+  guideTarget: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64)),
+  control: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80)),
+});
+export type ChromeJarvisShowInput = typeof ChromeJarvisShowInput.Type;
+export const ChromeJarvisShowResult = Schema.Struct({
+  profile: Schema.String,
+  tabId: Schema.Int,
+  shown: Schema.Literal(true),
 });
 
 export const ChromeOpenInput = Schema.Struct({
@@ -417,6 +434,7 @@ export const ChromeCloseResult = Schema.Struct({ profile: Schema.String, closed:
 export const CHROME_TOOL_NAMES = [
   "chrome_profiles",
   "chrome_tabs",
+  "chrome_jarvis_show",
   "chrome_open",
   "chrome_navigate",
   "chrome_snapshot",
