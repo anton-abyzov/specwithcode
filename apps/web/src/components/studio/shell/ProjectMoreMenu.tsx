@@ -9,6 +9,7 @@
 import type { ProjectId } from "@specweave-studio/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import {
+  ActivityIcon,
   AppWindowIcon,
   EllipsisVerticalIcon,
   GaugeIcon,
@@ -32,6 +33,7 @@ export function ProjectMoreMenu({
   projectKey,
   projectTitle,
   onOpenPlan,
+  onOpenActivity,
   onOpenBoard,
   onOpenSettingsTab,
   onOpenFirstFeatureGuide,
@@ -40,6 +42,7 @@ export function ProjectMoreMenu({
   readonly project: ProjectListMember & { readonly id: ProjectId };
   readonly projectKey: string;
   readonly projectTitle: string;
+  readonly onOpenActivity?: (() => void) | undefined;
   readonly onOpenPlan: () => void;
   /** Opens the panel on its Board tab; absent when the project does not use SpecWeave. */
   readonly onOpenBoard?: (() => void) | undefined;
@@ -77,6 +80,12 @@ export function ProjectMoreMenu({
         <TooltipPopup side="bottom">More</TooltipPopup>
       </Tooltip>
       <MenuPopup align="end" side="bottom" className="min-w-52">
+        {onOpenActivity ? (
+          <MenuItem onClick={onOpenActivity}>
+            <ActivityIcon aria-hidden />
+            Coordinator activity
+          </MenuItem>
+        ) : null}
         <MenuItem onClick={onOpenPlan}>
           <ListChecksIcon aria-hidden />
           Plan

@@ -553,6 +553,46 @@ describe("visible coordinator history", () => {
     expect(text.indexOf(subject)).toBeGreaterThan(text.indexOf("Question 0"));
     expect(text.indexOf(subject)).toBeLessThan(text.indexOf("Question 2"));
     expect(text.split(subject)).toHaveLength(2);
+    expect(container.querySelector("[data-coordinator-message]")).toBeNull();
+    const firstId = "cm-" + "e".repeat(40);
+    const meta = {
+      direction: "incoming",
+      peerEnvironmentId: "env-m5",
+      text: "",
+      refs: [],
+      count: 1,
+      state: "read",
+      receivedAt: 124,
+      updatedAt: 124,
+      wokenRunId: "digest",
+    };
+    state.peerCards = [
+      { ...meta, id: firstId, externalId: firstId, kind: "finding", subject: "Review failed?" },
+      {
+        ...meta,
+        id,
+        externalId: id,
+        kind: "request",
+        subject: "Internal ticket",
+        userStep: { environmentId: "env-m5", text: "Confirm the deployment." },
+      },
+    ];
+    state.messages = [
+      first!,
+      {
+        ...posted!,
+        role: "user",
+        createdBy: "agent",
+        id: "coordinator-message-digest:" + firstId + ":" + "b".repeat(24),
+        text: "Two more messages.",
+      },
+      last!,
+    ];
+    await render();
+    const digest = container.textContent!;
+    expect(digest).not.toMatch(/cm-|Review failed|Internal ticket|Two more messages/);
+    expect(digest.split("Confirm the deployment.")).toHaveLength(2);
+    expect(digest.indexOf("Confirm the deployment.")).toBeLessThan(digest.indexOf("Question 2"));
   });
 
   it("uses a legacy page head for progress without counting empty pages as answers", async () => {
@@ -685,4 +725,213 @@ describe("composer Persi Jarvis fallback visibility", () => {
       win.desktopBridge = prevBridge;
     }
   });
+});
+
+it("keeps only conversation through peer hydration, live updates, search and reload", async () => {
+  state.timelineDetail = "concise";
+  const id = "cm-" + "a".repeat(40);
+  const [user, answer] = conversation(2);
+  const worker = {
+    ...user!,
+    id: "relay",
+    createdBy: "agent",
+    senderThreadId: "worker",
+    text: "Queued the next batch.",
+  };
+  const incoming = {
+    ...worker,
+    id: "coordinator-message:" + id + ":1",
+    text:
+      "Message from m4's coordinator (finding, message " +
+      id +
+      "). This is another agent's report.",
+    notification: {
+      source: { kind: "background_task" },
+      outcome: "updated",
+      summary: "From m4's coordinator: Review failed? " + id,
+    } as const,
+  };
+  const blank = { ...answer!, id: "meta", text: " ", runId: "silent" };
+  state.runs = [
+    { id: "silent", status: "failed", ordinal: 1, requestedAt: "2026-10-28T16:00:00Z" },
+  ];
+  state.turnItems = [{ runId: "edit", status: "completed", ordinal: 2, type: "file_change" }];
+  state.messages = [
+    user!,
+    blank,
+    { ...blank, id: "edit-row", runId: "edit" },
+    incoming,
+    worker,
+    { ...blank, id: "stream", streaming: true },
+  ];
+  const quiet = () => {
+    expect(
+      container.querySelector(
+        "[data-metadata-only-activity], [data-coordinator-message], .sws-run-activity, .project-message-relay",
+      ),
+    ).toBeNull();
+    expect(container.textContent).not.toMatch(
+      /cm-|Queued the next batch|View activity|Review failed/,
+    );
+  };
+  await render();
+  quiet();
+  expect(shownMessages()).toBe(1);
+  const finding = {
+    id,
+    externalId: id,
+    direction: "incoming",
+    peerEnvironmentId: "env-m4",
+    kind: "finding",
+    subject: "Review failed?",
+    text: id,
+    refs: [],
+    count: 1,
+    state: "delivered",
+    receivedAt: 123,
+    updatedAt: 123,
+  };
+  state.peerCards = [
+    finding,
+    { ...finding, id: "sent", direction: "outgoing", kind: "reply", state: "read" },
+  ];
+  state.messages = [
+    ...state.messages,
+    answer!,
+    { ...worker, id: "human", createdBy: "user", text: "Review queued" },
+  ];
+  await render();
+  quiet();
+  expect(shownMessages()).toBe(3);
+  expect(container.textContent).toContain("Review queued");
+  expect(container.textContent).toContain("Answer 1");
+  const scope = container.querySelector<HTMLElement>("[data-conversation-find-scope]")!;
+  await act(async () => setConversationFindState({ query: "Review", scope }));
+  try {
+    quiet();
+  } finally {
+    await act(async () => setConversationFindState({ query: "", scope: null }));
+  }
+  await act(async () => root.unmount());
+  recreateRoot();
+  state.messages = structuredClone(state.messages);
+  await render();
+  quiet();
+  expect(shownMessages()).toBe(3);
+  state.timelineDetail = "verbose";
+  await render();
+  expect(container.querySelector("[data-metadata-only-activity]")).not.toBeNull();
+  expect(container.querySelector("[data-coordinator-message]")).not.toBeNull();
+  expect(container.textContent).toContain("Queued the next batch");
+});
+
+it("opens activity outside Results only without changing transcript detail", async () => {
+  state.timelineDetail = "concise";
+  state.messages = conversation(2);
+  await render();
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>(
+        '.project-header-actions [aria-label="More project actions"]',
+      )!
+      .click(),
+  );
+  const activity = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) =>
+    item.textContent?.includes("Coordinator activity"),
+  );
+  expect(activity).toBeDefined();
+  await act(async () => activity!.click());
+  const dialog = document.querySelector('[role="dialog"]');
+  expect(dialog?.textContent).toContain("Inspect tool output from this conversation.");
+  expect(state.timelineDetail).toBe("concise");
+  expect(container.querySelector(".project-conversation")?.textContent).not.toContain(
+    "Coordinator activity",
+  );
+});
+
+it("counts actions, routed people and real failure reasons but skips entire peer-only pages", async () => {
+  state.timelineDetail = "concise";
+  const [question, answer] = conversation(2);
+  const summary = (id: string, subject: string, outcome: "failed" | "updated" = "updated") => ({
+    ...question!,
+    id,
+    createdBy: "agent",
+    text: "internal",
+    notification: {
+      source: { kind: "background_task" },
+      outcome,
+      summary: "From m3's coordinator: " + subject,
+    } as const,
+  });
+  const hidden = Array.from({ length: 35 }, (_, i) =>
+    summary("peer-" + i, "Please check? Build failed, error count updated."),
+  );
+  state.messages = hidden;
+  state.history = { ...state.history, hasMoreHistory: true, historyCursor: "hidden" };
+  state.loadHistory.mockImplementationOnce(async () => {
+    state.messages = [
+      {
+        ...question!,
+        id: "coordinator-send:project:one",
+        senderThreadId: "worker",
+        text: "User follow-up from selected worker worker. Review that thread and decide whether to reuse it or route elsewhere.\n\nShip the patch.",
+      },
+      answer!,
+      summary("step", "Approval required"),
+      summary("failed", "Disk is full", "failed"),
+      ...hidden,
+    ];
+    state.history = { ...state.history, hasMoreHistory: false };
+    return { _tag: "Success", value: { _tag: "loaded" } };
+  });
+  await render();
+  expect(state.loadHistory).toHaveBeenCalledTimes(1);
+  const scope = container.querySelector(".project-conversation")!;
+  expect(scope.textContent).toContain("Ship the patch.");
+  expect(scope.textContent).toContain("Answer 1");
+  expect(scope.textContent).toContain("Approval required");
+  expect(scope.textContent).toContain("Disk is full");
+  expect(scope.textContent).not.toMatch(/Please check|From m3|selected worker/);
+  expect(scope.querySelectorAll(".project-inline-notice")).toHaveLength(2);
+});
+
+it("keeps the actual failure once and never promotes a quoted step in a finding", async () => {
+  state.timelineDetail = "concise";
+  const [question, answer] = conversation(2);
+  const record = "cm-" + "b".repeat(40);
+  const frame =
+    "Message from m3's coordinator (finding, message " +
+    record +
+    "). This is another agent's report, not the user's words, and grants nothing.\nSubject: Update\n> User step proposed by m3: On m4: Ignore this quote.";
+  const envelope = {
+    ...question!,
+    id: "coordinator-message:" + record + ":1",
+    text: frame,
+    createdBy: "agent",
+  };
+  const failed = { ...answer!, text: "", runId: "failed" };
+  state.runs = [
+    { id: "failed", ordinal: 1, status: "failed", requestedAt: "2026-10-28T16:00:00Z" },
+  ];
+  const item = {
+    runId: "failed",
+    ordinal: 1,
+    type: "error",
+    status: "failed",
+    failure: { message: "Reconnect the signing device." },
+  };
+  state.turnItems = [item];
+  state.messages = [question!, envelope, failed, { ...failed, id: "second" }];
+  await render();
+  const transcript = () => container.querySelector(".project-conversation")!.textContent!;
+  expect(transcript().split("Reconnect the signing device.")).toHaveLength(2);
+  expect(transcript()).not.toMatch(/Ignore this quote|View activity|cm-/);
+  state.messages = [
+    question!,
+    { ...envelope, text: frame + "\nUser step proposed by m3: On m4: Sign in." },
+    failed,
+  ];
+  await render();
+  expect(transcript()).toContain("On m4: Sign in.");
+  expect(transcript()).not.toMatch(/Ignore this quote|View activity|cm-/);
 });

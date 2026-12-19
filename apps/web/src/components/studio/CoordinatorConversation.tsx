@@ -21,6 +21,9 @@ import {
   isWorkerCompletionWake,
   isClientCancellation,
   routineCoordinatorMessage,
+  coordinatorFrameAction,
+  legacyPeerAction,
+  coordinatorActionText,
   projectReportMessageIds,
   projectSystemNotice,
   returnedFollowUpIds,
@@ -42,8 +45,6 @@ import { ReportArtifact } from "../chat/ReportArtifact";
 import { CoordinatorRunActivity } from "./CoordinatorRunActivity";
 import {
   checkedWakeReplies,
-  conciseActivityGroups,
-  coordinatorResultStep,
   coordinatorConversationView,
   type RunActivity,
 } from "../../studio/coordinatorActivity";
@@ -103,7 +104,6 @@ import {
   AnnouncedThreadCard,
   MessageThreadLink,
 } from "./CoordinatorThreadLinks";
-import { CoordinatorActivityGroup } from "./CoordinatorActivityGroup";
 import { RemoteWorkerCardList } from "./RemoteWorkerCards";
 import { CoordinatorAccessWaiting } from "./CoordinatorAccessWaiting";
 import { useAccessWaitingThreads } from "../../studio/accessWaiting";
@@ -116,6 +116,7 @@ import { CoordinatorMessageCard, CoordinatorOutgoingMessages } from "./Coordinat
 import {
   CoordinatorMessagesFilterSwitch,
   CoordinatorMessagesOnly,
+  CoordinatorActions,
   useConversationCoordinatorMessages,
   usePeerMessagePlacement,
 } from "./ConversationCoordinatorMessages";
@@ -277,7 +278,7 @@ export function CoordinatorConversation({
   const [scope, setScope] = useState<HTMLDivElement | null>(null);
   const findQuery = useConversationFindQuery(scope);
   const timelineDetail = useTimelineDetail(scopedThreadKey(ref));
-  const concise = timelineDetail === "concise" && !findQuery;
+  const concise = timelineDetail === "concise";
   const allMessages = thread?.projection.messages ?? EMPTY_MESSAGES;
   // A worker finishing wakes the coordinator, but the person sees it on the
   // worker's status and in a notification that opens it, not as a card here.
@@ -480,8 +481,8 @@ export function CoordinatorConversation({
   );
   // A follow-up the coordinator only passed back to its own worker is left out with its reply.
   const hidden = useMemo(
-    () => returnedFollowUpIds(messages, project, linkWorkers, turnItems ?? []),
-    [messages, project, linkWorkers, turnItems],
+    () => (concise ? null : returnedFollowUpIds(messages, project, linkWorkers, turnItems ?? [])),
+    [concise, messages, project, linkWorkers, turnItems],
   );
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const newThreads = useMemo(
@@ -505,7 +506,7 @@ export function CoordinatorConversation({
   const candidates = useMemo(
     () =>
       prepared
-        .filter(({ message }) => !hidden.has(message.id))
+        .filter(({ message }) => !hidden?.has(message.id))
         .map((row) => ({
           ...row,
           announcedKey: (newThreads.get(row.message.id) ?? EMPTY_IDS).join("\n"),
@@ -522,64 +523,104 @@ export function CoordinatorConversation({
   );
   // Resolve visibility before windowing. A page of empty assistant turns,
   // internal notices or hidden tool retries must not consume any visible slots.
-  const activityGroups = useMemo(() => {
-    if (!concise) return null;
-    return conciseActivityGroups(
-      candidates.map((row) => ({
-        id: row.message.id,
-        runId: row.message.runId,
-        answered:
-          row.message.role === "assistant" &&
-          row.notice === null &&
-          Boolean(row.message.text.trim() || row.announcedKey || row.attachments.length),
-        empty:
-          !row.decision &&
-          row.notice === null &&
-          isMetadataOnlyAssistantMessage(row.message, Boolean(row.announcedKey)),
-      })),
-      (turnItems ?? []).filter(coordinatorResultStep),
-      new Set<string>((runs ?? []).filter((run) => run.status === "failed").map((run) => run.id)),
+  const errors = useMemo(() => {
+    const result = new Map<string, string>();
+    if (!concise) return result;
+    const failed = new Set(
+      (runs ?? []).filter((run) => run.status === "failed").map((run) => run.id),
     );
-  }, [concise, candidates, turnItems, runs]);
+    for (const item of turnItems ?? []) {
+      if (
+        item.type !== "error" ||
+        !item.runId ||
+        !failed.has(item.runId) ||
+        item.runId === failure?.runId
+      )
+        continue;
+      const text = item.failure.message.trim();
+      if (text && !isClientCancellation(text)) result.set(item.runId, text);
+    }
+    return result;
+  }, [concise, runs, turnItems, failure?.runId]);
   const peer = useConversationCoordinatorMessages(project, onOpenThread, timestampFormat, [
     ...workers,
     ...remoteWorkerThreads,
     ...peerThreads,
   ]);
-  const [peerOnly, setPeerOnly] = useState(false);
+  const [showPeerMessages, setShowPeerMessages] = useState(false);
+  const peerOnly = !concise && showPeerMessages;
   const { card, byId } = peer;
   const visiblePeer = useMemo(() => {
-    if (!concise || peerOnly) return { card, byId };
-    const all = card.all.filter((entry) => entry.userStep || entry.kind === "problem");
-    return { byId: new Map(all.map((entry) => [entry.id, entry])), card: { ...card, all } };
-  }, [concise, peerOnly, card, byId]);
+    if (!concise) return { card, byId };
+    const all = card.all.filter(
+      (entry) =>
+        entry.direction === "incoming" &&
+        (entry.userStep || entry.kind === "problem") &&
+        coordinatorActionText(entry.userStep?.text ?? entry.subject),
+    );
+    const actions = new Map(all.map((entry) => [entry.id, entry]));
+    // A digest is anchored by its first record, which can be a hidden finding.
+    const byRun = new Map(all.map((entry) => [entry.wokenRunId, entry]));
+    for (const { message } of candidates) {
+      const posted = coordinatorMessageRow(message.id);
+      if (!posted?.digest) continue;
+      const run = byId.get(posted.recordId)?.wokenRunId;
+      const action = run && byRun.get(run);
+      if (action) actions.set(posted.recordId, action);
+    }
+    return { byId: actions, card: { ...card, all } };
+  }, [concise, card, byId, candidates]);
   const rows = useMemo(() => {
     if (!concise) return candidates;
-    return candidates.filter((row) => {
-      if (row.decision || row.attachments.length) return true;
-      const card = coordinatorMessageRow(row.message.id);
-      if (card && visiblePeer.byId.has(card.recordId)) return true;
+    const remaining = new Map(errors);
+    return candidates.flatMap((row) => {
+      const { message } = row;
+      if (row.decision) return [row];
+      const posted = coordinatorMessageRow(message.id);
+      if (posted && visiblePeer.byId.has(posted.recordId)) return [row];
+      const notice = (text: string) => [{ ...row, notice: text, text }];
+      if (/^coordinator-message(?:-digest)?:/.test(message.id)) {
+        const action = coordinatorFrameAction(message.text);
+        return action ? notice(action) : [];
+      }
+      const human =
+        message.role === "user" &&
+        (message.createdBy === "user" || message.id.startsWith("async-answer:"));
+      if (human) return row.attachments.length || row.text.trim() ? [row] : [];
       if (
-        checkedWakes?.has(row.message.id) &&
-        !row.announcedKey &&
-        (replySources.get(row.message.id)?.length ?? 0) <= 1
+        message.role === "user" &&
+        message.createdBy === "agent" &&
+        !message.notification &&
+        !row.routine
       )
-        return false;
-      if (activityGroups?.get(row.message.id) === null) return false;
-      return !routineCoordinatorMessage(row.message);
+        return [];
+      if (message.notification || message.role === "system") {
+        const action = legacyPeerAction(message.notification ?? { summary: message.text });
+        if (action !== undefined) return action ? notice(action) : [];
+      }
+      if (row.attachments.length || row.announcedKey) return [row];
+      if (checkedWakes?.has(message.id) && (replySources.get(message.id)?.length ?? 0) <= 1)
+        return [];
+      if (!row.text.trim()) {
+        const reason = message.runId && remaining.get(message.runId);
+        if (!reason || !message.runId) return [];
+        remaining.delete(message.runId);
+        return notice(reason);
+      }
+      return routineCoordinatorMessage(message) ? [] : [row];
     });
-  }, [concise, candidates, activityGroups, checkedWakes, replySources, visiblePeer.byId]);
+  }, [concise, candidates, errors, checkedWakes, replySources, visiblePeer.byId]);
   // Separators, "Worked for" lines and action rows follow the messages that show.
   const turns = useMemo(
     () =>
       coordinatorTurnLayout(
-        rows.map(({ message }) => ({
+        rows.map(({ message, notice }) => ({
           id: message.id,
           role: message.role,
           createdAt: message.createdAt,
           updatedAt: message.updatedAt,
           streaming: message.streaming,
-          notice: message.createdBy !== "user" && projectSystemNotice(message) !== null,
+          notice: notice !== null,
         })),
       ),
     [rows],
@@ -871,13 +912,16 @@ export function CoordinatorConversation({
             Loading the retained coordinator…
           </p>
         )}
-        {peer.linked ? (
-          <CoordinatorMessagesFilterSwitch card={peer.card} on={peerOnly} onChange={setPeerOnly} />
+        {peer.linked && !concise ? (
+          <CoordinatorMessagesFilterSwitch
+            card={peer.card}
+            on={peerOnly}
+            onChange={setShowPeerMessages}
+          />
         ) : null}
         {peerOnly ? <CoordinatorMessagesOnly card={peer.card} /> : null}
         {thread && rows.length === 0 && !history.hasMoreHistory ? empty : null}
         {(peerOnly ? [] : rows.slice(firstShown)).map((row) => {
-          const group = activityGroups?.get(row.message.id);
           return (
             <Fragment key={row.message.id}>
               {row.decision ? (
@@ -895,10 +939,12 @@ export function CoordinatorConversation({
                 </>
               ) : null}
               {peerCards.has(row.message.id) ? (
-                <CoordinatorMessageCard {...peerCard} messages={peerCards.get(row.message.id)!} />
-              ) : group ? (
-                <CoordinatorActivityGroup {...group} onOpen={onOpenCoordinatorActivity} />
-              ) : group === null || row.decision?.folded ? null : (
+                concise ? (
+                  <CoordinatorActions messages={peerCards.get(row.message.id)!} />
+                ) : (
+                  <CoordinatorMessageCard {...peerCard} messages={peerCards.get(row.message.id)!} />
+                )
+              ) : row.decision?.folded ? null : (
                 <CoordinatorMessageRow
                   message={row.message}
                   replySources={
@@ -958,7 +1004,11 @@ export function CoordinatorConversation({
           );
         })}
         {peerOnly ? null : <CoordinatorOutgoingMessages {...peerCard} messages={outgoing.rest} />}
-        {peerOnly ? null : <CoordinatorMessageCard {...peerCard} messages={incomingRest} />}
+        {peerOnly ? null : concise ? (
+          <CoordinatorActions messages={incomingRest} />
+        ) : (
+          <CoordinatorMessageCard {...peerCard} messages={incomingRest} />
+        )}
         <RemoteWorkerCardList
           workers={remotePlacement.live}
           onOpenThread={onOpenThread}
@@ -1190,7 +1240,7 @@ const CoordinatorMessageRow = memo(function CoordinatorMessageRow({
       </>
     );
   if (isMetadataOnlyAssistantMessage(message, announced.length > 0 || attachments.length > 0)) {
-    return message.runId ? (
+    return timelineDetail !== "concise" && message.runId ? (
       <button
         type="button"
         className="sws-turn-summary"

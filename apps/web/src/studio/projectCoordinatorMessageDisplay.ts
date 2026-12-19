@@ -470,8 +470,9 @@ export function routineCoordinatorMessage(message: {
   const peer = /^coordinator-message(?:-digest)?:/.test(message.id);
   if (!note && !peer && message.role === "user" && message.createdBy === "user") return false;
   const text = (note?.summary ?? message.text).trim();
-  if (isClientCancellation(text)) return true;
+  if (peer || isClientCancellation(text) || /^View activity\.?$/i.test(text)) return true;
   if (note?.outcome === "failed" || note?.outcome === "cancelled") return false;
+  if (note && legacyPeerAction(note) === null) return true;
   if (
     message.role !== "assistant" &&
     !note &&
@@ -491,7 +492,7 @@ export function routineCoordinatorMessage(message: {
     )
   )
     return true;
-  if (peer || /^From .+'s coordinator: /i.test(text)) return true;
+  if (/^From .+'s coordinator: /i.test(text)) return true;
   if (message.role === "assistant" && !note) return false;
   return (
     /^(?:(?:advisor|review) (?:started|queued|running|finished)|(?:\d+ (?:tools?|tool calls?|commands?|retries))(?: [·,] \d+ (?:tools?|tool calls?|commands?|retries))*)[. …]*$/i.test(
@@ -507,4 +508,44 @@ export function routineCoordinatorMessage(message: {
       text,
     )
   );
+}
+
+/** Before the peer index hydrates, only the receiver's own unquoted fields
+ * identify a user step. The quoted report can contain arbitrary instructions. */
+export function coordinatorFrameAction(text: string): string | null {
+  const lines = text.split("\n");
+  if (
+    !/^Message from .+'s coordinator \((?:finding|request|reply|problem), message cm-/.test(
+      lines[0] ?? "",
+    )
+  )
+    return null;
+  const step = lines.find((line) => line.startsWith("User step proposed by "));
+  const action = step?.match(/^User step proposed by .+?: (On .+)$/)?.[1];
+  const subject = lines[0]?.includes("(problem, message ")
+    ? lines[1]?.match(/^Subject: (.+)$/)?.[1]
+    : undefined;
+  return coordinatorActionText(action ?? subject ?? "") || null;
+}
+
+export function coordinatorActionText(text: string): string {
+  return text.replace(/\bcm-[a-f0-9]{40}\b/gi, "").trim();
+}
+
+/** Unindexed summaries lack a message kind. Keywords in a finding aren't
+ * consent prompts. Preserve explicit user requests and terminal failures. */
+export function legacyPeerAction(note: {
+  summary: string;
+  outcome?: string | undefined;
+}): string | null | undefined {
+  const match = /^From .+'s coordinator: (.*)$/i.exec(note.summary.trim());
+  if (!match) return undefined;
+  const subject = coordinatorActionText(match[1]!);
+  if (
+    note.outcome === "failed" ||
+    note.outcome === "cancelled" ||
+    /^(?:Approval required|Action required|Waiting for your approval)[.!]?$/i.test(subject)
+  )
+    return subject || null;
+  return null;
 }
