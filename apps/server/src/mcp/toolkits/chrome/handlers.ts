@@ -620,6 +620,8 @@ const showJarvis = (input: ChromeJarvisShowInput) =>
 
 const dispatchChrome = <N extends ChromeToolName>(action: N, input: Record<string, unknown>) =>
   Effect.gen(function* () {
+    if (action === "chrome_jarvis_show")
+      return (yield* showJarvis(input as ChromeJarvisShowInput)) as Answer<N>;
     const scope = yield* requireChromeAccess;
     const threadId = scope.thread.threadId;
     const named = typeof input.machine === "string" ? input.machine : undefined;
