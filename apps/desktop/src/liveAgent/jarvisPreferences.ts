@@ -98,6 +98,8 @@ export async function answerJarvis(
     const text = `I'm using ${grant.model}. Plan speed and fastest model selection aren't available on this route.`;
     return intent === "inspect" ? { text } : fail(text);
   }
+  if (intent !== "inspect" && !(await allowed()))
+    return fail("I can't change preferences in this mode.");
   const current = planStatusOf(await access.planStatus?.(intent !== "inspect"));
   if (!current || current.state !== "ready" || current.model !== grant.model)
     return fail("I couldn't verify the available models. Check Settings > Persi Jarvis.");

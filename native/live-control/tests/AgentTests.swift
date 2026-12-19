@@ -1528,6 +1528,15 @@ struct AgentTests {
     let suite = "dev.persi.tests.agent.textwindow.\(getpid())"
     let window = LiveTextWindow(defaults: UserDefaults(suiteName: suite))
     defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+    window.setReply("Previous answer")
+    window.setRequest("make this")
+    expect(window.reply == "Previous answer", "partial speech keeps the previous reply")
+    window.beginRequest()
+    window.setRequest("make this bigger")
+    expect(window.reply.isEmpty && window.requestReply == "Previous answer",
+           "the displayed reply clears but the window choice can still resize it")
+    window.beginRequest()
+    expect(window.requestReply.isEmpty, "a later request cannot revive an old reply")
     let panels = NSApplication.shared.windows.filter { $0.title == "\(AgentNames.name) text" }
     expect(panels.count >= 1, "the text window is one of this helper's windows")
     for panel in panels {

@@ -263,6 +263,13 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
       await page.getByRole("menu").waitFor();
       await page.getByRole("button", { name: "Threads", exact: true }).click();
       await page.getByRole("heading", { name: "Threads", exact: true }).waitFor();
+      await page.getByRole("menu").waitFor({ state: "hidden" });
+      await sidebarButton.click({ button: "right" });
+      await page.getByRole("menu").waitFor();
+      await search.click();
+      await page.locator('[role="menu"]').waitFor({ state: "detached" });
+      if (!(await search.evaluate((input) => input === document.activeElement)))
+        failures.push("Closing the Jarvis menu took focus from Search");
       await page.screenshot({ path: NodePath.join(output, "active-navigation.png") });
     }
     const fromSidebar = async () => {

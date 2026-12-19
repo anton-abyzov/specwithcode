@@ -113,7 +113,13 @@ export function SidebarHandsMenu({
   };
   return (
     <Menu modal={false} open={open} onOpenChange={(next) => onOpenChange(next)}>
-      <MenuPopup anchor={anchor} side="top" align="end" width="lg" finalFocus={anchor}>
+      <MenuPopup
+        anchor={anchor}
+        side="top"
+        align="end"
+        width="lg"
+        finalFocus={(interaction) => (interaction === "keyboard" ? anchor.current : false)}
+      >
         <MenuGroup>
           <MenuGroupLabel>{LIVE_AGENT_NAME}</MenuGroupLabel>
           <MenuItem data-hands-menu="model" onClick={() => go("model")}>

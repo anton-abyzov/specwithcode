@@ -499,6 +499,7 @@ function loopRig(
     turns?: TurnScript[];
     grants?: (clock: { now: number }) => LoopGrants;
     openSettings?: () => Promise<void>;
+    modelChanged?: (message: string) => void;
     server?: (base: LoopServer) => LoopServer;
     installedApp?: (name: string) => Promise<boolean>;
     capabilities?: readonly LiveAgentCapability[];
@@ -554,6 +555,7 @@ function loopRig(
         },
       },
       server,
+      ...(options.modelChanged ? { modelChanged: options.modelChanged } : {}),
       ...(options.openSettings ? { openSettings: options.openSettings } : {}),
       ...(options.installedApp ? { installedApp: options.installedApp } : {}),
       ...(options.capabilities ? { capabilities: options.capabilities } : {}),
@@ -642,65 +644,101 @@ describe("local Jarvis requests", () => {
     expect(r.turnRequests).toHaveLength(0);
   });
 
-  it("uses listed measurements, preserves the saved tier and reads back its effective speed", async () => {
-    const model = "gpt-6.3-astra";
-    const fastest = "gpt-6.1-terra";
-    const status = {
-      state: "ready",
-      sentence: "Ready",
-      next: "Ready",
-      action: "none",
-      model,
-      effort: "low",
-      version: "0.177.3",
-      resetsAtMs: null,
-      checkedAtMs: 1,
-      tier: "ultrafast",
-      models: [model, fastest].map((id) => ({
-        id,
-        label: id,
-        result: "tested",
-        note: "Tested",
-        faster: true,
-        ultrafast: false,
-      })),
-    };
-    const planChoose = vi.fn(async () => ({ ok: true, value: { ...status, model: fastest } }));
-    const r = loopRig("act", {
+  it("opens local settings in Guide without checking or changing a plan", async () => {
+    const openSettings = vi.fn(async () => {});
+    const planStatus = vi.fn();
+    const planChoose = vi.fn();
+    const r = loopRig("guide", {
+      openSettings,
       grants: () => ({
-        grant: { ...grant, provider: "codex-plan", model },
+        grant: { ...grant, mode: "guide", provider: "codex-plan" },
         check: async () => true,
       }),
-      server: (base) => ({
-        ...base,
-        planStatus: async () => ({ ok: true, value: status }),
-        planChoose,
-      }),
+      server: (base) => ({ ...base, planStatus, planChoose }),
     });
-    for (const text of [
-      "Can you use the fastest model?",
-      "Speak faster",
-      "Set model speed to ultrafast",
-    ]) {
-      const count = r.rows.length;
-      r.typed(text);
-      await vi.waitFor(() => expect(r.rows).toHaveLength(count + 1));
-    }
+    r.typed("Open your settings");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(openSettings).toHaveBeenCalledOnce();
+    r.typed("Use the fastest model");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(2));
+    expect(planStatus).not.toHaveBeenCalled();
     expect(planChoose).not.toHaveBeenCalled();
-    const words = { utterance: 2, revision: 1, text: "Use the fastest model." };
-    r.loop.handle({ event: "partial", ...words });
-    r.advance(500);
-    await flush();
-    expect(planChoose).not.toHaveBeenCalled();
-    r.loop.handle({ event: "final", ...words });
-    await vi.waitFor(() => expect(r.rows).toHaveLength(4));
-    expect(planChoose).toHaveBeenCalledExactlyOnceWith({ model: fastest });
-    expect(r.sent.at(-1)).toMatchObject({
-      op: "say",
-      text: expect.stringContaining("terra at Faster"),
-    });
-    expect(r.turnRequests).toHaveLength(0);
   });
+
+  it.each([false, true])(
+    "reads back the effective model even if a new utterance overtakes the save (%s)",
+    async (overtaken) => {
+      const model = "gpt-6.3-astra";
+      const fastest = "gpt-6.1-terra";
+      const status = {
+        state: "ready",
+        sentence: "Ready",
+        next: "Ready",
+        action: "none",
+        model,
+        effort: "low",
+        version: "0.177.3",
+        resetsAtMs: null,
+        checkedAtMs: 1,
+        tier: "ultrafast",
+        models: [model, fastest].map((id) => ({
+          id,
+          label: id,
+          result: "tested",
+          note: "Tested",
+          faster: true,
+          ultrafast: false,
+        })),
+      };
+      const saving = Promise.withResolvers<unknown>();
+      const planChoose = vi.fn(() => saving.promise);
+      const modelChanged = vi.fn();
+      const r = loopRig("act", {
+        modelChanged,
+        grants: () => ({
+          grant: { ...grant, provider: "codex-plan", model },
+          check: async () => true,
+        }),
+        server: (base) => ({
+          ...base,
+          planStatus: async () => ({ ok: true, value: status }),
+          planChoose,
+        }),
+      });
+      for (const text of [
+        "Can you use the fastest model?",
+        "Speak faster",
+        "Set model speed to ultrafast",
+      ]) {
+        const count = r.rows.length;
+        r.typed(text);
+        await vi.waitFor(() => expect(r.rows).toHaveLength(count + 1));
+      }
+      expect(planChoose).not.toHaveBeenCalled();
+      const words = { utterance: 2, revision: 1, text: "Use the fastest model." };
+      r.loop.handle({ event: "partial", ...words });
+      r.advance(500);
+      await flush();
+      expect(planChoose).not.toHaveBeenCalled();
+      r.loop.handle({ event: "final", ...words });
+      await vi.waitFor(() =>
+        expect(planChoose).toHaveBeenCalledExactlyOnceWith({ model: fastest }),
+      );
+      if (overtaken) r.typed("Who are you?");
+      saving.resolve({ ok: true, value: { ...status, model: fastest } });
+      await vi.waitFor(() =>
+        expect(modelChanged).toHaveBeenCalledExactlyOnceWith(
+          expect.stringContaining("terra at Faster"),
+        ),
+      );
+      if (!overtaken)
+        expect(r.sent.at(-1)).toMatchObject({
+          op: "say",
+          text: expect.stringContaining("terra at Faster"),
+        });
+      expect(r.turnRequests).toHaveLength(0);
+    },
+  );
 
   it("saves an explicit supported tier only while the request still owns its grant", async () => {
     const model = "gpt-6.1-terra";

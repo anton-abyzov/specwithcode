@@ -2554,8 +2554,10 @@ export class LiveAgentLoop {
       task.local = true;
       task.committed = true;
       this.#clocks(task, "instant");
+      // Opening the app's own settings is local navigation. Guide can show the
+      // page but cannot change preferences. Dry runs do neither.
       const canChange = async () =>
-        this.#mode === "act" &&
+        (this.#mode === "act" || (intent === "settings" && this.#mode === "guide")) &&
         !this.#stale(gen) &&
         !task.finished &&
         !this.#speechPending(task) &&
@@ -2574,11 +2576,16 @@ export class LiveAgentLoop {
         failed: true,
         changedModel: false,
       }));
-      if (this.#stale(gen) || task.finished) return;
-      await this.#say(reply.text, gen).catch(() => null);
-      if (this.#stale(gen) || task.finished) return;
-      this.#finish(task, reply.failed ? "failed" : "done");
-      if (reply.changedModel) this.#deps.modelChanged?.(reply.text);
+      try {
+        if (this.#stale(gen) || task.finished) return;
+        await this.#say(reply.text, gen).catch(() => null);
+        if (this.#stale(gen) || task.finished) return;
+        this.#finish(task, reply.failed ? "failed" : "done");
+      } finally {
+        // A newer utterance can cancel speech but cannot undo a confirmed save.
+        // End only the session whose grant was revoked, even on a stale return.
+        if (reply.changedModel) this.#deps.modelChanged?.(reply.text);
+      }
       return;
     }
     if (split) {
