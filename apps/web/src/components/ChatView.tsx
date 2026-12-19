@@ -12,7 +12,7 @@ import type {
 import { useProjectDraftSendGuard } from "./chat/ProjectDraftSendGuard";
 import { useComposerAccessRecommendation } from "./chat/AccessRecommendation";
 import { useProjectCoordinatorHandoff } from "~/hooks/useProjectCoordinatorHandoff";
-import { coordinatorForkHandoff } from "./chat/coordinatorForkHandoff";
+import { coordinatorForkHandoff, forkDraftAction } from "./chat/coordinatorForkHandoff";
 import { coordinatorDeviceHandoff } from "./chat/coordinatorDeviceHandoff";
 import { openBackgroundChatComposer, useNewChatDestination } from "~/hooks/useNewChatDestination";
 import { chatControlAnchor, chatUsesPanelSheet } from "./chat/embeddedProjectLayout";
@@ -234,7 +234,10 @@ import {
   deriveThreadRuntime,
   presentProviderGoal,
 } from "@specweave-studio/client-runtime/state/thread-execution";
-import { threadSupportsProviderHandoff } from "@specweave-studio/client-runtime/state/thread-workflows";
+import {
+  resolveLatestForkTarget,
+  threadSupportsProviderHandoff,
+} from "@specweave-studio/client-runtime/state/thread-workflows";
 import {
   codexFeedbackMessage,
   parseCodexFeedbackCommand,
@@ -12530,9 +12533,16 @@ export default function ChatView(props: ChatViewProps) {
   );
 
   const onForkFromRun = useCallback(
-    async (input: { readonly sourceThreadId: ThreadId; readonly runId: RunId }) => {
+    async (
+      input: { readonly sourceThreadId: ThreadId; readonly runId: RunId },
+      consume?: (outcome: Awaited<ReturnType<typeof coordinatorForkHandoff>>) => boolean,
+    ) => {
       if (!activeThread || activeEnvironmentUnavailable) return;
-      if (await coordinatorForkHandoff(openCoordinatorHandoff, environmentId, input)) return;
+      const handoff = await coordinatorForkHandoff(openCoordinatorHandoff, environmentId, input);
+      if (handoff !== "standalone") {
+        if (handoff === "opened") consume?.(handoff);
+        return;
+      }
       const targetThreadId = newThreadId();
       const targetThreadRef = scopeThreadRef(environmentId, targetThreadId);
       const result = await forkThreadFromRun({
@@ -12561,7 +12571,7 @@ export default function ChatView(props: ChatViewProps) {
         );
         return;
       }
-      await openThreadRoute(targetThreadRef);
+      if (!consume || consume(handoff)) await openThreadRoute(targetThreadRef);
     },
     [
       activeEnvironmentUnavailable,
@@ -12571,6 +12581,96 @@ export default function ChatView(props: ChatViewProps) {
       openCoordinatorHandoff,
       openThreadRoute,
       setThreadError,
+    ],
+  );
+  const forkInFlight = useRef(false);
+  // Resolve only for a slash trigger or an explicit submission, never on every transcript update.
+  const forkContext =
+    appCommandsOffered &&
+    editingQueuedRun === null &&
+    pendingAccessRequest === null &&
+    pendingApprovals.length === 0 &&
+    pendingUserInputs.length === 0 &&
+    !activePendingProgress &&
+    !composerHasNonPromptContent;
+  const resolveFork = useCallback(
+    () =>
+      forkContext &&
+      serverProjection &&
+      serverProjection.thread.id === activeThreadId &&
+      !paintOnlyDisplayedTimeline &&
+      !activeEnvironmentUnavailable &&
+      !continueBusy &&
+      !isPreparingWorktree &&
+      activeRunningTurnId === null
+        ? resolveLatestForkTarget(serverProjection)
+        : null,
+    [
+      forkContext,
+      serverProjection,
+      activeThreadId,
+      paintOnlyDisplayedTimeline,
+      activeEnvironmentUnavailable,
+      continueBusy,
+      isPreparingWorktree,
+      activeRunningTurnId,
+    ],
+  );
+  const canForkLatest = useCallback(() => resolveFork() !== null, [resolveFork]);
+  const forkLatest = useCallback(
+    (expected: string) => {
+      if (
+        !activeThread ||
+        forkInFlight.current ||
+        sendInFlightRef.current ||
+        environmentChangeRef.current !== null ||
+        draftMachinePendingRef.current ||
+        !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) ||
+        currentRouteThreadKeyRef.current !== routeThreadKey
+      )
+        return;
+      const forkTarget = resolveFork();
+      if (!forkTarget) {
+        setThreadError(activeThread.id, tx("Forking is unavailable in this thread right now."));
+        return;
+      }
+      const draft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
+      if (draft?.prompt !== expected || promptRef.current !== expected) return;
+      forkInFlight.current = true;
+      void onForkFromRun(forkTarget, (outcome) => {
+        const action = forkDraftAction(outcome, {
+          draft,
+          currentDraft: useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
+          onSource: currentRouteThreadKeyRef.current === routeThreadKey,
+          prompt: promptRef.current,
+        });
+        if (action === "keep") return false;
+        setComposerDraftPrompt(composerDraftTarget, "");
+        if (action === "clear-active") {
+          promptRef.current = "";
+          composerRef.current?.resetCursorState();
+        }
+        return true;
+      }).finally(() => {
+        forkInFlight.current = false;
+      });
+    },
+    [
+      activeThread,
+      environmentId,
+      sendInFlightRef,
+      environmentChangeRef,
+      draftMachinePendingRef,
+      currentRouteThreadKeyRef,
+      routeThreadKey,
+      resolveFork,
+      setThreadError,
+      tx,
+      composerDraftTarget,
+      promptRef,
+      onForkFromRun,
+      setComposerDraftPrompt,
+      composerRef,
     ],
   );
   const onCompactContext = () => {
@@ -12999,6 +13099,10 @@ export default function ChatView(props: ChatViewProps) {
       return;
     }
     if (projectDraftSendGuard.preventSend()) return;
+    if (forkContext && !directAnnotation && /^\/fork$/i.test(promptRef.current.trim())) {
+      forkLatest(promptRef.current);
+      return;
+    }
     // Typed out in full rather than picked from the menu. Attachments or contexts
     // mean the user is sending a prompt, so those go through as usual.
     if (
@@ -16943,6 +17047,8 @@ export default function ChatView(props: ChatViewProps) {
                                       ? openUsageLimits
                                       : undefined
                                   }
+                                  canForkLatest={canForkLatest}
+                                  onForkLatest={forkLatest}
                                   onAppCommand={appCommandsOffered ? runAppCommand : undefined}
                                   environmentUnavailable={activeEnvironmentUnavailableState}
                                   accessRequestCard={pendingAccessRequestPanel}

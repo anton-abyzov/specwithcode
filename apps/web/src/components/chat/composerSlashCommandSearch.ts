@@ -4,6 +4,7 @@ import {
   scoreQueryMatch,
 } from "@specweave-studio/shared/searchRanking";
 
+import type { TranslatePhrase } from "../../i18n";
 import type { ComposerCommandItem } from "./ComposerCommandMenu";
 import { scoreProviderSkill } from "../../providerSkillSearch";
 
@@ -11,6 +12,16 @@ type SlashSearchItem = Extract<
   ComposerCommandItem,
   { type: "slash-command" | "app-command" | "provider-slash-command" | "skill" }
 >;
+
+export function forkCommandItem(tx: TranslatePhrase): SlashSearchItem {
+  return {
+    id: "slash:fork",
+    type: "slash-command",
+    command: "fork",
+    label: "/fork",
+    description: tx("Fork from the latest response"),
+  };
+}
 
 /**
  * A provider expands a slash command only when it opens the whole message;
@@ -25,9 +36,12 @@ export function slashCommandItemsForPromptPosition(
   if (isAtPromptStart) {
     return [...items];
   }
-  // An app command is a whole message, so it too is offered only at the start.
+  // Fork and app commands act on a whole message.
   return items.filter(
-    (item) => item.type !== "provider-slash-command" && item.type !== "app-command",
+    (item) =>
+      item.type !== "provider-slash-command" &&
+      item.type !== "app-command" &&
+      !(item.type === "slash-command" && item.command === "fork"),
   );
 }
 

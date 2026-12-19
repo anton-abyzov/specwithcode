@@ -352,6 +352,7 @@ import {
   rankPullRequestMatches,
 } from "../pullRequest/pullRequestList.logic";
 import {
+  forkCommandItem,
   searchSlashCommandItems,
   slashCommandItemsForPromptPosition,
 } from "./composerSlashCommandSearch";
@@ -1697,6 +1698,9 @@ export interface ChatComposerProps {
   onDismissAnswerProblem?: (() => void) | undefined;
   /** Picking /usage-limits from the menu is the action itself; the draft keeps nothing of it. */
   onUsageLimitsCommand?: (() => void) | undefined;
+  /** Only a bare command in an operable thread can fork the latest answer. */
+  canForkLatest?: (() => boolean) | undefined;
+  onForkLatest?: ((prompt: string) => void) | undefined;
   /** Runs `/stop`, `/continue`, `/stop-all`, `/continue-all` and `/status` in the app; absent hides them. */
   onAppCommand?: ((command: ComposerAppCommand) => void) | undefined;
   environmentUnavailable: {
@@ -3003,6 +3007,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     query: isPathTrigger ? pathTriggerQuery : null,
   });
   const hasAppCommands = props.onAppCommand !== undefined;
+  const forkOffered =
+    props.onForkLatest !== undefined &&
+    composerTrigger?.kind === "slash-command" &&
+    composerTrigger.rangeStart === 0 &&
+    prompt.slice(composerTrigger.rangeEnd).trim() === "" &&
+    Boolean(props.canForkLatest?.());
   const compactSlashCommandAvailable =
     composerTrigger?.kind === "slash-command" &&
     prompt.slice(0, composerTrigger.rangeStart).trim() === "" &&
@@ -3165,14 +3175,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             description: composerAppCommandDescription(entry),
           }))
         : [];
+      const forkItems = forkOffered ? [forkCommandItem(tx)] : [];
       // The app runs these itself; a provider command of the same name is shadowed.
       const appCommandNames = new Set<string>(appCommandItems.map((item) => item.command));
       const slashCommandItems = slashCommandItemsForPromptPosition(
         [
           ...builtInSlashCommandItems,
+          ...forkItems,
           ...appCommandItems,
           ...visibleProviderSlashCommandItems.filter(
-            (item) => !appCommandNames.has(item.command.name),
+            (item) =>
+              !appCommandNames.has(item.command.name) &&
+              !(hasAppCommands && item.command.name === "fork"),
           ),
           ...skillItems,
         ],
@@ -3265,6 +3279,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     compactSlashCommandAvailable,
     composerTrigger,
     hasAppCommands,
+    forkOffered,
+    tx,
     environmentId,
     environmentThreadShells,
     exactPullRequestLookup.data,
@@ -4482,7 +4498,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     };
   }, [readComposerSnapshot, resolveComposerTrigger]);
 
-  const { onUsageLimitsCommand, onAppCommand } = props;
+  const { onUsageLimitsCommand, onAppCommand, onForkLatest } = props;
   const onSelectComposerItem = useCallback(
     (item: ComposerCommandItem) => {
       if (composerSelectLockRef.current) return;
@@ -4511,6 +4527,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         return;
       }
       if (item.type === "slash-command") {
+        if (item.command === "fork") {
+          if (
+            forkOffered &&
+            trigger.kind === "slash-command" &&
+            trigger.rangeStart === 0 &&
+            !snapshot.value.slice(trigger.rangeEnd).trim()
+          )
+            onForkLatest?.(snapshot.value);
+          return;
+        }
         if (item.command === "model") {
           const applied = applyPromptReplacement(trigger.rangeStart, trigger.rangeEnd, "", {
             expectedText: snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd),
@@ -4653,6 +4679,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       handleInteractionModeChange,
       planModeUiEnabled,
       onUsageLimitsCommand,
+      forkOffered,
+      onForkLatest,
       onAppCommand,
       resolveActiveComposerTrigger,
     ],

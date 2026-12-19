@@ -3207,6 +3207,8 @@ export const zh: PhraseCatalog = {
   "Loading earlier steps…": "正在加载更早的步骤…",
   "Collapse · {label}": "折叠 · {label}",
   "Partial output retained": "已保留部分输出",
+  "Fork from the latest response": "从最新回复分叉",
+  "Forking is unavailable in this thread right now.": "此对话暂时无法分叉。",
   "Fork from this response": "从此回复分叉",
   Inherited: "继承",
   Synthetic: "合成",

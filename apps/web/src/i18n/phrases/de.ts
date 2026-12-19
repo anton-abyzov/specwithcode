@@ -3338,6 +3338,9 @@ export const de: PhraseCatalog = {
   "Loading earlier steps…": "Frühere Schritte werden geladen…",
   "Collapse · {label}": "Einklappen · {label}",
   "Partial output retained": "Teilausgabe behalten",
+  "Fork from the latest response": "Von der letzten Antwort abzweigen",
+  "Forking is unavailable in this thread right now.":
+    "In diesem Chat kann derzeit nicht abgezweigt werden.",
   "Fork from this response": "Von dieser Antwort abzweigen",
   Inherited: "Geerbt",
   Synthetic: "Synthetisch",

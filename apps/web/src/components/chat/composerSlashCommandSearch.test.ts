@@ -3,6 +3,7 @@ import { ProviderDriverKind } from "@specweave-studio/contracts";
 
 import type { ComposerCommandItem } from "./ComposerCommandMenu";
 import {
+  forkCommandItem,
   searchSlashCommandItems,
   slashCommandItemsForPromptPosition,
 } from "./composerSlashCommandSearch";
@@ -68,6 +69,14 @@ describe("searchSlashCommandItems", () => {
       "skill:claudeAgent:browser",
     ]);
     expect(searchSlashCommandItems(items, "/ill")).toEqual([]);
+  });
+
+  it("keeps a thread fork out of coordinator actions and multiline prose", () => {
+    const fork = forkCommandItem((phrase) => phrase);
+    expect(searchSlashCommandItems([fork], "/fork")).toMatchObject([
+      { type: "slash-command", command: "fork" },
+    ]);
+    expect(slashCommandItemsForPromptPosition([fork], false)).toEqual([]);
   });
 
   it("hides provider commands from slash completion after the first message line", () => {

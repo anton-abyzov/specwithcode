@@ -7,6 +7,7 @@ import {
   canForkProjectedAssistantItem,
   deriveThreadQueueWorkflowState,
   resolveLatestMergeBackRun,
+  resolveLatestForkTarget,
   threadSupportsProviderHandoff,
 } from "./threadWorkflows.ts";
 
@@ -195,7 +196,11 @@ describe("thread workflows", () => {
           appThreadId: "thread",
           providerInstanceId: "claudeAgent",
           providerSessionId: "claude-session-1",
-          nativeThreadRef: { driver: "claudeAgent", nativeId: "claude-native-1", strength: "strong" },
+          nativeThreadRef: {
+            driver: "claudeAgent",
+            nativeId: "claude-native-1",
+            strength: "strong",
+          },
         },
         {
           id: "codex-thread-23",
@@ -224,7 +229,6 @@ describe("thread workflows", () => {
         ] as never,
       }),
     ).toBe(false);
-
   });
 
   it("names a person's row picked for another model, not an agent's or an options change", () => {
@@ -790,5 +794,73 @@ describe("thread workflows", () => {
     );
     expect(state.waitReason).toBe(reason);
     expect(state.isHeld).toBe(true);
+  });
+});
+
+describe("resolveLatestForkTarget", () => {
+  function source(status: string, supported = true) {
+    return {
+      thread: { id: "own" },
+      runs: [{ id: "latest", status }],
+      providerThreads: [{ id: "thread", providerSessionId: "session" }],
+      providerSessions: [
+        { id: "session", capabilities: capabilities({ portableFork: supported }) },
+      ],
+      visibleTurnItems: [
+        {
+          sourceThreadId: "ancestor",
+          item: { type: "assistant_message", status: "completed", runId: "old" },
+        },
+        {
+          sourceThreadId: "own",
+          item: {
+            type: "assistant_message",
+            status: "completed",
+            runId: "latest",
+            providerThreadId: "thread",
+          },
+        },
+        {
+          sourceThreadId: "own",
+          item: { type: "tool_call", status: "completed", runId: "latest" },
+        },
+      ],
+    } as unknown as OrchestrationV2ThreadProjection;
+  }
+  it.each(["completed", "waiting", "failed", "interrupted", "cancelled"])(
+    "targets the newest %s reply even with later tool activity",
+    (status) => {
+      expect(resolveLatestForkTarget(source(status))).toEqual({
+        sourceThreadId: "own",
+        runId: "latest",
+      });
+    },
+  );
+  it.each(["running", "preparing", "starting", "queued", "rolled_back"])(
+    "never substitutes an earlier reply for a %s run",
+    (status) => {
+      expect(resolveLatestForkTarget(source(status))).toBeNull();
+    },
+  );
+  it("respects capability evidence and live work even after a message completes", () => {
+    expect(resolveLatestForkTarget(source("completed", false))).toBeNull();
+    const projection = source("completed");
+    expect(
+      resolveLatestForkTarget({
+        ...projection,
+        runs: [...projection.runs, ...source("running").runs],
+      }),
+    ).toBeNull();
+    expect(resolveLatestForkTarget({ ...projection, runs: [] })).toBeNull();
+    expect(resolveLatestForkTarget({ ...projection, visibleTurnItems: [] })).toBeNull();
+  });
+  it("keeps inherited reply provenance when the parent session is absent", () => {
+    const projection = source("completed");
+    expect(
+      resolveLatestForkTarget({
+        ...projection,
+        visibleTurnItems: projection.visibleTurnItems.slice(0, 1),
+      }),
+    ).toEqual({ sourceThreadId: "ancestor", runId: "old" });
   });
 });
