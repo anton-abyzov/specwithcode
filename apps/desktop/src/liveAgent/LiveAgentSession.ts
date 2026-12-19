@@ -177,11 +177,6 @@ export const SPEECH_KEY_REFRESH_MS = 45 * 60_000;
 
 /** How long a start waits for the first speech secret before the helper starts without it. */
 export const SPEECH_KEY_WAIT_MS = 2_000;
-/**
- * Without Speech Recognition nothing on this Mac can hear the first turn, so the start waits for
- * the first secret to come or be refused, at most this long, before it listens.
- */
-export const SPEECH_KEY_WAIT_NO_BACKUP_MS = 10_000;
 
 /** After a failed speech secret: the next tries, then the usual refresh. */
 export const SPEECH_KEY_RETRY_MS = [15_000, 60_000, 5 * 60_000] as const;
@@ -292,6 +287,10 @@ interface Live {
   speechModel: string | null;
   /** Ends the start's short wait for the first speech secret. */
   speechWait: (() => void) | null;
+  /** The first speech secret while it is on its way: true once the helper took it. */
+  firstKey: Promise<boolean> | null;
+  /** Ends a listen held for the first secret (true if Speech Recognition became allowed). */
+  listenHold: ((allow?: boolean) => void) | null;
   /** Cancels the next speech secret refresh. */
   speechRefresh: (() => void) | null;
   /** A refusal blocks both scheduled and helper-requested renewals until a new session. */
@@ -413,6 +412,13 @@ export class LiveAgentSessions {
       return true;
     }
     if (!live.capabilities.includes("listen")) return false;
+    // A second press, or the mic turned off, ends a listen still held for the first secret.
+    if (live.listenHold) {
+      live.listenHold();
+      if (on) return false;
+    }
+    if (on && !(await this.#firstKeyHeard(live))) return false;
+    if (live.halted || !live.pipe) return false;
     const reply = await live.pipe
       .request({
         op: "listen",
@@ -423,6 +429,27 @@ export class LiveAgentSessions {
       })
       .catch(() => null);
     return !!reply && !("error" in reply) && reply.listening;
+  }
+
+  /** Hold only the listen while the first OpenAI secret mints with Speech Recognition off. */
+  async #firstKeyHeard(live: Live): Promise<boolean> {
+    const first = live.firstKey;
+    if (!first || live.speech !== "openai-realtime" || appleSpeechAllowed(live.permissions?.speech))
+      return true;
+    const shown = live.state === "idle";
+    if (shown) live.pipe?.notify({ op: "state", state: "listening", label: "Starting microphone…" });
+    const held = await new Promise<boolean>((resolve) => {
+      const settle = (value = false) => {
+        if (live.listenHold !== settle) return;
+        live.listenHold = null;
+        if (shown && !live.halted && this.#live === live && live.state === "idle")
+          live.pipe?.notify({ op: "state", state: "idle" });
+        resolve(value);
+      };
+      live.listenHold = settle;
+      void first.then(settle, () => settle(false));
+    });
+    return held && !live.halted && this.#live === live;
   }
 
   // The pipe cannot focus until attach. Join the real result, including any refusal,
@@ -770,6 +797,8 @@ export class LiveAgentSessions {
       speech: "apple",
       speechModel: null,
       speechWait: null,
+      firstKey: null,
+      listenHold: null,
       speechRefresh: null,
       speechMint: "idle",
       speechFailures: 0,
@@ -831,6 +860,7 @@ export class LiveAgentSessions {
     live.speechRefresh?.();
     live.speechRefresh = null;
     live.speechWait?.();
+    live.listenHold?.();
     const grant = live.grants.grant;
     live.grants.revoke();
     live.changed?.();
@@ -965,14 +995,15 @@ export class LiveAgentSessions {
    * the session ends. Nothing here can fail or hold up the start: without the capability or a
    * secret the helper uses this Mac's recognizer, and the person reads one note why.
    */
-  #speechKeys(live: Live): Promise<void> {
+  #speechKeys(live: Live): Promise<boolean> {
     if (live.capabilities.includes("cloudSpeech")) return this.#speechKey(live, true);
     this.#deps.notify(speechUnavailableText("helper", appleSpeechAllowed(live.permissions?.speech)));
-    return Promise.resolve();
+    return Promise.resolve(false);
   }
 
-  async #speechKey(live: Live, first: boolean): Promise<void> {
-    if (live.speechMint !== "idle") return;
+  /** True when the helper took a new secret. */
+  async #speechKey(live: Live, first: boolean): Promise<boolean> {
+    if (live.speechMint !== "idle") return false;
     live.speechMint = "pending";
     live.speechRefresh?.();
     live.speechRefresh = null;
@@ -982,7 +1013,7 @@ export class LiveAgentSessions {
     } finally {
       live.speechMint = "idle";
     }
-    if (sent === "over") return;
+    if (sent === "over") return false;
     const error = typeof sent === "number" ? null : sent;
     if (first && error !== null)
       this.#deps.notify(
@@ -1005,7 +1036,7 @@ export class LiveAgentSessions {
           `${reason} Jarvis won't request OpenAI speech access again this session.`,
         );
       }
-      return;
+      return false;
     }
     // A transient failure tries again soon, then at the usual pace. A secret in use is renewed at 45
     // minutes, or sooner when it ends sooner, but never within a minute.
@@ -1021,6 +1052,7 @@ export class LiveAgentSessions {
       live.speechRefresh = null;
       if (!live.halted && this.#live === live) void this.#speechKey(live, false);
     });
+    return error === null;
   }
 
   /** When the helper took a new secret, its expiry; "over" when the session ended meanwhile. */
@@ -1127,10 +1159,9 @@ export class LiveAgentSessions {
       case "permissions":
         live.permissions = event.permissions;
         live.changed?.();
-        // A permission taken away while running: the helper stops too; the desktop does not wait.
+        if (live.listenHold && appleSpeechAllowed(event.permissions.speech)) live.listenHold(true);
         if (live.loop && live.applied && !permissionsReady(live.applied, event.permissions))
           this.#stop(live);
-        // A permission just granted may let a pending wider mode start.
         else if (live.loop && live.mode !== live.applied) void this.#reconcile(live);
         return;
       case "mode":
@@ -1143,6 +1174,8 @@ export class LiveAgentSessions {
         void this.#deps.saveDisplay?.({ textWindow: event.visible })?.catch(() => undefined);
         return;
       default:
+        if (live.listenHold && ["typed", "mute", "takeover", "final"].includes(event.event))
+          live.listenHold();
         if (live.loop) live.loop.handle(event);
         else if (live.early && live.early.length < MAX_EARLY_EVENTS) live.early.push(event);
     }
@@ -1286,11 +1319,11 @@ export class LiveAgentSessions {
     const grant = await this.#grant(live, live.mode);
     if (!grant) return this.#stop(live);
     const config = live.config!;
-    // The server gives a speech secret only for a session it granted. The start waits a moment
-    // for it, never longer: the helper uses this Mac's recognizer until one comes. Without Speech
-    // Recognition it waits for the first answer, up to 10 s, while the session shows as starting.
+    // Start waits at most SPEECH_KEY_WAIT_MS; without Speech Recognition only listen holds longer.
     if (live.speech === "openai-realtime") {
       const ready = this.#speechKeys(live);
+      live.firstKey = ready;
+      void ready.then(() => { if (live.firstKey === ready) live.firstKey = null; });
       await new Promise<void>((resolve) => {
         let cancel = () => {};
         const done = () => {
@@ -1300,12 +1333,7 @@ export class LiveAgentSessions {
           resolve();
         };
         live.speechWait = done;
-        cancel = this.#after(
-          appleSpeechAllowed(live.permissions?.speech)
-            ? SPEECH_KEY_WAIT_MS
-            : SPEECH_KEY_WAIT_NO_BACKUP_MS,
-          done,
-        );
+        cancel = this.#after(SPEECH_KEY_WAIT_MS, done);
         void ready.then(done);
       });
       if (live.halted) return;

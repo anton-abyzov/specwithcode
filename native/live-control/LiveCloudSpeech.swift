@@ -165,11 +165,13 @@ final class OpenAISpeechLink {
   var onTrace: ((String) -> Void)?
   /// Measurement only (the speech bench): every completed transcript, used or not. Queue; never logged.
   var onTranscript: ((String) -> Void)?
-  /// The secret is expired or rejected (`expired`), or a turn started with none (`no_key`). Once
-  /// per key: not again until `setKey`. Queue.
-  var onKeyLost: ((String) -> Void)?
-  /// Delivered on the same queue as key loss, so renewal cannot race a stale rejection in the UI.
-  var onKeyReady: (() -> Void)?
+  /// The secret is expired or rejected (`expired`), or a turn started with none (`no_key`), with
+  /// the key generation that failed. Once per key: not again until `setKey`. Queue.
+  var onKeyLost: ((String, Int) -> Void)?
+  /// Delivered on the same queue as key loss with its key generation, so renewal cannot race UI.
+  var onKeyReady: ((Int) -> Void)?
+  /// Generation of the latest key set on this link. Queue.
+  private(set) var keyGeneration = 0
   /// Audio bytes handed to the socket since this link was made. Queue.
   private(set) var sentBytes = 0
   // Queue.
@@ -230,14 +232,15 @@ final class OpenAISpeechLink {
   // MARK: Any thread
 
   /// A new secret is used from the next connection. With none before, a listening link connects now.
-  func setKey(secret: String, model: String) {
+  func setKey(secret: String, model: String, generation: Int? = nil) {
     queue.async { [self] in
       let first = self.secret == nil || expired
+      keyGeneration = generation ?? (keyGeneration + 1)
       self.secret = secret
       self.model = model
       expired = false
       keyLostSent = false
-      onKeyReady?()
+      onKeyReady?(keyGeneration)
       trace("key")
       if first && wanted { _ = connect() }
     }
@@ -496,7 +499,7 @@ final class OpenAISpeechLink {
     guard !keyLostSent else { return }
     keyLostSent = true
     trace("key lost reason=\(reason)")
-    onKeyLost?(reason)
+    onKeyLost?(reason, keyGeneration)
   }
 
   private func trace(_ line: String) {

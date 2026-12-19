@@ -667,8 +667,9 @@ export function HandsSteps({
   // OpenAI hears with Apple speech only as its backup, so Speech Recognition never holds it back,
   // with a helper that says so (`speechBackup`). An older helper still needs it.
   // Without a saved OpenAI key nothing but Apple speech can hear, so it is required again.
+  const localSpeechFlag = useLocalSpeechFlag();
   const speechRole = appleSpeechRole(
-    speechBackendOf(config ?? null),
+    speechBackendOf(config ?? null, undefined, localSpeechFlag),
     lastReport?.speechBackup === true && !!config && hasSpeechKey(config),
   );
   const readiness = setupReadiness({
@@ -1738,7 +1739,6 @@ export function HandsSteps({
     voiceWasReady.current = voiceReady;
     if (granted) setPhase((now) => (now === "noPermission" ? null : now));
   }, [voiceReady]);
-  const localSpeechFlag = useLocalSpeechFlag();
   // Any words will do. A plain test phrase, so it never reads as a wake word: only the shortcut
   // starts listening. The words recognized are shown under "You said", apart from this phrase.
   const phrase = tx("Can you hear me?");
