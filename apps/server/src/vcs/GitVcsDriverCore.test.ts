@@ -5359,9 +5359,8 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
                   "github.com": { enabled: true, repositoryAccounts: { "team/web": "work" } },
                 },
               },
-            }),
+            }).pipe(Layer.provideMerge(layerServerConfig)),
           ),
-          Effect.provide(layerServerConfig),
         );
         yield* driver.pushCurrentBranch(cwd, initialBranch);
         assert.equal(
