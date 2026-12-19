@@ -72,8 +72,35 @@ jobs:
       - name: Lint
         run: cargo clippy --locked --manifest-path ${{ env.CRATE }} --target x86_64-pc-windows-msvc --all-targets -- -D warnings
 
+      # The desktop tests (tests/desktop_*.rs) are ignored here and run in their own step below.
       - name: Unit and fixture tests
-        run: cargo test --locked --manifest-path ${{ env.CRATE }} --target x86_64-pc-windows-msvc
+        run: cargo test --locked --manifest-path ${{ env.CRATE }} --target x86_64-pc-windows-msvc --lib --bins --test fixtures
+
+      # Each tests/desktop_*.rs file needs the runner's desktop session. Its tests fail, never
+      # skip, when the flag, the session or a frame is missing (D-14), and this step fails unless
+      # every file ran at least one test and ignored none. They act only on windows they create.
+      - name: Desktop tests
+        shell: pwsh
+        env:
+          PERSI_JARVIS_DESKTOP_E2E: "1"
+        run: |
+          $files = @(Get-ChildItem native/live-control-windows/tests -Filter 'desktop_*.rs' | ForEach-Object { $_.BaseName } | Sort-Object)
+          if ($files.Count -eq 0) { Write-Error 'No desktop tests found'; exit 1 }
+          foreach ($t in $files) {
+            "::group::$t"
+            $log = Join-Path $env:RUNNER_TEMP "$t.log"
+            cargo test --locked --manifest-path $env:CRATE --target x86_64-pc-windows-msvc --test $t -- --ignored --test-threads=1 --nocapture 2>&1 | Tee-Object -FilePath $log
+            $code = $LASTEXITCODE
+            "::endgroup::"
+            if ($code -ne 0) { Write-Error "$t failed"; exit $code }
+            $result = Select-String -Path $log -Pattern 'test result: ok\. (\d+) passed; (\d+) failed; (\d+) ignored' | Select-Object -Last 1
+            if (-not $result) { Write-Error "$t printed no result"; exit 1 }
+            $passed = [int]$result.Matches[0].Groups[1].Value
+            $ignored = [int]$result.Matches[0].Groups[3].Value
+            "${t}: $passed passed, $ignored ignored"
+            if ($passed -lt 1 -or $ignored -ne 0) { Write-Error "$t did not run every test"; exit 1 }
+            Select-String -Path $log -Pattern '^(capture|overlay)[^:]*:' | ForEach-Object { $_.Line }
+          }
 
       - name: Build the helper
         run: cargo build --locked --release --manifest-path ${{ env.CRATE }} --target x86_64-pc-windows-msvc
@@ -157,8 +184,9 @@ jobs:
             native/live-control-windows/target
           key: jarvis-windows-arm64-${{ hashFiles('native/live-control-windows/Cargo.lock', 'native/live-control-windows/Cargo.toml') }}
 
+      # The desktop tests run on x64 only (D-13: live arm64 behaviour is a proof limit).
       - name: Unit and fixture tests
-        run: cargo test --locked --manifest-path ${{ env.CRATE }} --target aarch64-pc-windows-msvc
+        run: cargo test --locked --manifest-path ${{ env.CRATE }} --target aarch64-pc-windows-msvc --lib --bins --test fixtures
 
       - name: Build the helper
         run: cargo build --locked --release --manifest-path ${{ env.CRATE }} --target aarch64-pc-windows-msvc

@@ -1,6 +1,355 @@
-//! Masking of protected windows and the Persi overlay in a captured frame.
+//! Masking of protected windows in a captured frame (design D-06).
 //!
-//! Not built yet: it serves no capability, so dispatch answers its requests `unsupported`.
+//! Windows Graphics Capture has no process filter, so the helper blacks out every window of
+//! Persi, of a protected app and of the helper itself, by its visible frame plus a margin. It
+//! reads the window list when each frame arrives and before and after each copy, retries while
+//! the list is changing, and masks every place a window held while the frame was composed
+//! ([`covering`]), so a window that moved during the capture cannot leak.
+//!
+//! It serves no capability by itself: capture.rs uses it for `observe`.
+
+use crate::displays::Rect;
 
 /// The hello capabilities this module serves. dispatch.rs lists only what a module names here.
 pub const CAPABILITIES: &[&str] = &[];
+
+/// Pixels added on every side of a masked window's visible frame, for resize borders and the
+/// edge pixels of a scaled frame.
+pub const MARGIN: i32 = 4;
+
+/// What to mask. The helper builds it with [`Policy::helper`]; a test names its own windows.
+#[derive(Clone, Debug, Default)]
+pub struct Policy {
+    /// Every window of these processes.
+    pub pids: Vec<u32>,
+    /// These windows, by HWND value.
+    pub windows: Vec<isize>,
+    /// Every window of Persi and of the protected apps (`WINDOWS_DENIED_APP_IDS` and
+    /// `WINDOWS_PERSI_APP_IDS`), by app id.
+    pub protected_apps: bool,
+}
+
+impl Policy {
+    /// The helper's policy: its own windows, its parent's (Persi) and every protected app.
+    pub fn helper(own_pid: u32, parent_pid: Option<u32>) -> Self {
+        let mut pids = vec![own_pid];
+        pids.extend(parent_pid);
+        Policy {
+            pids,
+            windows: Vec::new(),
+            protected_apps: true,
+        }
+    }
+
+    /// True when a window of `pid` with app id `app` (if readable) is masked.
+    pub fn masks(&self, hwnd: isize, pid: u32, app: Option<&str>) -> bool {
+        self.windows.contains(&hwnd)
+            || self.pids.contains(&pid)
+            || (self.protected_apps && app.is_some_and(crate::protocol::is_denied_windows_app))
+    }
+}
+
+/// True when two mask lists cover the same windows at the same places, in any order.
+pub fn same(a: &[Rect], b: &[Rect]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut a = a.to_vec();
+    let mut b = b.to_vec();
+    let key = |r: &Rect| (r.left, r.top, r.right, r.bottom);
+    a.sort_by_key(key);
+    b.sort_by_key(key);
+    a == b
+}
+
+/// How long after its composition a frame can arrive at the helper, at most (inferred: one or
+/// two display refreshes, with room for a busy machine).
+pub const ARRIVAL_LATENCY: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// The mask for a frame that arrived at `arrived`, from timed mask lists (oldest first): every
+/// list read since `arrived - ARRIVAL_LATENCY`, plus the newest list read before then. The frame
+/// was composed inside that span, and a masked window that moved inside it repainted, which
+/// delivered a frame and so a list. Covering every place it held keeps it out of the frame.
+pub fn covering(
+    history: &[(std::time::Instant, Vec<Rect>)],
+    arrived: std::time::Instant,
+) -> Vec<Rect> {
+    let since = arrived.checked_sub(ARRIVAL_LATENCY).unwrap_or(arrived);
+    let first = history.iter().rposition(|(t, _)| *t <= since).unwrap_or(0);
+    let mut out: Vec<Rect> = Vec::new();
+    for (_, list) in &history[first..] {
+        for r in list {
+            if !out.contains(r) {
+                out.push(*r);
+            }
+        }
+    }
+    out
+}
+
+/// Blacks out every rectangle in a BGRA buffer of `width` by `height` pixels whose top left pixel
+/// is the physical pixel `origin`. Rectangles are physical pixels; each is grown by [`MARGIN`].
+/// Returns the number of pixels blacked out.
+pub fn apply(
+    bgra: &mut [u8],
+    width: u32,
+    height: u32,
+    stride: usize,
+    origin: (i32, i32),
+    rects: &[Rect],
+) -> usize {
+    let buffer = Rect::new(origin.0, origin.1, width as i32, height as i32);
+    let mut count = 0;
+    for r in rects {
+        let clip = r.outset(MARGIN).intersect(&buffer);
+        if clip.is_empty() {
+            continue;
+        }
+        let x0 = (clip.left - origin.0) as usize;
+        let x1 = (clip.right - origin.0) as usize;
+        for y in (clip.top - origin.1) as usize..(clip.bottom - origin.1) as usize {
+            let row = &mut bgra[y * stride + x0 * 4..y * stride + x1 * 4];
+            for px in row.chunks_exact_mut(4) {
+                px.copy_from_slice(&[0, 0, 0, 255]);
+            }
+            count += x1 - x0;
+        }
+    }
+    count
+}
+
+#[cfg(windows)]
+pub use self::win::*;
+
+#[cfg(windows)]
+mod win {
+    use super::Policy;
+    use crate::displays::Rect;
+    use std::collections::HashMap;
+    use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT};
+    use windows::Win32::Graphics::Dwm::{
+        DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute,
+    };
+    use windows::Win32::System::Threading::{
+        OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+        QueryFullProcessImageNameW,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+    };
+    use windows::core::{BOOL, PWSTR};
+
+    /// A window's visible frame: DWM's extended frame bounds, which leave out the drop shadow,
+    /// else its window rectangle.
+    pub fn frame_bounds(hwnd: HWND) -> Option<Rect> {
+        let mut r = RECT::default();
+        // SAFETY: `r` is a RECT and the size passed is its size.
+        let dwm = unsafe {
+            DwmGetWindowAttribute(
+                hwnd,
+                DWMWA_EXTENDED_FRAME_BOUNDS,
+                &mut r as *mut RECT as *mut _,
+                size_of::<RECT>() as u32,
+            )
+        };
+        // SAFETY: out pointer to a local.
+        if dwm.is_err() && unsafe { GetWindowRect(hwnd, &mut r) }.is_err() {
+            return None;
+        }
+        let rect = crate::displays::rect(&r);
+        (!rect.is_empty()).then_some(rect)
+    }
+
+    /// True when the window is on screen: visible, not minimized and not cloaked (another virtual
+    /// desktop, a suspended Store app).
+    pub fn on_screen(hwnd: HWND) -> bool {
+        // SAFETY: plain queries on a window handle; a stale handle reads as not visible.
+        unsafe {
+            if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
+                return false;
+            }
+            let mut cloaked: u32 = 0;
+            let _ = DwmGetWindowAttribute(
+                hwnd,
+                DWMWA_CLOAKED,
+                &mut cloaked as *mut u32 as *mut _,
+                size_of::<u32>() as u32,
+            );
+            cloaked == 0
+        }
+    }
+
+    /// The app id of a process (its exe file name, `protocol::windows_app_id`), or `None`.
+    pub fn app_id(pid: u32) -> Option<String> {
+        // SAFETY: the handle is closed below; the buffer outlives the call.
+        unsafe {
+            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+            let mut buf = [0u16; 1024];
+            let mut len = buf.len() as u32;
+            let read = QueryFullProcessImageNameW(
+                process,
+                PROCESS_NAME_WIN32,
+                PWSTR(buf.as_mut_ptr()),
+                &mut len,
+            );
+            let _ = CloseHandle(process);
+            read.ok()?;
+            let path = String::from_utf16_lossy(&buf[..len as usize]);
+            let name = path.rsplit(['\\', '/']).next()?;
+            crate::protocol::windows_app_id(name)
+        }
+    }
+
+    /// One top-level window on screen.
+    #[derive(Clone, Debug)]
+    pub struct Window {
+        pub hwnd: isize,
+        pub pid: u32,
+        pub bounds: Rect,
+    }
+
+    unsafe extern "system" fn collect(hwnd: HWND, data: LPARAM) -> BOOL {
+        // SAFETY: `data` is the `Vec<HWND>` that `windows` passed in and outlives the call.
+        let list = unsafe { &mut *(data.0 as *mut Vec<HWND>) };
+        list.push(hwnd);
+        BOOL(1)
+    }
+
+    /// Every top-level window on screen, front to back.
+    pub fn windows() -> Vec<Window> {
+        let mut handles: Vec<HWND> = Vec::new();
+        // SAFETY: the callback only pushes into `handles`, which lives across the call.
+        unsafe {
+            let _ = EnumWindows(
+                Some(collect),
+                LPARAM(&mut handles as *mut Vec<HWND> as isize),
+            );
+        }
+        handles
+            .into_iter()
+            .filter(|&h| on_screen(h))
+            .filter_map(|h| {
+                let mut pid = 0u32;
+                // SAFETY: out pointer to a local.
+                unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) };
+                Some(Window {
+                    hwnd: h.0 as isize,
+                    pid,
+                    bounds: frame_bounds(h)?,
+                })
+            })
+            .collect()
+    }
+
+    /// The visible frames of every window the policy masks, now.
+    pub fn protected_rects(policy: &Policy) -> Vec<Rect> {
+        let mut apps: HashMap<u32, Option<String>> = HashMap::new();
+        windows()
+            .into_iter()
+            .filter(|w| {
+                let app = if policy.protected_apps {
+                    apps.entry(w.pid).or_insert_with(|| app_id(w.pid)).clone()
+                } else {
+                    None
+                };
+                policy.masks(w.hwnd, w.pid, app.as_deref())
+            })
+            .map(|w| w.bounds)
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lists_compare_in_any_order() {
+        let a = Rect::new(0, 0, 10, 10);
+        let b = Rect::new(5, 5, 10, 10);
+        assert!(same(&[a, b], &[b, a]));
+        assert!(!same(&[a, b], &[a]));
+        assert!(!same(&[a], &[Rect::new(0, 0, 10, 11)]));
+    }
+
+    #[test]
+    fn a_frame_is_masked_wherever_a_window_was_while_it_was_composed() {
+        use std::time::{Duration, Instant};
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        let (a, b, c, d) = (
+            Rect::new(0, 0, 10, 10),
+            Rect::new(20, 0, 10, 10),
+            Rect::new(40, 0, 10, 10),
+            Rect::new(60, 0, 10, 10),
+        );
+        let history = vec![
+            (at(0), vec![a]),
+            (at(500), vec![b]),
+            (at(950), vec![c]),
+            (at(1000), vec![d]),
+        ];
+        // Arrived at 1000: composed after 900, so b (the newest list before 900), c and d.
+        assert_eq!(covering(&history, at(1000)), vec![b, c, d]);
+        // Arrived at 2000: only the newest list.
+        assert_eq!(covering(&history, at(2000)), vec![d]);
+        // Older than every list: all of them.
+        let early = vec![(at(200), vec![a]), (at(250), vec![b])];
+        assert_eq!(covering(&early, at(210)), vec![a, b]);
+        assert!(covering(&[], at(0)).is_empty());
+    }
+
+    #[test]
+    fn the_policy_masks_by_window_process_and_app() {
+        let p = Policy::helper(10, Some(20));
+        assert!(p.masks(1, 10, None));
+        assert!(p.masks(1, 20, None));
+        assert!(p.masks(1, 30, Some("persi.exe")));
+        assert!(p.masks(1, 30, Some("1password.exe")));
+        assert!(!p.masks(1, 30, Some("notepad.exe")));
+        assert!(!p.masks(1, 30, None));
+        let only = Policy {
+            windows: vec![7],
+            ..Policy::default()
+        };
+        assert!(only.masks(7, 1, None));
+        assert!(!only.masks(8, 1, Some("persi.exe")));
+    }
+
+    #[test]
+    fn apply_blacks_out_with_the_margin_and_clips() {
+        let (w, h) = (40u32, 30u32);
+        let stride = w as usize * 4;
+        let mut buf = vec![200u8; stride * h as usize];
+        // The buffer's top left is physical (100, 50). A 10x10 window at (110, 60).
+        let n = apply(
+            &mut buf,
+            w,
+            h,
+            stride,
+            (100, 50),
+            &[Rect::new(110, 60, 10, 10)],
+        );
+        let side = (10 + 2 * MARGIN) as usize;
+        assert_eq!(n, side * side);
+        let px = |x: usize, y: usize| &buf[y * stride + x * 4..y * stride + x * 4 + 4];
+        assert_eq!(px(6, 6), [0, 0, 0, 255]);
+        assert_eq!(px(23, 23), [0, 0, 0, 255]);
+        assert_eq!(px(5, 6), [200, 200, 200, 200]);
+        assert_eq!(px(24, 24), [200, 200, 200, 200]);
+        // Partly off the buffer: clipped, no panic.
+        let n = apply(
+            &mut buf,
+            w,
+            h,
+            stride,
+            (100, 50),
+            &[Rect::new(90, 40, 15, 15)],
+        );
+        assert_eq!(n, (5 + MARGIN as usize) * (5 + MARGIN as usize));
+        assert_eq!(
+            apply(&mut buf, w, h, stride, (100, 50), &[Rect::new(0, 0, 5, 5)]),
+            0
+        );
+    }
+}
