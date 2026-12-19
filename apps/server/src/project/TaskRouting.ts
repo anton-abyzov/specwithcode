@@ -27,6 +27,7 @@ import {
   resolveLaneRouting,
 } from "@specweave-studio/shared/modelLanes";
 import {
+  isFreeTrackModel,
   isHeldSource,
   launchTrackLanes,
   trackStartEffort,
