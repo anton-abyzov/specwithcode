@@ -729,16 +729,14 @@ describe("safety rules", () => {
       ["Send", "This sends it now."],
       ["Place order", "This may charge you."],
       ["Delete", "This deletes it."],
-      ["Transfer", "This starts the transfer."],
       ["Make admin", "This changes who has access."],
-      ["Merge pull request", "This merges it."],
-      ["Deploy", "This deploys it."],
+      ["Confirm merge", "This merges it."],
+      ["Deploy now", "This deploys it."],
       ["Revoke", "This revokes it."],
       ["Uninstall", "This uninstalls it."],
       ["Reset", "This resets it."],
       ["Log out", "This signs you out."],
       ["Shut Down", "Unsaved work may be lost."],
-      ["Close account", "This closes the account."],
       ["Quit", "Unsaved work may be lost."],
     ] as const) {
       expect(note(pressed, button(name)), name).toBe(sentence);
@@ -763,6 +761,12 @@ describe("safety rules", () => {
       // The word is in the name, but the name is not the action, or the control only selects
       // or toggles: a false sentence here would be false consent.
       [pressed, button("Delete post")],
+      // These open a box, a composer or a form first; the press that follows does the thing.
+      [pressed, button("Merge pull request")],
+      [pressed, button("Reply all")],
+      [pressed, button("Post")],
+      [pressed, button("Transfer")],
+      [pressed, button("Close account")],
       [pressed, button("Cancel order")],
       [pressed, button("Send later")],
       [pressed, button("Change role")],

@@ -812,12 +812,14 @@ export const CONFIRM_NOTE_SENSITIVE = "Asking because this step looks sensitive.
 
 const UNSAVED = "Unsaved work may be lost.";
 
-/** What one press of a control of each kind does. A kind with no sure effect has no sentence. */
+/**
+ * What one press of a control of each kind does. A kind with no sure effect has no sentence: a
+ * transfer and closing an account start with a form, and signing in is not an effect to warn of.
+ */
 const EFFECTS: Readonly<Partial<Record<Category, string>>> = {
   send: "This sends it now.",
   pay: "This may charge you.",
   delete: "This deletes it.",
-  transfer: "This starts the transfer.",
   role: "This changes who has access.",
   merge: "This merges it.",
   deploy: "This deploys it.",
@@ -826,7 +828,6 @@ const EFFECTS: Readonly<Partial<Record<Category, string>>> = {
   reset: "This resets it.",
   "log out": "This signs you out.",
   "shut down": UNSAVED,
-  "close account": "This closes the account.",
   close: UNSAVED,
   quit: UNSAVED,
 };
@@ -837,20 +838,20 @@ const EFFECTS: Readonly<Partial<Record<Category, string>>> = {
  * schedules, and a message row titled "Can you send me the deck?" only selects.
  */
 const EFFECT_NAMES: Readonly<Partial<Record<Category, RegExp>>> = {
-  send: /^(?:send|post|publish|submit|tweet|reply all)(?: (?:now|it|message|email|reply))?$/,
-  pay: /^(?:pay|buy|purchase|subscribe|donate|place order|confirm purchase)(?: now)?$/,
+  // "Post", "Publish", "Tweet" and "Reply all" often open a composer: no sentence for them.
+  send: /^send(?: (?:now|it|message|email|reply))?$/,
+  pay: /^(?:pay|pay now|buy now|place order|confirm purchase)$/,
   delete:
-    /^(?:delete|erase|discard|delete (?:it|message|file|forever|permanently)|move to (?:trash|bin)|empty (?:trash|bin))$/,
-  transfer: /^transfer$/,
-  role: /^(?:grant access|remove member|make (?:an? )?(?:owner|editor|admin|administrator|moderator))$/,
-  merge: /^(?:(?:confirm|squash and|rebase and) )?merge(?: pull request)?$/,
-  deploy: /^deploy(?: now)?$/,
+    /^(?:delete(?: (?:it|message|file|forever|permanently))?|move to (?:trash|bin)|empty (?:trash|bin))$/,
+  role: /^(?:grant access|make (?:an? )?(?:owner|editor|admin|administrator|moderator))$/,
+  // "Merge pull request" opens the box that holds "Confirm merge": only the second one merges.
+  merge: /^confirm (?:squash and |rebase and )?merge$/,
+  deploy: /^(?:deploy now|confirm deploy)$/,
   revoke: /^revoke(?: (?:token|key))?$/,
   uninstall: /^uninstall$/,
   reset: /^reset$/,
   "log out": /^(?:log ?out|sign out)$/,
   "shut down": /^(?:shut ?down|restart)$/,
-  "close account": /^close (?:my |your |the )?account$/,
   close: /^close(?: (?:window|tab|all))?$/,
   quit: /^(?:quit|exit)(?: \S+){0,3}$/,
 };
