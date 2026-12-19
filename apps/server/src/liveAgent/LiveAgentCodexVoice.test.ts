@@ -1,10 +1,11 @@
-// @effect-diagnostics nodeBuiltinImport:off - the test reads the service source and makes a scratch home.
+// @effect-diagnostics nodeBuiltinImport:off - the test reads the service source, makes a scratch home and lists processes.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { expect, it } from "@effect/vitest";
+import { expect, it, vi } from "@effect/vitest";
 import {
   LIVE_AGENT_CONSENT_VERSION,
   LIVE_AGENT_DEFAULT_CONFIG,
@@ -142,6 +143,10 @@ class FakeAppServer {
   stopCloses = true;
   /** What the transport's `gone` answers after close: the process and its children are gone. */
   goneAfterClose = true;
+  /** The process, by start order, whose `gone` answers false even after close. */
+  lingers: number | null = null;
+  /** MCP servers only a later process reads back, as a config.toml edited between the two. */
+  newcomers: Rec | null = null;
   /** Processes started, in order, each with the servers it turned off. */
   readonly opens: Array<readonly string[]> = [];
   private disabled: readonly string[] = [];
@@ -151,6 +156,7 @@ class FakeAppServer {
     this.closed = false;
     this.disabled = this.disabledNext;
     this.opens.push(this.disabled);
+    const index = this.opens.length - 1;
     let mine = true;
     return {
       write: (line) => {
@@ -162,13 +168,17 @@ class FakeAppServer {
         this.closed = true;
         handlers.closed();
       },
-      gone: async () => !mine && this.goneAfterClose,
+      gone: async () => !mine && this.goneAfterClose && this.lingers !== index,
     };
   };
 
   /** The config this process reads back: listed servers it turned off read as off. */
   private readBack(): Rec {
-    const servers = this.config.mcp_servers as Rec | null | undefined;
+    const listed = this.config.mcp_servers as Rec | null | undefined;
+    const servers =
+      this.newcomers !== null && this.opens.length > 1 && listed !== null && listed !== undefined
+        ? { ...listed, ...this.newcomers }
+        : listed;
     if (!this.honorsOverrides || servers === null || typeof servers !== "object")
       return this.config;
     return {
@@ -320,6 +330,8 @@ const withVoice = <A, E>(
       disabled?: string[];
     }>;
     readonly logs: string[];
+    /** The options each spawn got, in order. */
+    readonly spawnOptions: unknown[];
     readonly home: string;
     /** The kept check result's file. */
     readonly checkFile: string;
@@ -350,6 +362,7 @@ const withVoice = <A, E>(
       disabled?: string[];
     }> = [];
     const logs: string[] = [];
+    const spawnOptions: unknown[] = [];
     const models = Layer.succeed(LiveAgentModels.LiveAgentModels, {
       check: () =>
         Effect.sync(() =>
@@ -380,16 +393,20 @@ const withVoice = <A, E>(
       Layer.provide(Layer.mergeAll(models, store, installation)),
       Layer.provide(Layer.succeed(LiveAgentPlanVoice, state.planVoice)),
       Layer.provide(
-        Layer.succeed(LiveAgentModels.LiveAgentCodexSpawn, (binary, cwd, codexHome, disabled) => {
-          spawned.push({
-            binary,
-            cwd,
-            home: codexHome,
-            ...(disabled !== undefined && disabled.length > 0 ? { disabled: [...disabled] } : {}),
-          });
-          fake.disabledNext = disabled ?? [];
-          return fake.open;
-        }),
+        Layer.succeed(
+          LiveAgentModels.LiveAgentCodexSpawn,
+          (binary, cwd, codexHome, disabled, options) => {
+            spawnOptions.push(options);
+            spawned.push({
+              binary,
+              cwd,
+              home: codexHome,
+              ...(disabled !== undefined && disabled.length > 0 ? { disabled: [...disabled] } : {}),
+            });
+            fake.disabledNext = disabled ?? [];
+            return fake.open;
+          },
+        ),
       ),
       Layer.provide(
         Layer.succeed(TeamRules, {
@@ -423,7 +440,17 @@ const withVoice = <A, E>(
         );
       }
       const voice = yield* LiveAgentCodexVoice;
-      return yield* body({ voice, fake, state, spawned, logs, home, checkFile, secret });
+      return yield* body({
+        voice,
+        fake,
+        state,
+        spawned,
+        logs,
+        spawnOptions,
+        home,
+        checkFile,
+        secret,
+      });
     }).pipe(
       Effect.provide(Layer.mergeAll(layer, Logger.layer([capture], { mergeWithExisting: false }))),
       Effect.ensuring(Effect.sync(() => NodeFS.rmSync(home, { recursive: true, force: true }))),
@@ -516,6 +543,117 @@ it("spawns Codex with that filtered environment, not the server's own", async ()
     for (const [name, value] of Object.entries(saved))
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
+    NodeFS.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/** A stand-in Codex that starts a child and a grandchild, writes their PIDs into `cwd`, then waits. */
+const TREE_CODEX = [
+  "#!/bin/sh",
+  "/bin/sh -c '/bin/sleep 30 & echo $! > grandchild.pid; wait' &",
+  "echo $! > child.pid",
+  "while [ ! -s grandchild.pid ]; do /bin/sleep 0.02; done",
+  "echo ready",
+  "exec /bin/cat > /dev/null",
+  "",
+].join("\n");
+
+const running = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+};
+
+/** Starts the stand-in reaped, waits for its line, closes it and reads `gone`. */
+const reapTree = async (dir: string) => {
+  const bin = NodePath.join(dir, "codex");
+  NodeFS.writeFileSync(bin, TREE_CODEX, { mode: 0o755 });
+  const transport = await new Promise<ReturnType<CodexOpen>>((resolve, reject) => {
+    const opened: ReturnType<CodexOpen> = spawnCodex(bin, dir, undefined, [], { reap: true })({
+      line: () => resolve(opened),
+      closed: () => reject(new Error("closed before a line")),
+    });
+  });
+  const pids = ["child.pid", "grandchild.pid"].map((name) =>
+    Number(NodeFS.readFileSync(NodePath.join(dir, name), "utf8").trim()),
+  );
+  expect(pids.every(running)).toBe(true);
+  transport.close();
+  return { gone: await transport.gone!(), pids };
+};
+
+it("kills every process the voice Codex started, and gone says so only once none runs", async () => {
+  const dir = scratchHome();
+  const pids: number[] = [];
+  try {
+    const reaped = await reapTree(dir);
+    pids.push(...reaped.pids);
+    expect(reaped.gone).toBe(true);
+    expect(reaped.pids.filter(running)).toEqual([]);
+  } finally {
+    for (const pid of pids) if (running(pid)) process.kill(pid, "SIGKILL");
+    NodeFS.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it("also kills a process the voice Codex starts while it is being closed", async () => {
+  const dir = scratchHome();
+  const bin = NodePath.join(dir, "codex");
+  // A child that keeps starting processes, as a busy app-server would at its close.
+  const marker = "/bin/sleep 31.4159";
+  NodeFS.writeFileSync(
+    bin,
+    [
+      "#!/bin/sh",
+      // Its line comes from the child, a few processes in, so the close meets it mid-run.
+      `/bin/sh -c 'i=0; while [ $i -lt 400 ]; do ${marker} & i=$((i+1)); [ $i -eq 5 ] && echo ready; done' &`,
+      "exec /bin/cat > /dev/null",
+      "",
+    ].join("\n"),
+    { mode: 0o755 },
+  );
+  const left = () =>
+    NodeChildProcess.execFileSync("/bin/ps", ["-A", "-o", "pid=,command="], { encoding: "utf8" })
+      .split("\n")
+      .filter((row) => /^\s*\d+ \/bin\/sleep 31\.4159$/.test(row))
+      .map((row) => Number(row.trim().split(/\s+/)[0]));
+  try {
+    const transport = await new Promise<ReturnType<CodexOpen>>((resolve, reject) => {
+      const opened: ReturnType<CodexOpen> = spawnCodex(bin, dir, undefined, [], { reap: true })({
+        line: () => resolve(opened),
+        closed: () => reject(new Error("closed before a line")),
+      });
+    });
+    transport.close();
+    expect(await transport.gone!()).toBe(true);
+    expect(left()).toEqual([]);
+  } finally {
+    for (const pid of left()) process.kill(pid, "SIGKILL");
+    NodeFS.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it("says the voice Codex is not gone while one process it started still runs", async () => {
+  const dir = scratchHome();
+  const kill = process.kill.bind(process);
+  let survivor = -1;
+  // The grandchild ignores its SIGKILL, as a process that escaped the kill would.
+  const spy = vi.spyOn(process, "kill").mockImplementation((pid, signal) => {
+    if (survivor === -1 && NodeFS.existsSync(NodePath.join(dir, "grandchild.pid")))
+      survivor = Number(NodeFS.readFileSync(NodePath.join(dir, "grandchild.pid"), "utf8").trim());
+    if (pid === survivor && signal === "SIGKILL") return true;
+    return kill(pid, signal);
+  });
+  try {
+    const reaped = await reapTree(dir);
+    expect(reaped.gone).toBe(false);
+    expect(running(survivor)).toBe(true);
+  } finally {
+    spy.mockRestore();
+    if (survivor > 0 && running(survivor)) process.kill(survivor, "SIGKILL");
     NodeFS.rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -737,10 +875,12 @@ it("counts the voice process isolated only with every MCP server off and every r
 it.effect("turns each listed MCP server off by its own flag, in the process and the thread", () =>
   withVoice(
     {},
-    ({ voice, fake, spawned }) =>
+    ({ voice, fake, spawned, spawnOptions }) =>
       Effect.gen(function* () {
         const { chunks } = yield* reading(voice);
         expect(chunks[0]?.t).toBe("answer");
+        // Each voice process is reaped with everything it started.
+        expect(spawnOptions).toEqual([{ reap: true }, { reap: true }]);
         // The first process only reads the list and ends before any thread; the second starts
         // with both servers off and reads them back off.
         expect(spawned.map((one) => one.disabled ?? [])).toEqual([[], ["higgsfield", "node_repl"]]);
@@ -786,6 +926,11 @@ it.effect("refuses before any thread when a listed MCP server stays on despite i
     // A name no flag can carry: no second process, no thread.
     yield* refusedWith((fake) => {
       fake.config = { ...STRICT_CONFIG, mcp_servers: { "odd.name": { enabled: true } } };
+    });
+    // A server only the second process lists, even one already off: the first read missed it.
+    yield* refusedWith((fake) => {
+      fake.config = { ...STRICT_CONFIG, mcp_servers: LISTED_SERVERS };
+      fake.newcomers = { late_one: { command: "node", args: [], enabled: false } };
     });
   }),
 );
@@ -1274,7 +1419,7 @@ it.effect("falls back on a realtime error, a refused start, no answer in time, o
   }),
 );
 
-it("offers ChatGPT voice only while a kept pass covers exactly this Mac's Codex, home and account", () => {
+it("offers ChatGPT voice only while a kept pass covers exactly this Mac's Codex, home and account type", () => {
   const key = {
     revision: PLAN_VOICE_CHECK_REVISION,
     version: "0.177.3",
@@ -1577,6 +1722,11 @@ it.effect("fails the check when voice does not close on request or Codex is not 
       (fake: FakeAppServer) => {
         fake.goneAfterClose = false;
       },
+      // The first process, ended once it listed the MCP servers, still runs.
+      (fake: FakeAppServer) => {
+        fake.config = { ...STRICT_CONFIG, mcp_servers: LISTED_SERVERS };
+        fake.lingers = 0;
+      },
     ])
       yield* withVoice(
         { checked: null },
@@ -1720,4 +1870,61 @@ it.effect("fails the check and kills Codex when the desktop goes away while it l
       expect(yield* voice.checkStatus).toMatchObject({ state: "failed", failure: "connect" });
     }),
   ),
+);
+
+it.effect("a check refused at the handshake voids an earlier pass for this key", () =>
+  withVoice(
+    {},
+    ({ voice, checkFile }) =>
+      Effect.gen(function* () {
+        expect(yield* voice.checkStatus).toMatchObject({ state: "passed" });
+        const run = yield* checking(voice);
+        yield* until(() => resultOf(run.chunks) !== null);
+        expect(resultOf(run.chunks)).toMatchObject({ state: "signed_out" });
+        expect(keptRecord(checkFile)).toMatchObject({ passed: false });
+        // After a reload Settings no longer offers it, and a session asks for the check.
+        expect(yield* voice.checkStatus).toMatchObject({ state: "failed" });
+        const open = yield* reading(voice);
+        expect(open.chunks[0]).toEqual({ t: "fallback", reason: "check_needed" });
+      }),
+    (fake) => {
+      fake.account = null;
+    },
+  ),
+);
+
+it.effect("a check whose response is never read claims nothing, and two at once start one", () =>
+  Effect.gen(function* () {
+    yield* withVoice({}, ({ voice, fake }) =>
+      Effect.gen(function* () {
+        // The route returned the stream, but the client left before its body was written.
+        const dropped = yield* voice.check(OFFER);
+        expect(typeof dropped).not.toBe("string");
+        expect(fake.opens).toEqual([]);
+        const again = yield* voice.check(OFFER);
+        expect(typeof again).not.toBe("string");
+        const open = yield* reading(voice);
+        expect(open.chunks[0]?.t).toBe("answer");
+      }),
+    );
+    yield* withVoice({ checked: null }, ({ voice, fake, checkFile }) =>
+      Effect.gen(function* () {
+        const first = yield* voice.check(OFFER);
+        const second = yield* voice.check(OFFER);
+        if (typeof first === "string" || typeof second === "string") throw new Error("refused");
+        const lines: string[][] = [[], []];
+        const fibers = yield* Effect.forEach([first, second], (stream, i) =>
+          Stream.runForEach(stream, (text) => Effect.sync(() => lines[i]!.push(text))).pipe(
+            Effect.forkChild,
+          ),
+        );
+        yield* until(() => lines.some((each) => each.join("").includes('"answer"')));
+        // One Codex, one check: the other stream ended at once with no line and kept nothing.
+        expect(fake.opens).toHaveLength(1);
+        expect(lines.filter((each) => each.length === 0)).toHaveLength(1);
+        expect(keptRecord(checkFile)).toBeNull();
+        for (const fiber of fibers) yield* Fiber.interrupt(fiber);
+      }),
+    );
+  }),
 );

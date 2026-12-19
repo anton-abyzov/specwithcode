@@ -240,6 +240,31 @@ function descendantsOf(root: number): number[] {
   return found;
 }
 
+/**
+ * Freezes `root` and every process it started, at any depth, and returns the ones it started. A
+ * stopped process starts nothing more, so the listing is taken again until it holds no new process:
+ * a child started while the first listing ran is found by the next one, while its parent still
+ * holds it. Bounded, like `descendantsOf`.
+ */
+function freezeTree(root: number): number[] {
+  const stop = (pid: number) => {
+    try {
+      process.kill(pid, "SIGSTOP");
+    } catch {}
+  };
+  stop(root);
+  const frozen = new Set<number>();
+  for (let round = 0; round < 8; round += 1) {
+    const fresh = descendantsOf(root).filter((pid) => !frozen.has(pid));
+    if (fresh.length === 0) break;
+    for (const pid of fresh) {
+      frozen.add(pid);
+      stop(pid);
+    }
+  }
+  return [...frozen];
+}
+
 const alive = (pid: number) => {
   try {
     process.kill(pid, 0);
@@ -280,7 +305,7 @@ export function spawnCodex(
       open = false;
       lines.close();
       // Its own children go with it: none of them may outlive the process Persi started.
-      started = options.reap === true && child.pid !== undefined ? descendantsOf(child.pid) : [];
+      started = options.reap === true && child.pid !== undefined ? freezeTree(child.pid) : [];
       child.kill("SIGKILL");
       for (const pid of started) {
         try {

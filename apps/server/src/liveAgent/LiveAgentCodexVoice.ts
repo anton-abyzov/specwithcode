@@ -539,6 +539,8 @@ interface PlanVoiceSession {
   /** The self check's watch, on the check's own session only. */
   readonly check: CheckProbe | null;
   rpc: CodexVoiceRpc | null;
+  /** The processes this session started before `rpc`, closed when it replaced them. */
+  readonly retired: CodexVoiceRpc[];
   threadId: string | null;
   finished: boolean;
   closeSent: boolean;
@@ -926,7 +928,10 @@ const make = Effect.gen(function* () {
   const connect = (s: PlanVoiceSession, start: Prepared, cwd: string, disabled: string[]) => {
     const previous = s.rpc;
     s.current = null;
-    previous?.close();
+    if (previous !== null) {
+      previous.close();
+      s.retired.push(previous);
+    }
     const mine = {};
     s.current = mine;
     const rpc = new CodexVoiceRpc(
@@ -1040,6 +1045,7 @@ const make = Effect.gen(function* () {
         current: null,
         check,
         rpc: null,
+        retired: [],
         threadId: null,
         finished: false,
         closeSent: false,
@@ -1147,11 +1153,12 @@ const make = Effect.gen(function* () {
       if (cwd === null) return yield* refuse("unreachable");
 
       const voice = `p${(yield* crypto.randomUUIDv4.pipe(Effect.orDie)).replaceAll("-", "")}`;
+      const s = yield* newSession(voice, grant, emit, scope, null);
       // Checked again with nothing in between the check and the claim: two opens at once on one
-      // grant never both start Codex, and no session starts beside a check.
+      // grant never both start Codex, and no session starts beside a check. A refused record's
+      // inbox fiber ends with this stream's scope.
       if (checking || [...sessions.values()].some((other) => other.grant === grant))
         return yield* refuse("busy");
-      const s = yield* newSession(voice, grant, emit, scope, null);
       sessions.set(voice, s);
       // One Jarvis grant at a time: a session left on an older grant ends now.
       for (const other of [...sessions.values()])
@@ -1289,8 +1296,13 @@ const make = Effect.gen(function* () {
         const reason = Result.isFailure(started) ? started.failure.reason : "unreachable";
         yield* fail(s, reason);
         const seen = checkRefusal(reason);
-        // A state is no check result for this key: nothing is kept, and Settings says why.
-        if ("state" in seen) return out({ t: "result", check: shown(seen.state) });
+        // A state is no check result for this key, and Settings says why. Nothing new is kept,
+        // but an earlier pass for this key no longer counts: every session would refuse here too.
+        if ("state" in seen) {
+          if (planVoiceCheckStatus(yield* readKept, { key }).state === "passed")
+            yield* keep({ key, passed: false, checkedAtMs: now() });
+          return out({ t: "result", check: shown(seen.state) });
+        }
         return yield* settle(false, seen.failure);
       }
       if (!isPlanVoiceSdp(started.success)) {
@@ -1348,9 +1360,14 @@ const make = Effect.gen(function* () {
         );
       }
       yield* finish(s, { end: "closed" });
+      // Every process the check started, the one it retired for MCP servers too.
       const gone =
         rpc !== null &&
-        (yield* Effect.promise(() => rpc.gone()).pipe(
+        (yield* Effect.promise(() =>
+          Promise.all([...s.retired, rpc].map((each) => each.gone())).then((all) =>
+            all.every(Boolean),
+          ),
+        ).pipe(
           Effect.timeout(CHECK_STOP_MS * 2),
           Effect.orElseSucceed(() => false),
         ));
@@ -1372,13 +1389,25 @@ const make = Effect.gen(function* () {
       const refused = yield* checkAllowed;
       if (refused !== null) return refused;
       if (checking || sessions.size > 0) return "busy" as const;
-      checking = true;
-      return Stream.callback<string>((queue) => runCheck(queue, sdp)).pipe(
-        Stream.ensuring(
-          Effect.sync(() => {
-            checking = false;
-          }),
-        ),
+      // The check is claimed only once its stream runs: a response dropped unread claims nothing.
+      // A stream that finds a check or session started meanwhile ends at once with no line, runs
+      // no Codex and keeps nothing; the desktop then reads the status as it is.
+      return Stream.callback<string>((queue) =>
+        Effect.gen(function* () {
+          const claimed = yield* Effect.acquireRelease(
+            Effect.sync(() => {
+              if (checking || sessions.size > 0) return false;
+              checking = true;
+              return true;
+            }),
+            (mine) =>
+              Effect.sync(() => {
+                if (mine) checking = false;
+              }),
+          );
+          if (!claimed) return Queue.endUnsafe(queue);
+          yield* runCheck(queue, sdp);
+        }),
       );
     });
 
