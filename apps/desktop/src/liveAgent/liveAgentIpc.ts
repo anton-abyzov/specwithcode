@@ -10,6 +10,7 @@
  *   is off. A press while a session runs brings it forward; it never starts a second one.
  */
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Optional local audio, only in a development home.
+import * as NodeCrypto from "node:crypto";
 import { open as openFile, constants } from "node:fs/promises";
 import { ClientSettingsSchema, DEFAULT_CLIENT_SETTINGS } from "@specweave-studio/contracts";
 import { computeFontSizeTransition } from "@specweave-studio/shared/liveAgent/jarvisAssistant";
@@ -272,7 +273,7 @@ export const make = Effect.gen(function* () {
         const unavailable = "Focus one Persi project window and try again.";
         if (!owner || signal.aborted) return unavailable;
         const contents = owner.webContents;
-        const id = crypto.randomUUID();
+        const id = NodeCrypto.randomBytes(16).toString("hex");
         return new Promise<string>((resolve) => {
           const finish = (answer: string) => {
             if (!projectCalls.delete(id)) return;

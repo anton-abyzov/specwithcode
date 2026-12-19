@@ -4,13 +4,24 @@ export type ProjectRequest =
   | { kind: "find" | "open"; target: "project" | "thread"; name: string }
   | { kind: "send"; target: "project" | "thread"; name: string; message: string }
   | { kind: "place"; use: "current" | "home" | "estimate" }
+  | { kind: "preference"; field: "time zone" | "preferred language" | "preferred editor" }
   | { kind: "clarify" };
 
 // Parse only the user's complete utterance. Search results never enter this parser.
 export function projectRequest(input: string): ProjectRequest | null {
-  const text = input.trim().replace(/^(?:hey )?(?:persi|jarvis),? +/i, "");
+  const text = input
+    .trim()
+    .replace(/^(?:hey )?(?:persi|jarvis),? +/i, "")
+    .replace(
+      /^(ask|reply (?:to|in)|work in|send to|find|show|open) (?:this|the current) (project|thread)\b/i,
+      "$1 $2 current",
+    );
   if (/[\r\n]/.test(text)) return null;
-  if (/^(?:where am i(?: right now)?|what(?:'s| is) my (?:current )?location)[?.!]*$/i.test(text))
+  if (
+    /^(?:where am i(?: right now)?|what city am i in(?: right now)?|do you know (?:where i am|my location)|what(?:'s| is) my (?:current )?location)[?.!]*$/i.test(
+      text,
+    )
+  )
     return { kind: "place", use: "current" };
   if (
     /^(?:where (?:do i live|is my home)|what(?:'s| is) my home (?:city|location))[?.!]*$/i.test(
@@ -24,6 +35,15 @@ export function projectRequest(input: string): ProjectRequest | null {
     )
   )
     return { kind: "place", use: "estimate" };
+  const preference = /^what(?:'s| is) my (time zone|preferred language|preferred editor)[?.!]*$/i
+    .exec(text)?.[1]
+    ?.toLowerCase();
+  if (
+    preference === "time zone" ||
+    preference === "preferred language" ||
+    preference === "preferred editor"
+  )
+    return { kind: "preference", field: preference };
   const nav = /^(find|open|show)(?: the)? (project|thread)(?: named| called)? (.+?)[.!]?$/i.exec(
     text,
   );
@@ -97,8 +117,10 @@ export function placeAnswer(
         )
       )
         continue;
-      if (/^home/i.test(field[1]!)) home.add(field[2]!);
-      else {
+      if (/^home/i.test(field[1]!)) {
+        const savedAge = field[3] ? now - Date.parse(field[3]) : age;
+        if (savedAge >= 0 && savedAge < 180 * 86400000) home.add(field[2]!);
+      } else {
         const elapsed = now - Date.parse(field[3] ?? "");
         if (elapsed >= 0 && elapsed <= 3600000) current.add(field[2]!);
       }
@@ -117,4 +139,29 @@ export function placeAnswer(
   return use === "home"
     ? "Which city is home?"
     : "I can’t confirm your current location. Which city should I use?";
+}
+
+export function preferenceAnswer(field: string, passages: readonly Passage[], now: number) {
+  const values = new Set<string>();
+  for (const hit of passages) {
+    const age = now - Date.parse(hit.modifiedAt);
+    if (
+      !(age >= 0 && age < 180 * 86400000) ||
+      hit.supersededBy ||
+      (hit.status && hit.status !== "active") ||
+      containsMemorySecret(hit.excerpt)
+    )
+      continue;
+    for (const line of hit.excerpt.split(/\r?\n/)) {
+      const match =
+        /^(?:[-*] )?(time zone|preferred language|preferred editor): ([\p{L}][\p{L}0-9_+/-]*(?: [\p{L}0-9]+){0,2})$/iu.exec(
+          line.trim(),
+        );
+      if (match?.[1]?.toLowerCase() === field && match[2] && match[2].length < 48)
+        values.add(match[2]);
+    }
+  }
+  return values.size === 1
+    ? "Your saved " + field + " is " + [...values][0] + "."
+    : "I couldn’t confirm your " + field + ".";
 }

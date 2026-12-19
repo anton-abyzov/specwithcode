@@ -21,7 +21,7 @@ import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
 import { modelSelectionsEqual } from "@specweave-studio/shared/model";
 
 import { projectRequest } from "@specweave-studio/shared/liveAgent/jarvisProject";
-import { resolveRequest, lookupPlace, type JarvisScope } from "./jarvisScope";
+import { resolveRequest, lookupFact, type JarvisScope } from "./jarvisScope";
 import { APP_VERSION } from "../../branding";
 import {
   readPersistedClientSetting,
@@ -425,9 +425,12 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
         signal?.throwIfAborted();
         const fresh = resolve();
         if (typeof fresh === "string") return respond(fresh);
-        if (fresh.sources && route.kind === "place") {
+        if (fresh.sources && (route.kind === "place" || route.kind === "preference")) {
           const selected = context.current.jarvisScope?.selected;
-          const active = selected ? scopeThreadRef(environmentId, selected) : null;
+          const active =
+            route.kind === "place" && route.use !== "home" && selected
+              ? scopeThreadRef(environmentId, selected)
+              : null;
           const projection =
             active && selected && belongsToProject(scope, selected, readThreadShell(active))
               ? appAtomRegistry.get(environmentThreadDetails.threadAtom(active))?.projection
@@ -447,10 +450,10 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
                   ];
                 })
               : [];
-          const answer = await lookupPlace(
+          const answer = await lookupFact(
             context.current.jarvisScope!,
             fresh.sources,
-            route.use,
+            route,
             signal,
             threadFacts,
           );
@@ -460,12 +463,22 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
             !check.sources ||
             context.current.jarvisScope?.selected !== selected ||
             check.sources.length !== fresh.sources.length ||
-            check.sources.some((p, i) => p.id !== fresh.sources?.[i]?.id)
+            check.sources.some(
+              (p, i) =>
+                p.id !== fresh.sources?.[i]?.id ||
+                p.workspaceSettings?.revision !== fresh.sources?.[i]?.workspaceSettings?.revision,
+            )
           )
             return respond("Project access changed.");
+          if (desktop && !(await desktop.authorize(""))) return "Request stopped.";
+          signal?.throwIfAborted();
           return respond(answer);
         }
-        if (fresh.navigate) return respond(fresh.navigate());
+        if (fresh.navigate) {
+          const answer = fresh.navigate();
+          if (answer.startsWith("Opening ") && !desktop && !signal) close();
+          return respond(answer);
+        }
         if (!fresh.message || fresh.thread?.id !== action.thread?.id)
           return respond("The destination changed. Try again.");
         return await sendTurn(
@@ -539,7 +552,7 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
           before.id !== latest.current.id ||
           latest.current.problem ||
           !latest.current.model ||
-          !modelSelectionsEqual(before.model, latest.current.model) ||
+          !modelSelectionsEqual(targetModel, latest.current.model) ||
           before.workspace !== latest.current.workspace ||
           before.fromOrigin !== latest.current.fromOrigin ||
           (before.branch !== null && before.branch !== latest.current.branch))
@@ -605,7 +618,12 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
   };
 
   const voiceAsk = async (words: string, signal: AbortSignal) => {
-    const isLocal = projectRequest(words) !== null || parseJarvisAssistantIntent(words) !== null;
+    const voiceRoute = projectRequest(words);
+    const beforeReview =
+      voiceRoute?.kind === "send" && props.jarvisScope
+        ? resolveRequest(props.jarvisScope, voiceRoute)
+        : null;
+    const isLocal = voiceRoute !== null || parseJarvisAssistantIntent(words) !== null;
     if (!isLocal && latest.current.problem) return latest.current.problem;
     setReview(words);
     try {
@@ -625,6 +643,19 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
       if (mounted.current) setReview(null);
     }
     signal.throwIfAborted();
+    if (voiceRoute?.kind === "send") {
+      const after = context.current.jarvisScope
+        ? resolveRequest(context.current.jarvisScope, voiceRoute)
+        : null;
+      if (
+        !beforeReview ||
+        typeof beforeReview === "string" ||
+        !after ||
+        typeof after === "string" ||
+        beforeReview.thread?.id !== after.thread?.id
+      )
+        return "Check the destination and try again.";
+    }
     return submit(words, signal);
   };
   // Local Persi Jarvis help and settings work over voice even when no project model is selected;

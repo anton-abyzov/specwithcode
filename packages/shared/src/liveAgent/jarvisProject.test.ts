@@ -1,5 +1,5 @@
-import { expect, it } from "vitest";
-import { destination, placeAnswer, projectRequest } from "./jarvisProject.ts";
+import { expect, it } from "vite-plus/test";
+import { destination, placeAnswer, preferenceAnswer, projectRequest } from "./jarvisProject.ts";
 const now = Date.parse("2026-04-08T12:00:00Z");
 const hit = (excerpt: string) => ({ excerpt, modifiedAt: new Date(now).toISOString() });
 const home = hit("Home city: York");
@@ -32,4 +32,19 @@ it("requires a unique destination and a separate message", () => {
   });
   expect(projectRequest("Reply to thread One")).toEqual({ kind: "clarify" });
   expect(projectRequest("Can I open project Two?")).toBeNull();
+});
+
+it("reads one requested preference and keeps relative requests scoped", () => {
+  expect(
+    preferenceAnswer("time zone", [hit("Time zone: Europe/Paris\nPrivate: omitted")], now),
+  ).toBe("Your saved time zone is Europe/Paris.");
+  expect(projectRequest("Reply to this thread saying check tests")).toEqual({
+    kind: "send",
+    target: "thread",
+    name: "current",
+    message: "check tests",
+  });
+  expect(placeAnswer("home", [hit("Home city: York @ 2024-01-01T00:00Z")], now)).not.toContain(
+    "York",
+  );
 });

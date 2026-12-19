@@ -12,6 +12,7 @@ import {
 import {
   destination,
   placeAnswer,
+  preferenceAnswer,
   type ProjectRequest,
 } from "@specweave-studio/shared/liveAgent/jarvisProject";
 import { machineAssistantOf } from "@specweave-studio/shared/personalAssistant";
@@ -30,9 +31,7 @@ export interface JarvisScope {
   ) => Promise<ProjectKnowledgeSearchResult | null>;
   noteFiles?:
     | {
-        list: (
-          cwd: string,
-        ) => Promise<
+        list: (cwd: string) => Promise<
           readonly {
             path: string;
             kind: string;
@@ -67,16 +66,18 @@ export function resolveRequest(scope: JarvisScope, request: ProjectRequest) {
   if (request.kind === "clarify")
     return "Name the project or thread. For a message, say its name, then saying, then your message.";
   const local = scope.projects.filter((p) => p.environmentId === environmentId);
-  if (request.kind === "place") {
+  if (request.kind === "place" || request.kind === "preference") {
     const assistant = scope.personal ? machineAssistantOf(local) : undefined;
     return { sources: assistant && available(assistant) ? [assistant, project] : [project] };
   }
   if (request.target === "project") {
-    const target = destination(
-      local.filter((p) => available(p) && p.workspaceSettings?.kind !== "personal"),
-      (p) => projectDisplayTitle(p),
-      request.name,
-    );
+    const target = /^current$/i.test(request.name)
+      ? project
+      : destination(
+          local.filter((p) => available(p) && p.workspaceSettings?.kind !== "personal"),
+          (p) => projectDisplayTitle(p),
+          request.name,
+        );
     if (!target) return "Which project? Use its unique full name on this machine.";
     if (request.kind === "send")
       return target.id === projectId
@@ -155,16 +156,17 @@ export async function locationNotes(
 }
 
 // Search by fixed terms. Never send the request or an answer to another project.
-export async function lookupPlace(
+export async function lookupFact(
   scope: JarvisScope,
   sources: readonly EnvironmentProject[],
-  use: "estimate" | "current" | "home",
+  request: Extract<ProjectRequest, { kind: "place" | "preference" }>,
   signal?: AbortSignal,
   threadFacts: readonly { excerpt: string; modifiedAt: string }[] = [],
 ) {
+  const queries = request.kind === "place" ? ["location", "city"] : [request.field];
   const hits = await Promise.all(
     sources.flatMap((source) =>
-      ["location", "city"].map(async (query) => {
+      queries.map(async (query) => {
         signal?.throwIfAborted();
         const result = await scope.search(source, query).catch(() => null);
         if (
@@ -184,7 +186,9 @@ export async function lookupPlace(
     ),
   );
   signal?.throwIfAborted();
+  if (request.kind === "preference")
+    return preferenceAnswer(request.field, hits.flat(), Date.now());
   const notes = await Promise.all(sources.map((source) => locationNotes(scope, source, signal)));
   signal?.throwIfAborted();
-  return placeAnswer(use, [...hits.flat(), ...notes.flat(), ...threadFacts], Date.now());
+  return placeAnswer(request.use, [...hits.flat(), ...notes.flat(), ...threadFacts], Date.now());
 }
