@@ -282,9 +282,16 @@ function serverLayer(
         home: process.env.CODEX_HOME,
         account: "chatgpt",
       };
+      const secret = yield* (yield* ServerSecretStore.ServerSecretStore)
+        .getOrCreateRandom(LiveAgentCodexVoiceLayer.PLAN_VOICE_CHECK_SEAL_SECRET, 32)
+        .pipe(Effect.orDie);
       NodeFS.writeFileSync(
         NodePath.join(stateDir, LiveAgentCodexVoiceLayer.PLAN_VOICE_CHECK_FILE),
-        JSON.stringify({ key, passed: true, checkedAtMs: 1_000 }),
+        LiveAgentCodexVoiceLayer.sealPlanVoiceCheckRecord(secret, {
+          key,
+          passed: true,
+          checkedAtMs: 1_000,
+        }),
       );
     }),
   );

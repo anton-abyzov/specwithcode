@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off -- an HMAC seals the kept voice check, as share links do.
 /**
  * ChatGPT voice for Persi Jarvis, route B (1953): the person's own signed-in Codex CLI hears them
  * and speaks Persi's released lines over WebRTC, on their ChatGPT plan. Never an API key.
@@ -42,6 +43,8 @@
  * `fallback` then `end`, so the turn uses Apple with a note. No SDP, session id, transcript or
  * account detail is ever logged or put in an error.
  */
+import * as NodeCrypto from "node:crypto";
+
 import { LIVE_AGENT_MAX_TEXT } from "@specweave-studio/shared/liveAgent/limits";
 import {
   LIVE_AGENT_PLAN_DEFAULT_MODEL,
@@ -87,6 +90,7 @@ import * as Queue from "effect/Queue";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import { expandHomePathWith } from "../pathExpansion.ts";
 import { CodexInstallation } from "../provider/CodexInstallation.ts";
@@ -269,8 +273,43 @@ function keptCheck(text: string): unknown {
   }
 }
 
-/** A check result as the file keeps it. */
-const recordText = (record: PlanVoiceCheckRecord): string => JSON.stringify(record);
+/**
+ * The name of this Mac's secret that seals a kept check result. The seal is an HMAC over the
+ * record's fields in a fixed order, so a hand-edited file (a failed check turned into a pass, a
+ * key changed to match another Codex) reads as no check. It keeps nobody out who can read the
+ * server's secrets; it only stops an edit of the one file.
+ */
+export const PLAN_VOICE_CHECK_SEAL_SECRET = "live-agent-voice-check-hmac-v1";
+
+const sealOf = (secret: Uint8Array, record: PlanVoiceCheckRecord): string =>
+  NodeCrypto.createHmac("sha256", secret)
+    .update("persi-voice-check-v1\n")
+    .update(
+      JSON.stringify([
+        ...KEY_FIELDS.map((field) => record.key[field]),
+        record.passed,
+        record.checkedAtMs,
+        record.failure ?? null,
+      ]),
+    )
+    .digest("hex");
+
+/** A check result as the file keeps it: the record and its seal. */
+export function sealPlanVoiceCheckRecord(secret: Uint8Array, record: PlanVoiceCheckRecord): string {
+  return JSON.stringify({ ...record, seal: sealOf(secret, record) });
+}
+
+/** The kept file's JSON as a record, or null when its seal does not match: then the check is needed. */
+export function unsealPlanVoiceCheckRecord(secret: Uint8Array, value: unknown): unknown {
+  const sealed = rec(value);
+  if (sealed === null || typeof sealed.seal !== "string" || !/^[a-f0-9]{64}$/.test(sealed.seal))
+    return null;
+  const { seal, ...rest } = sealed;
+  const record = readPlanVoiceCheckRecord(rest);
+  if (record === null) return null;
+  const expected = Buffer.from(sealOf(secret, record), "hex");
+  return NodeCrypto.timingSafeEqual(expected, Buffer.from(seal as string, "hex")) ? record : null;
+}
 
 const sameKey = (a: PlanVoiceCheckKey, b: PlanVoiceCheckKey) =>
   KEY_FIELDS.every((field) => a[field] === b[field]);
@@ -592,6 +631,7 @@ const make = Effect.gen(function* () {
   const spawn = yield* LiveAgentModelsLayer.LiveAgentCodexSpawn;
   const installation = yield* Effect.serviceOption(CodexInstallation);
   const crypto = yield* Crypto.Crypto;
+  const secrets = yield* ServerSecretStore.ServerSecretStore;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const { stateDir } = yield* ServerConfig.ServerConfig;
@@ -848,19 +888,23 @@ const make = Effect.gen(function* () {
   });
   type Prepared = Exclude<Effect.Success<typeof prepare>, { readonly refused: unknown }>;
 
-  /** The kept check result, read as JSON, or null. */
-  const readKept = fs.readFileString(path.join(stateDir, PLAN_VOICE_CHECK_FILE)).pipe(
-    Effect.map(keptCheck),
-    Effect.orElseSucceed(() => null),
-  );
+  /** This Mac's sealing secret, made once. */
+  const sealSecret = secrets.getOrCreateRandom(PLAN_VOICE_CHECK_SEAL_SECRET, 32);
 
-  /** Keeps one check result, on this Mac only: written whole, then moved into place. */
+  /** The kept check result whose seal matches, or null. */
+  const readKept = Effect.gen(function* () {
+    const text = yield* fs.readFileString(path.join(stateDir, PLAN_VOICE_CHECK_FILE));
+    return unsealPlanVoiceCheckRecord(yield* sealSecret, keptCheck(text));
+  }).pipe(Effect.orElseSucceed(() => null));
+
+  /** Keeps one check result, sealed, on this Mac only: written whole, then moved into place. */
   const keep = (record: PlanVoiceCheckRecord) =>
     Effect.gen(function* () {
       const file = path.join(stateDir, PLAN_VOICE_CHECK_FILE);
+      const text = sealPlanVoiceCheckRecord(yield* sealSecret, record);
       const temporary = `${file}.${(yield* crypto.randomUUIDv4.pipe(Effect.orDie)).slice(0, 8)}`;
       yield* fs.makeDirectory(stateDir, { recursive: true });
-      yield* fs.writeFileString(temporary, recordText(record), { mode: 0o600 });
+      yield* fs.writeFileString(temporary, text, { mode: 0o600 });
       yield* fs.rename(temporary, file);
     }).pipe(Effect.ignore);
 

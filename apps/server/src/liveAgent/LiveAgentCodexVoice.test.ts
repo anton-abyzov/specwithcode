@@ -55,8 +55,11 @@ import {
   type PlanVoiceCheckKey,
   planVoiceCheckStatus,
   PLAN_VOICE_PROMPT,
+  PLAN_VOICE_CHECK_SEAL_SECRET,
   readPlanVoiceCheckRecord,
   realtimeStartParams,
+  sealPlanVoiceCheckRecord,
+  unsealPlanVoiceCheckRecord,
 } from "./LiveAgentCodexVoice.ts";
 import * as LiveAgentConfigLayer from "./LiveAgentConfig.ts";
 import * as LiveAgentModels from "./LiveAgentModels.ts";
@@ -320,6 +323,7 @@ const withVoice = <A, E>(
     readonly home: string;
     /** The kept check result's file. */
     readonly checkFile: string;
+    readonly secret: Uint8Array;
   }) => Effect.Effect<A, E>,
   configure?: (fake: FakeAppServer) => void,
 ) =>
@@ -393,12 +397,16 @@ const withVoice = <A, E>(
           forFolder: () => Effect.sync(() => state.rules),
         }),
       ),
+      Layer.provideMerge(ServerSecretStore.layer),
       Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "persi-plan-voice-" })),
       Layer.provideMerge(NodeServices.layer),
     );
     return yield* Effect.gen(function* () {
       const { stateDir } = yield* ServerConfig.ServerConfig;
       const checkFile = NodePath.join(stateDir, PLAN_VOICE_CHECK_FILE);
+      const secret = yield* (yield* ServerSecretStore.ServerSecretStore)
+        .getOrCreateRandom(PLAN_VOICE_CHECK_SEAL_SECRET, 32)
+        .pipe(Effect.orDie);
       if (state.checked !== null) {
         NodeFS.mkdirSync(stateDir, { recursive: true });
         const key: PlanVoiceCheckKey = {
@@ -409,10 +417,13 @@ const withVoice = <A, E>(
           account: "chatgpt",
           ...state.checked,
         };
-        NodeFS.writeFileSync(checkFile, JSON.stringify({ key, passed: true, checkedAtMs: 1_000 }));
+        NodeFS.writeFileSync(
+          checkFile,
+          sealPlanVoiceCheckRecord(secret, { key, passed: true, checkedAtMs: 1_000 }),
+        );
       }
       const voice = yield* LiveAgentCodexVoice;
-      return yield* body({ voice, fake, state, spawned, logs, home, checkFile });
+      return yield* body({ voice, fake, state, spawned, logs, home, checkFile, secret });
     }).pipe(
       Effect.provide(Layer.mergeAll(layer, Logger.layer([capture], { mergeWithExisting: false }))),
       Effect.ensuring(Effect.sync(() => NodeFS.rmSync(home, { recursive: true, force: true }))),
@@ -874,10 +885,13 @@ it.effect("stops realtime and ends Codex when the reader goes away without a clo
 
 it.effect("starts Codex only with a kept check pass for this release, binary and home", () =>
   Effect.gen(function* () {
-    const refusedWithout = (checked: World["checked"], kept?: (path: string) => void) =>
-      withVoice({ checked }, ({ voice, spawned, checkFile }) =>
+    const refusedWithout = (
+      checked: World["checked"],
+      kept?: (path: string, secret: Uint8Array, home: string) => void,
+    ) =>
+      withVoice({ checked }, ({ voice, spawned, checkFile, secret, home }) =>
         Effect.gen(function* () {
-          kept?.(checkFile);
+          kept?.(checkFile, secret, home);
           const { chunks } = yield* reading(voice);
           expect(chunks).toEqual([
             { t: "fallback", reason: "check_needed" },
@@ -899,6 +913,32 @@ it.effect("starts Codex only with a kept check pass for this release, binary and
       NodeFS.writeFileSync(file, JSON.stringify({ ...record, passed: false }));
     });
     yield* refusedWithout({}, (file) => NodeFS.writeFileSync(file, "{not json"));
+    // A hand edit breaks the seal: a failed check turned into a pass, or a key changed to match.
+    yield* refusedWithout({}, (file, secret) => {
+      const { key, checkedAtMs } = JSON.parse(NodeFS.readFileSync(file, "utf8")) as Rec;
+      const failed = JSON.parse(
+        sealPlanVoiceCheckRecord(secret, {
+          key: key as PlanVoiceCheckKey,
+          passed: false,
+          checkedAtMs: checkedAtMs as number,
+          failure: "not_heard",
+        }),
+      ) as Rec;
+      const { failure: _failure, ...edited }: Rec = { ...failed, passed: true };
+      NodeFS.writeFileSync(file, JSON.stringify(edited));
+    });
+    yield* refusedWithout({ home: "/Users/someone/other-codex" }, (file, _secret, home) => {
+      const record = JSON.parse(NodeFS.readFileSync(file, "utf8")) as Rec;
+      NodeFS.writeFileSync(
+        file,
+        JSON.stringify({ ...record, key: { ...(record.key as Rec), home } }),
+      );
+    });
+    // A record with no seal, as a file written by hand would be.
+    yield* refusedWithout({}, (file) => {
+      const { seal: _seal, ...record } = JSON.parse(NodeFS.readFileSync(file, "utf8")) as Rec;
+      NodeFS.writeFileSync(file, JSON.stringify(record));
+    });
   }),
 );
 
@@ -1288,6 +1328,13 @@ it("offers ChatGPT voice only while a kept pass covers exactly this Mac's Codex,
       .version,
   ).toBeNull();
   expect(readPlanVoiceCheckRecord(kept(true, { account: "" }))).toBeNull();
+  // Only this Mac's secret opens its seal, and only for the same fields.
+  const secret = new Uint8Array(32).fill(7);
+  const sealed = JSON.parse(sealPlanVoiceCheckRecord(secret, kept(true))) as Rec;
+  expect(unsealPlanVoiceCheckRecord(secret, sealed)).toEqual(kept(true));
+  expect(unsealPlanVoiceCheckRecord(new Uint8Array(32).fill(8), sealed)).toBeNull();
+  expect(unsealPlanVoiceCheckRecord(secret, { ...sealed, checkedAtMs: 2_000 })).toBeNull();
+  expect(unsealPlanVoiceCheckRecord(secret, kept(true))).toBeNull();
 });
 
 it("names ChatGPT voice as a recipient only while it is the speech choice", () => {
@@ -1437,6 +1484,7 @@ it.effect("passes the check on a heard sentence, keeps the pass, and a session t
         },
         passed: true,
         checkedAtMs: expect.any(Number),
+        seal: expect.stringMatching(/^[a-f0-9]{64}$/),
       });
       const text = NodeFS.readFileSync(checkFile, "utf8") + logs.join("\n") + run.raw.join("\n");
       for (const secret of ["OFFERSECRET", "rs_SECRETSESSION", "someone@", "main dot py"])

@@ -300,8 +300,8 @@ export function spawnCodex(
       close,
       gone: async () => {
         if (open || options.reap !== true) return false;
-        // @effect-diagnostics-next-line globalTimers:off - a plain transport; bounded waits.
         const pause = (ms: number) =>
+          // @effect-diagnostics-next-line globalTimers:off - a plain transport; bounded waits.
           new Promise<void>((resolve) => setTimeout(resolve, ms).unref());
         const waited = await Promise.race([
           exited.then(() => true),
