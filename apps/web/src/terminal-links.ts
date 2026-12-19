@@ -43,25 +43,27 @@ function trimClosingDelimiters(value: string, kind: TerminalLinkKind): string {
     kind === "path" ? TRAILING_PATH_PUNCTUATION_PATTERN : TRAILING_PUNCTUATION_PATTERN,
     "",
   );
-  if (output.length === 0) return output;
+  if (!output.endsWith(")") && !output.endsWith("]") && !output.endsWith("}")) return output;
 
   const trimUnbalanced = (open: string, close: string) => {
-    while (output.endsWith(close)) {
-      const opens = output.split(open).length - 1;
-      const closes = output.split(close).length - 1;
-      if (opens >= closes) return;
-      output = output.slice(0, -1);
+    if (!output.endsWith(close)) return;
+    let excess = 0;
+    for (const character of output) {
+      if (character === close) excess++;
+      else if (character === open) excess--;
     }
+    let end = output.length;
+    while (excess > 0 && output[end - 1] === close) {
+      end--;
+      excess--;
+    }
+    output = output.slice(0, end);
   };
 
   trimUnbalanced("(", ")");
   trimUnbalanced("[", "]");
   trimUnbalanced("{", "}");
   return output;
-}
-
-function overlaps(a: { start: number; end: number }, b: { start: number; end: number }): boolean {
-  return a.start < b.end && b.start < a.end;
 }
 
 function collectMatches(
@@ -71,6 +73,7 @@ function collectMatches(
   existing: TerminalLinkMatch[],
 ): TerminalLinkMatch[] {
   const matches: TerminalLinkMatch[] = [];
+  let existingIndex = 0;
   pattern.lastIndex = 0;
 
   for (const rawMatch of line.matchAll(pattern)) {
@@ -89,8 +92,13 @@ function collectMatches(
       end: start + trimmed.length,
     };
 
-    const collides = [...existing, ...matches].some((other) => overlaps(candidate, other));
-    if (collides) continue;
+    // Each matchAll pass is ordered and disjoint. Only the first URL that
+    // ends after this path starts can decide whether to keep the path.
+    while (existingIndex < existing.length && existing[existingIndex]!.end <= start) {
+      existingIndex++;
+    }
+    const nextUrl = existing[existingIndex];
+    if (nextUrl && nextUrl.start < candidate.end) continue;
 
     matches.push(candidate);
   }
@@ -159,6 +167,8 @@ function inferHomeFromCwd(cwd: string): string | undefined {
 }
 
 export function extractTerminalLinks(line: string): TerminalLinkMatch[] {
+  // Both patterns require a path separator, including Windows paths.
+  if (!line.includes("/") && !line.includes("\\")) return [];
   const urlMatches = collectMatches(line, "url", URL_PATTERN, []);
   const pathMatches = collectMatches(line, "path", FILE_PATH_PATTERN, urlMatches);
   return [...urlMatches, ...pathMatches].toSorted((a, b) => a.start - b.start);
