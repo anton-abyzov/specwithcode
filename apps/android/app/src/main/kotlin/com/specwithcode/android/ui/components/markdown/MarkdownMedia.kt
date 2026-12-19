@@ -27,6 +27,25 @@ object MarkdownMedia {
     /** Formats the image view draws. SVG waits for the file viewer. */
     private val drawable = setOf("png", "jpg", "jpeg", "gif", "webp", "avif", "heic")
 
+    private val audio = setOf("aac", "aiff", "flac", "m4a", "mp3", "oga", "ogg", "opus", "wav")
+
+    /** Inspect just the path, retaining the query and playback fragment in the link. */
+    private fun audioLink(written: String): String? {
+        val target = written.removeSurrounding("<", ">")
+        val url = if (target.startsWith("//")) "https:$target" else target
+        if (!url.startsWith("https://", true) && !url.startsWith("http://", true)) return null
+        val host = url.substringAfter("://").substringBefore('/')
+        if (host.isEmpty() || host.any { it.isWhitespace() || it in "?#" } || url.any { it.isISOControl() }) return null
+        val address = url.replace(" ", "%20")
+        // URI.host rejects underscores, and query syntax is independent of the file type.
+        val prefix = address.substringBefore('?').substringBefore('#')
+        val uri = runCatching { java.net.URI(prefix) }.getOrNull() ?: return null
+        if (uri.rawAuthority.isNullOrEmpty()) return null
+        val name = uri.path.orEmpty().substringAfterLast('/')
+        if (name.lastIndexOf('.') <= 0 || name.substringAfterLast('.').lowercase() !in audio) return null
+        return if ('(' in address || ')' in address) "<$address>" else address
+    }
+
     private val imagePattern = Regex("""!\[([^\]\n]*)]\(\s*(<[^>\n]+>|[^)\s]+)(?:\s+"[^"\n]*")?\s*\)""")
     private val codePattern = Regex("""(`+)[^\n]*?[^`\n]\1(?!`)""")
     private val linkPattern = Regex("""\[(?:[^\]\\\n]|\\.)*]\(\s*(<[^>\n]+>|[^)\s]+)[^)\n]*\)""")
@@ -58,14 +77,16 @@ object MarkdownMedia {
         val code = codePattern.findAll(paragraph).map { it.range }.toList()
         val pieces = mutableListOf<Piece>()
         var cursor = 0
+        val pending = StringBuilder()
         fun appendText(end: Int) {
-            val chunk = paragraph.substring(cursor, maxOf(cursor, end)).trim()
+            val chunk = pending.append(paragraph, cursor, maxOf(cursor, end)).toString().trim()
+            pending.clear()
             if (chunk.isNotEmpty()) pieces += Piece.Text(chunk)
         }
         for (match in imagePattern.findAll(paragraph)) {
             if (match.range.first < cursor) continue
             if (code.any { it.first <= match.range.last && match.range.first <= it.last }) continue
-            val source = source(match.groupValues[2]) ?: continue
+            val target = match.groupValues[2]
             var start = match.range.first
             var end = match.range.last + 1
             // `[![alt](image)](link)`: the picture shows; its wrapper is not text.
@@ -76,6 +97,16 @@ object MarkdownMedia {
                     end = close.range.last + 1
                 }
             }
+            val audioUrl = audioLink(target)
+            if (audioUrl != null) {
+                val label = match.groupValues[1].ifEmpty { "Audio" }
+                // An outer link already supplies the destination.
+                pending.append(paragraph, cursor, match.range.first)
+                pending.append(if (start == match.range.first) "[$label]($audioUrl)" else label)
+                cursor = match.range.last + 1
+                continue
+            }
+            val source = source(target) ?: continue
             appendText(start)
             pieces += Piece.Image(match.groupValues[1], source)
             cursor = end

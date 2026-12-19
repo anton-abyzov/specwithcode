@@ -1392,7 +1392,7 @@ private struct ChatScreen: View {
     let sendId = UUID()
     router.lastSendIds[target] = sendId
     session.lastError = nil
-    isNearBottom = true
+    isNearBottom = TranscriptTail.followsSend(nearBottom: isNearBottom, composerFocused: composerFocused)
     let target = target
     Task {
       do {

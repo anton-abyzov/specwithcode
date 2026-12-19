@@ -21,6 +21,21 @@ public nonisolated enum MarkdownMedia {
   /// Formats the image view can draw. SVG opens in the file viewer instead.
   private static let drawable: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "avif", "heic"]
 
+  private static let audio: Set<String> = ["aac", "aiff", "flac", "m4a", "mp3", "oga", "ogg", "opus", "wav"]
+
+  // A signed audio URL can end in a query or a time fragment. Check only
+  // its path and keep the original query intact for the link.
+  private static func audioLink(_ written: String) -> String? {
+    let target = written.hasPrefix("<") && written.hasSuffix(">") ? String(written.dropFirst().dropLast()) : written
+    let address = target.hasPrefix("//") ? "https:" + target : target
+    guard let url = URL(string: address), let scheme = url.scheme?.lowercased(),
+          scheme == "https" || scheme == "http", url.host?.isEmpty == false,
+          !url.hasDirectoryPath, audio.contains(url.pathExtension.lowercased()) else { return nil }
+    // A bare closing parenthesis ends an inline Markdown destination.
+    let link = url.absoluteString
+    return link.contains("(") || link.contains(")") ? "<\(link)>" : link
+  }
+
   private static let imagePattern = try! NSRegularExpression(pattern: #"!\[([^\]\n]*)\]\(\s*(<[^>\n]+>|[^)\s]+)(?:\s+"[^"\n]*")?\s*\)"#)
   private static let codePattern = try! NSRegularExpression(pattern: #"(`+)[^\n]*?[^`\n]\1(?!`)"#)
   private static let linkPattern = try! NSRegularExpression(pattern: #"\[(?:[^\]\\\n]|\\.)*\]\(\s*(<[^>\n]+>|[^)\s]+)[^)\n]*\)"#)
@@ -55,16 +70,20 @@ public nonisolated enum MarkdownMedia {
     let code = codePattern.matches(in: paragraph, range: whole).map(\.range)
     var pieces: [Piece] = []
     var cursor = 0
+    var pending = ""
 
     func appendText(upTo end: Int) {
-      let chunk = text.substring(with: NSRange(location: cursor, length: max(0, end - cursor))).trimmingCharacters(in: .whitespacesAndNewlines)
+      pending += text.substring(with: NSRange(location: cursor, length: max(0, end - cursor)))
+      let chunk = pending.trimmingCharacters(in: .whitespacesAndNewlines)
+      pending = ""
       if !chunk.isEmpty { pieces.append(.text(chunk)) }
     }
 
     for match in imagePattern.matches(in: paragraph, range: whole) {
       guard match.range.location >= cursor,
-            !code.contains(where: { NSIntersectionRange($0, match.range).length > 0 }),
-            let source = source(text.substring(with: match.range(at: 2))) else { continue }
+            !code.contains(where: { NSIntersectionRange($0, match.range).length > 0 }) else { continue }
+      let target = text.substring(with: match.range(at: 2))
+      let alt = text.substring(with: match.range(at: 1))
       var range = match.range
       // `[![alt](image)](link)`: the picture shows; its wrapper is not text.
       if range.location > 0, text.character(at: range.location - 1) == 0x5B /* [ */ {
@@ -73,8 +92,17 @@ public nonisolated enum MarkdownMedia {
           range = NSRange(location: range.location - 1, length: NSMaxRange(close.range) - range.location + 1)
         }
       }
+      if let url = audioLink(target) {
+        pending += text.substring(with: NSRange(location: cursor, length: match.range.location - cursor))
+        let label = alt.isEmpty ? "Audio" : alt
+        // Preserve the outer destination of an already linked embed.
+        pending += range == match.range ? "[\(label)](\(url))" : label
+        cursor = NSMaxRange(match.range)
+        continue
+      }
+      guard let source = source(target) else { continue }
       appendText(upTo: range.location)
-      pieces.append(.image(alt: text.substring(with: match.range(at: 1)), source: source))
+      pieces.append(.image(alt: alt, source: source))
       cursor = NSMaxRange(range)
     }
     appendText(upTo: text.length)
