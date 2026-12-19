@@ -4689,6 +4689,9 @@ it.effect(
     ),
 );
 
+/** The Codex service tier each saved speed sends with a screen turn. */
+const SERVICE_TIER = { standard: "default", faster: "priority", ultrafast: "ultrafast" } as const;
+
 it.effect("a speed cue never asks for a plan tier above the saved one", () => {
   // The model lists both faster tiers, so the tier asked for is also the one served.
   const stub = planStub({
@@ -4720,6 +4723,7 @@ it.effect("a speed cue never asks for a plan tier above the saved one", () => {
         ["quickly show the next move", { speculative: true }],
         ["show the next move", {}],
       ] as const) {
+        const before = stub.seen.length;
         const response = yield* Effect.promise(() =>
           call("POST", LIVE_AGENT_ROUTES.turn, { ...turnBody(session, task), ...extra }, main),
         );
@@ -4727,6 +4731,17 @@ it.effect("a speed cue never asks for a plan tier above the saved one", () => {
           parsePlanTurnHeader(response.headers.get(LIVE_AGENT_PLAN_TURN_HEADER)),
         ).toMatchObject({ asked: saved, tier: saved });
         expect(yield* Effect.promise(() => response.text())).toContain('"reason":"stop"');
+        // The screen turn Codex bills asks for the saved tier too; warm-ups carry no screen.
+        const screenTurns = stub.seen
+          .slice(before)
+          .filter(
+            (rpc) =>
+              rpc.method === "turn/start" &&
+              JSON.stringify(rpc.params?.input).includes("data:image/jpeg"),
+          );
+        expect(screenTurns.map((rpc) => rpc.params?.serviceTierForTurn)).toEqual([
+          SERVICE_TIER[saved],
+        ]);
       }
       // A cue never changes the saved speed.
       expect((yield* json("GET", LIVE_AGENT_PLAN_ROUTE)).body.tier).toBe(saved);
