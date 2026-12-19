@@ -226,7 +226,7 @@ export function setupSummary(
     : talking && hasSpeechKey(config)
       ? appleSpeech
         ? tx("GPT-Live voice, with this Mac as backup.")
-        : tx("GPT-Live voice. Speech Recognition is off, so this Mac is not a backup.")
+        : tx("GPT-Live voice. Turn on Speech Recognition on this Mac before speaking.")
       : cloud && hasSpeechKey(config)
         ? appleSpeech
           ? tx("GPT-Live Transcribe, with this Mac as backup.")

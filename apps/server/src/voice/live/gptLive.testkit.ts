@@ -83,7 +83,7 @@ export interface FakeGptLiveSession {
  * as `refused` and opens nothing.
  */
 export const makeFakeGptLive = (
-  options: { readonly refuse?: GptLiveError["reason"] } = {},
+  options: { readonly refuse?: GptLiveError["reason"]; readonly onChange?: () => void } = {},
 ): Effect.Effect<{
   readonly port: GptLiveShape;
   readonly layer: Layer.Layer<GptLive>;
@@ -103,6 +103,7 @@ export const makeFakeGptLive = (
           const close = Effect.suspend(() => {
             if (!open) return Effect.void;
             open = false;
+            options.onChange?.();
             return Queue.end(events).pipe(Effect.asVoid);
           });
           yield* Effect.addFinalizer(() => close);
@@ -117,12 +118,16 @@ export const makeFakeGptLive = (
             end: close,
           };
           sessions.push(session);
+          options.onChange?.();
           return {
             sessionId: `live_fake_${session.index}`,
             events: Stream.fromQueue(events),
             send: (event: GptLiveClientEvent) =>
               open
-                ? Effect.sync(() => void sent.push(event))
+                ? Effect.sync(() => {
+                    sent.push(event);
+                    options.onChange?.();
+                  })
                 : Effect.fail(new GptLiveError({ reason: "unreachable" })),
             close,
           };

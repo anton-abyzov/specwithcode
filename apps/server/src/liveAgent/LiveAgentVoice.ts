@@ -267,7 +267,6 @@ interface VoiceSession {
   closeSent: boolean;
   muted: boolean;
   uplink: UplinkState;
-  lastVoicedAt: number;
   /** The person's last voiced frame; null before any. Only it holds an utterance from settling. */
   spokeAt: number | null;
   /** The last voiced frame, released line or forwarded reply audio: the idle close counts from it. */
@@ -459,7 +458,7 @@ const make = Effect.gen(function* () {
         case "session.input_transcript.delta": {
           const before = s.heard.item;
           // A voiced frame since the last final means the person spoke again.
-          const heardSince = s.lastVoicedAt > s.heard.finalAt;
+          const heardSince = s.spokeAt !== null && s.spokeAt > s.heard.finalAt;
           const step = hearDelta(s.heard, event.delta ?? "", event.event_id, at, heardSince);
           if (step.state === s.heard) return;
           s.heard = step.state;
@@ -613,7 +612,6 @@ const make = Effect.gen(function* () {
         closeSent: false,
         muted: false,
         uplink: initialUplink,
-        lastVoicedAt: openedAt,
         spokeAt: null,
         activeAt: openedAt,
         heard: initialHeard,
@@ -689,7 +687,6 @@ const make = Effect.gen(function* () {
           s.uplink = step.state;
           if (step.duplicate) return "ok" as const;
           if (step.state.quietMs === 0) {
-            s.lastVoicedAt = at;
             s.spokeAt = at;
             s.activeAt = Math.max(s.activeAt, at);
           }
@@ -706,7 +703,6 @@ const make = Effect.gen(function* () {
           if (!s.muted) return "ok" as const;
           s.muted = false;
           // The person could not be heard while the reply played: the idle time starts again.
-          s.lastVoicedAt = Math.max(s.lastVoicedAt, at);
           s.activeAt = Math.max(s.activeAt, at);
           yield* push(s, { type: "session.input_audio.unmute", event_id: eventId(s, "unmute") });
           return "ok" as const;
