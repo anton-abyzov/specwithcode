@@ -143,6 +143,7 @@ function harness(
   const state = {
     providers,
     beforeRefresh: Effect.void,
+    afterSnapshot: null as (() => void) | null,
     refresh: (id: string) => {
       void id;
     },
@@ -160,7 +161,11 @@ function harness(
     Layer.mock(Projects.ProjectService)({ getById: () => Effect.succeed(Option.some(project)) }),
     fallbackPolicyTestLayer(preferences),
     Layer.mock(Providers.ProviderRegistry)({
-      getProviders: Effect.sync(() => state.providers),
+      getProviders: Effect.sync(() => {
+        const snapshot = state.providers;
+        state.afterSnapshot?.();
+        return snapshot;
+      }),
       refreshInstance: (id) =>
         state.beforeRefresh.pipe(
           Effect.map(() => {
@@ -570,5 +575,44 @@ itEffect.effect.each([true, false])(
       expect(reads).toEqual([codex]);
       expect(state.dispatched).toHaveLength(1);
       expect(selection(state.dispatched[0])).toMatchObject(room ? second : third);
+    }),
+);
+
+itEffect.effect(
+  "checks the latest snapshot when a previously probed target becomes ready during a sweep",
+  () =>
+    Effect.gen(function* () {
+      const first = { instanceId: copilotId, model: neon };
+      const second = { instanceId: claudeId, model: opus };
+      const { state, sweep } = yield* harness(
+        { ...settings, modelLanes: { routine: [first, second], complex: [] } },
+        [
+          withRoom(provider(copilotId, "acpRegistry", stoppedAt), neon, 100),
+          withRoom(provider(claudeId, "claudeAgent", stoppedAt - 301_000), opus, 25),
+        ],
+      );
+      const r1 = run("r1", 1, copilotId, neon, "m1", stoppedAt);
+      state.runs = [r1];
+      state.threads = [stoppedShell(r1)];
+      let reads = 0;
+      state.refresh = () => {
+        reads++;
+      };
+      yield* sweep();
+      expect(reads).toBe(1);
+      expect(state.dispatched).toEqual([]);
+      // The registry receives a fresh reading after the next sweep has
+      // captured the stale one, but before its throttled target check.
+      state.afterSnapshot = () => {
+        state.afterSnapshot = null;
+        state.providers = [
+          state.providers[0]!,
+          withRoom(provider(claudeId, "claudeAgent", stoppedAt + 5000), opus, 25),
+        ];
+      };
+      yield* sweep.wake;
+      yield* sweep();
+      expect(reads).toBe(1);
+      expect(selection(state.dispatched[0])).toMatchObject(second);
     }),
 );

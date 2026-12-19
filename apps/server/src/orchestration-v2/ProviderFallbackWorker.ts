@@ -1767,11 +1767,14 @@ export const makeSweep = Effect.gen(function* () {
       { concurrency: "unbounded" },
     );
     if (refreshed.includes("pending")) return "pending" as const;
-    if (!refreshed.some(Boolean)) return false;
-    yield* Effect.logInfo("orchestration-v2.provider-fallback.targets-read", {
-      threadId: thread.id,
-      instanceIds: stale.map((provider) => provider.instanceId),
-    });
+    if (refreshed.some(Boolean)) {
+      yield* Effect.logInfo("orchestration-v2.provider-fallback.targets-read", {
+        threadId: thread.id,
+        instanceIds: stale.map((provider) => provider.instanceId),
+      });
+    }
+    // Even a throttled read may have finished since the sweep snapshot.
+    // Recheck the registry without issuing another provider probe.
     return true;
   });
   // Only a thread stopped under the `switch` rule, or an idle one the move

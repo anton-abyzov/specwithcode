@@ -119,7 +119,7 @@ export const makeUsageReader = <E>(
       const prior = reads.get(id);
       if (prior && now >= prior.at && now - prior.at < FALLBACK_USAGE_MAX_AGE_MS) {
         if (!prior.running || (!prior.wait && !wake)) return false;
-        if (prior.wait) yield* prior.wait.pipe(Effect.timeoutOption("3 seconds"));
+        if (prior.wait) yield* prior.wait;
         return result(prior, wake);
       }
       const entry: Read = { at: now, running: true, wait: null };
@@ -135,16 +135,23 @@ export const makeUsageReader = <E>(
           }),
         ),
       );
-      const start = yield* Effect.cached(
-        scope ? Effect.forkIn(refreshOnce, scope) : Effect.forkDetach(refreshOnce),
+      // Start the worker-owned read before sharing its handle. A cancelled
+      // send must release the short wait without cancelling the read itself.
+      const fiber = yield* scope
+        ? Effect.forkIn(refreshOnce, scope)
+        : Effect.forkDetach(refreshOnce);
+      const wait = Fiber.await(fiber).pipe(
+        Effect.timeoutOption("3 seconds"),
+        Effect.asVoid,
+        Effect.ensuring(
+          Effect.sync(() => {
+            entry.wait = null;
+          }),
+        ),
       );
-      const wait = start.pipe(Effect.flatMap(Fiber.await), Effect.asVoid);
       entry.wait = wait;
       reads.set(id, entry);
-      // A sweep may visit thousands of threads using this same provider.
-      // Only concurrent callers share the wait. Later ones use the snapshot.
-      yield* wait.pipe(Effect.timeoutOption("3 seconds"));
-      entry.wait = null;
+      yield* wait;
       return result(entry, wake);
     });
 };

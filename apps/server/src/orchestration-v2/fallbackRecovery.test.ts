@@ -2,6 +2,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { it } from "@effect/vitest";
 import { expect } from "vite-plus/test";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import { ProviderInstanceId, type OrchestrationV2Command } from "@specweave-studio/contracts";
 import { followsRecoveredModel, makeUsageReader } from "./fallbackRecovery.ts";
 
@@ -99,6 +100,38 @@ it.effect("a target joins a slow send read and wakes the sweep even on timeout",
     yield* TestClock.adjust("57 seconds");
     expect(wakes).toBe(1);
     expect(yield* read(id, 61000, wake)).toBe(false);
+    expect(calls).toBe(1);
+  }),
+);
+
+it.effect("an interrupted send releases the shared wait without cancelling the refresh", () =>
+  Effect.gen(function* () {
+    const id = ProviderInstanceId.make("codex");
+    let calls = 0;
+    let wakes = 0;
+    const read = makeUsageReader(() =>
+      Effect.gen(function* () {
+        calls++;
+        yield* Effect.sleep("10 seconds");
+      }),
+    );
+    const starter = yield* Effect.forkChild(read(id, 0));
+    yield* TestClock.adjust("1 second");
+    yield* Fiber.interrupt(starter);
+    const results: unknown[] = [];
+    const wake = Effect.sync(() => {
+      wakes++;
+    });
+    yield* Effect.forkChild(
+      Effect.gen(function* () {
+        results.push(yield* read(id, 1000, wake));
+        results.push(yield* read(id, 1001, wake));
+      }),
+    );
+    yield* TestClock.adjust("1 second");
+    expect(results).toEqual(["pending", "pending"]);
+    yield* TestClock.adjust("9 seconds");
+    expect(wakes).toBe(1);
     expect(calls).toBe(1);
   }),
 );

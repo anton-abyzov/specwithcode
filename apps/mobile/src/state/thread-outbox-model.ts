@@ -56,6 +56,7 @@ export const QueuedThreadMessageSchema = Schema.Struct({
   attachments: Schema.Array(DraftComposerAttachmentSchema),
   modelSelection: Schema.optional(ModelSelection),
   modelSelectionExplicit: Schema.optional(Schema.Boolean),
+  queuedDuringRun: Schema.optional(Schema.Boolean),
   dispatchMode: Schema.optional(Schema.Literals(["auto", "queue", "steer", "restart"])),
   runtimeMode: Schema.optional(RuntimeMode),
   interactionMode: Schema.optional(ProviderInteractionMode),
@@ -87,8 +88,10 @@ export interface QueuedThreadMessage {
   readonly context?: OrchestrationMessageContext;
   readonly attachments: ReadonlyArray<DraftComposerAttachment>;
   readonly modelSelection?: ModelSelectionType;
-  /** Absent on legacy and busy sends, whose saved selection must be preserved. */
+  /** Legacy rows without an intent flag keep their exact selection. */
   readonly modelSelectionExplicit?: boolean;
+  /** Even providers without steering support can have a follow-up queued. */
+  readonly queuedDuringRun?: boolean;
   readonly runtimeMode?: RuntimeModeType;
   readonly interactionMode?: ProviderInteractionModeType;
   /**
@@ -117,7 +120,12 @@ export function queuedTurnModelFields(
   if (message.creation || message.text.trimStart().startsWith("/")) return { modelSelection };
   if (message.modelSelectionExplicit === true)
     return { modelSelection, modelSelectionExplicit: true };
-  if (message.modelSelectionExplicit === false && message.dispatchMode === undefined) return {};
+  if (
+    message.modelSelectionExplicit === false &&
+    !message.queuedDuringRun &&
+    message.dispatchMode === undefined
+  )
+    return {};
   return { modelSelection };
 }
 

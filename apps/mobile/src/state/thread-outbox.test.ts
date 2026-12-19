@@ -445,6 +445,8 @@ describe("thread outbox", () => {
     });
     expect(fields(saved)).toEqual({ modelSelection });
     expect(fields({ ...inherited, dispatchMode: "queue" })).toEqual({ modelSelection });
+    // A busy provider without steering support uses the default dispatch mode.
+    expect(fields({ ...inherited, queuedDuringRun: true })).toEqual({ modelSelection });
     expect(fields({ ...inherited, text: "/compact" })).toEqual({ modelSelection });
   });
 
