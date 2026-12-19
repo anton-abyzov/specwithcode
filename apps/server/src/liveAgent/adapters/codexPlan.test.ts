@@ -14,6 +14,7 @@ import {
   MAX_WARM_FAILURES,
   WARMUP_TEXT,
   codexArgs,
+  mcpServerNames,
   codexVersion,
   limitOf,
   planCodexBinary,
@@ -1032,4 +1033,28 @@ describe("the Codex version in the initialize user agent", () => {
     expect(codexVersion(hostile)).toBeNull();
     expect(codexVersion(hostile.slice(0, 1_000))).toBeNull();
   });
+});
+
+it("turns each named MCP server off by a bare per-server flag, and nothing it cannot name", () => {
+  const base = codexArgs();
+  expect(base).toContain("mcp_servers={}");
+  expect(base.some((arg) => /^mcp_servers\.[^=]+\.enabled=false$/.test(arg))).toBe(false);
+  const off = codexArgs(["higgsfield", "node_repl", "a.b", 'x"y', "c=d"]);
+  // On 0.177.3 a quoted key (`mcp_servers."x".enabled`) stopped the process, and `mcp_servers={}`
+  // stopped no listed server; only the bare per-server key read back as off.
+  expect(off.slice(base.length)).toEqual([
+    "-c",
+    "mcp_servers.higgsfield.enabled=false",
+    "-c",
+    "mcp_servers.node_repl.enabled=false",
+  ]);
+  expect(off.slice(0, base.length)).toEqual(base);
+  // Only names are read from config/read, sorted; a name no flag can carry fails the read.
+  expect(
+    mcpServerNames({ mcp_servers: { node_repl: { env: { TOKEN: "x" } }, higgsfield: {} } }),
+  ).toEqual(["higgsfield", "node_repl"]);
+  expect(mcpServerNames({ mcp_servers: {} })).toEqual([]);
+  expect(mcpServerNames({ mcp_servers: { "a.b": {} } })).toBeNull();
+  expect(mcpServerNames({ mcp_servers: null })).toBeNull();
+  expect(mcpServerNames({})).toBeNull();
 });

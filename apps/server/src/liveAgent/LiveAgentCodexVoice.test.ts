@@ -127,18 +127,53 @@ class FakeAppServer {
   limits: unknown = PLAN_LIMITS;
   /** What `thread/realtime/start` gets: the answer and start, an error, or nothing at all. */
   realtime: "answer" | "error" | "silent" = "answer";
+  /** The MCP servers the next process is started with turned off, as the spawn seam got them. */
+  disabledNext: readonly string[] = [];
+  /** Whether a process reads its per-server flags back as off, as 0.177.3 does. */
+  honorsOverrides = true;
+  /** Whether `thread/realtime/stop` is followed by `thread/realtime/closed`. */
+  stopCloses = true;
+  /** What the transport's `gone` answers after close: the process and its children are gone. */
+  goneAfterClose = true;
+  /** Processes started, in order, each with the servers it turned off. */
+  readonly opens: Array<readonly string[]> = [];
+  private disabled: readonly string[] = [];
 
   readonly open: CodexOpen = (handlers) => {
     this.handlers = handlers;
+    this.closed = false;
+    this.disabled = this.disabledNext;
+    this.opens.push(this.disabled);
+    let mine = true;
     return {
-      write: (line) => this.receive(JSON.parse(line) as Rec),
+      write: (line) => {
+        if (mine) this.receive(JSON.parse(line) as Rec);
+      },
       close: () => {
-        if (this.closed) return;
+        if (!mine) return;
+        mine = false;
         this.closed = true;
         handlers.closed();
       },
+      gone: async () => !mine && this.goneAfterClose,
     };
   };
+
+  /** The config this process reads back: listed servers it turned off read as off. */
+  private readBack(): Rec {
+    const servers = this.config.mcp_servers as Rec | null | undefined;
+    if (!this.honorsOverrides || servers === null || typeof servers !== "object")
+      return this.config;
+    return {
+      ...this.config,
+      mcp_servers: Object.fromEntries(
+        Object.entries(servers).map(([name, value]) => [
+          name,
+          this.disabled.includes(name) ? { ...(value as Rec), enabled: false } : value,
+        ]),
+      ),
+    };
+  }
 
   methods(): string[] {
     return this.sent.flatMap((m) => (typeof m.method === "string" ? [m.method] : []));
@@ -173,7 +208,7 @@ class FakeAppServer {
       case "initialize":
         return this.reply(id, { userAgent: this.userAgent });
       case "config/read":
-        return this.reply(id, { config: this.config });
+        return this.reply(id, { config: this.readBack() });
       case "account/read":
         return this.reply(id, { account: this.account, requiresOpenaiAuth: true });
       case "account/rateLimits/read":
@@ -199,6 +234,13 @@ class FakeAppServer {
             });
             this.notify("thread/realtime/sdp", { threadId: THREAD, sdp: ANSWER });
           });
+        return;
+      case "thread/realtime/stop":
+        this.reply(id, {});
+        if (this.stopCloses)
+          queueMicrotask(() =>
+            this.notify("thread/realtime/closed", { threadId: THREAD, reason: "requested" }),
+          );
         return;
       default:
         return this.reply(id, {});
@@ -264,7 +306,12 @@ const withVoice = <A, E>(
     readonly voice: LiveAgentCodexVoice["Service"];
     readonly fake: FakeAppServer;
     readonly state: World;
-    readonly spawned: Array<{ binary: string; cwd: string; home: string | undefined }>;
+    readonly spawned: Array<{
+      binary: string;
+      cwd: string;
+      home: string | undefined;
+      disabled?: string[];
+    }>;
     readonly logs: string[];
     readonly home: string;
     /** The kept check result's file. */
@@ -288,7 +335,12 @@ const withVoice = <A, E>(
     const fake = new FakeAppServer();
     configure?.(fake);
     const home = scratchHome();
-    const spawned: Array<{ binary: string; cwd: string; home: string | undefined }> = [];
+    const spawned: Array<{
+      binary: string;
+      cwd: string;
+      home: string | undefined;
+      disabled?: string[];
+    }> = [];
     const logs: string[] = [];
     const models = Layer.succeed(LiveAgentModels.LiveAgentModels, {
       check: () =>
@@ -320,8 +372,14 @@ const withVoice = <A, E>(
       Layer.provide(Layer.mergeAll(models, store, installation)),
       Layer.provide(Layer.succeed(LiveAgentPlanVoice, state.planVoice)),
       Layer.provide(
-        Layer.succeed(LiveAgentModels.LiveAgentCodexSpawn, (binary, cwd, codexHome) => {
-          spawned.push({ binary, cwd, home: codexHome });
+        Layer.succeed(LiveAgentModels.LiveAgentCodexSpawn, (binary, cwd, codexHome, disabled) => {
+          spawned.push({
+            binary,
+            cwd,
+            home: codexHome,
+            ...(disabled !== undefined && disabled.length > 0 ? { disabled: [...disabled] } : {}),
+          });
+          fake.disabledNext = disabled ?? [];
           return fake.open;
         }),
       ),
@@ -613,13 +671,27 @@ it.effect("refuses anything but a ChatGPT sign-in, a plan with credits, and a ke
   }),
 );
 
-it("counts the voice process isolated only with no MCP server and every realtime setting null", () => {
+it("counts the voice process isolated only with every MCP server off and every realtime setting null", () => {
   expect(codexConfigIsolated(STRICT_CONFIG)).toBe(true);
-  // A listed server starts with the process whatever the flags say, enabled or not.
+  // A listed server that reads back enabled, or with no `enabled`, would start with a thread.
   expect(codexConfigIsolated({ ...STRICT_CONFIG, mcp_servers: LISTED_SERVERS })).toBe(false);
-  expect(codexConfigIsolated({ ...STRICT_CONFIG, mcp_servers: { off: { enabled: false } } })).toBe(
-    false,
-  );
+  expect(
+    codexConfigIsolated({ ...STRICT_CONFIG, mcp_servers: { node_repl: { command: "node" } } }),
+  ).toBe(false);
+  expect(
+    codexConfigIsolated({ ...STRICT_CONFIG, mcp_servers: { node_repl: { enabled: "false" } } }),
+  ).toBe(false);
+  // Every listed server read back off by its own flag: isolated.
+  expect(
+    codexConfigIsolated({
+      ...STRICT_CONFIG,
+      mcp_servers: { higgsfield: { enabled: false }, node_repl: { enabled: false } },
+    }),
+  ).toBe(true);
+  // A name a flag cannot carry bare cannot be turned off on its own.
+  expect(
+    codexConfigIsolated({ ...STRICT_CONFIG, mcp_servers: { "a.b": { enabled: false } } }),
+  ).toBe(false);
   expect(codexConfigIsolated({ ...STRICT_CONFIG, mcp_servers: null })).toBe(false);
   // A realtime host, model or prompt from a config.toml could send the call elsewhere.
   for (const key of [
@@ -647,23 +719,60 @@ it("counts the voice process isolated only with no MCP server and every realtime
   );
 });
 
-it.effect("refuses before any thread when a config.toml lists MCP servers", () =>
+it.effect("turns each listed MCP server off by its own flag, in the process and the thread", () =>
   withVoice(
     {},
-    ({ voice, fake }) =>
+    ({ voice, fake, spawned }) =>
       Effect.gen(function* () {
         const { chunks } = yield* reading(voice);
-        expect(chunks).toEqual([
-          { t: "fallback", reason: "not_isolated" },
-          { t: "end", reason: "fallback" },
-        ]);
-        expect(fake.methods()).not.toContain("thread/start");
-        expect(fake.closed).toBe(true);
+        expect(chunks[0]?.t).toBe("answer");
+        // The first process only reads the list and ends before any thread; the second starts
+        // with both servers off and reads them back off.
+        expect(spawned.map((one) => one.disabled ?? [])).toEqual([[], ["higgsfield", "node_repl"]]);
+        expect(fake.opens).toEqual([[], ["higgsfield", "node_repl"]]);
+        expect(fake.methods().filter((m) => m === "initialize")).toHaveLength(2);
+        expect(fake.methods().indexOf("thread/start")).toBeGreaterThan(
+          fake.methods().lastIndexOf("config/read"),
+        );
+        // Never `mcp_servers: {}` in the thread: live, that started every listed server again.
+        expect((fake.request("thread/start")?.params as Rec).config).toMatchObject({
+          mcp_servers: { higgsfield: { enabled: false }, node_repl: { enabled: false } },
+        });
       }),
     (fake) => {
       fake.config = { ...STRICT_CONFIG, mcp_servers: LISTED_SERVERS };
     },
   ),
+);
+
+it.effect("refuses before any thread when a listed MCP server stays on despite its flag", () =>
+  Effect.gen(function* () {
+    const refusedWith = (configure: (fake: FakeAppServer) => void) =>
+      withVoice(
+        {},
+        ({ voice, fake }) =>
+          Effect.gen(function* () {
+            const { chunks } = yield* reading(voice);
+            expect(chunks).toEqual([
+              { t: "fallback", reason: "not_isolated" },
+              { t: "end", reason: "fallback" },
+            ]);
+            expect(fake.methods()).not.toContain("thread/start");
+            expect(fake.opens.length).toBeLessThanOrEqual(2);
+            expect(fake.closed).toBe(true);
+          }),
+        configure,
+      );
+    // A Codex that ignores the per-server flags.
+    yield* refusedWith((fake) => {
+      fake.config = { ...STRICT_CONFIG, mcp_servers: LISTED_SERVERS };
+      fake.honorsOverrides = false;
+    });
+    // A name no flag can carry: no second process, no thread.
+    yield* refusedWith((fake) => {
+      fake.config = { ...STRICT_CONFIG, mcp_servers: { "odd.name": { enabled: true } } };
+    });
+  }),
 );
 
 it.effect("ends the session when an MCP server starts, or a turn or thread is not its own", () =>

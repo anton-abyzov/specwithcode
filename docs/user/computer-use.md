@@ -327,9 +327,13 @@ model, access, voice and the summary. Nothing opens Settings.
    left. Persi still plans and acts, and confirmations stay clicks. It needs
    the Codex CLI on this Mac, signed in with ChatGPT, on a Codex version that
    was checked with it. Settings > Persi Jarvis lists the checked versions and
-   says when Codex is missing, signed out or on another version. Codex must
-   list no MCP servers and keep its own voice settings unchanged, because
-   Persi cannot turn those off for voice.
+   says when Codex is missing, signed out or on another version. For voice,
+   Persi starts its own Codex with every MCP server in your Codex settings
+   turned off, and leaves your Codex configuration file as it is. Voice stays
+   off if an MCP server would still start (for example one whose name has a
+   dot), if your Codex configuration changes its realtime voice settings, or if
+   a `.env` file in the Codex home folder could add an API key. To use it,
+   remove those realtime settings or that `.env` file, then check again.
 
    You can choose it only after **Check ChatGPT voice** passes on this Mac.
    The check runs only when you select the button. It uses a little of your

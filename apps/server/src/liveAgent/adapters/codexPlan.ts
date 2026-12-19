@@ -93,6 +93,11 @@ import { PLANNER_DEADLINE_MS, type PlannerCall, type PlannerEvent } from "./stre
 export interface CodexTransport {
   readonly write: (line: string) => void;
   readonly close: () => void;
+  /**
+   * After `close`: true once the process has exited and no process it started still runs. A
+   * transport without it cannot show that, so a check that needs it does not pass.
+   */
+  readonly gone?: () => Promise<boolean>;
 }
 
 export type CodexOpen = (handlers: {
@@ -165,7 +170,30 @@ const HANDSHAKE_MS = 15_000;
 /** How long a reply to a cancelled request is still waited for, to clean up after it. */
 const LATE_REPLY_MS = PLANNER_DEADLINE_MS;
 
-export const codexArgs = (): string[] => [
+/**
+ * An MCP server name Codex accepts and a `-c` dotted path can carry bare. A name with anything
+ * else (a dot, a quote, `=`) could not be turned off on its own, so the voice refuses it.
+ */
+const MCP_SERVER_NAME = /^[A-Za-z0-9_-]{1,64}$/;
+
+/**
+ * The MCP servers a `config/read` answer lists, or null when the table is missing or a name could
+ * not be turned off by `codexArgs`. Only the names are read: never a command, URL or environment.
+ */
+export function mcpServerNames(config: unknown): string[] | null {
+  const servers = rec(rec(config)?.mcp_servers);
+  if (servers === null) return null;
+  const names = Object.keys(servers);
+  return names.every((name) => MCP_SERVER_NAME.test(name)) ? names.sort() : null;
+}
+
+/**
+ * The app-server's flags. `disabledServers` turns each named MCP server off for this process
+ * only, with `-c mcp_servers.<name>.enabled=false`: on 0.177.3, `mcp_servers={}` merges into the
+ * config.toml table and stops nothing, while a per-server key reads back as off and the server
+ * never starts. The person's config.toml is never read or written.
+ */
+export const codexArgs = (disabledServers: readonly string[] = []): string[] => [
   "app-server",
   ...CODEX_TEXT_GENERATION_FEATURES_OFF,
   ...[...DISABLED_FEATURES, ...STRICT_FEATURES].flatMap((key) => ["-c", `features.${key}=false`]),
@@ -178,23 +206,85 @@ export const codexArgs = (): string[] => [
   'model_provider="openai"',
   "-c",
   'forced_login_method="chatgpt"',
+  ...disabledServers
+    .filter((name) => MCP_SERVER_NAME.test(name))
+    .flatMap((name) => ["-c", `mcp_servers.${name}.enabled=false`]),
 ];
 
-/** The real app-server: filtered environment, no stderr, killed on close. */
-export function spawnCodex(binary: string, cwd: string, homePath?: string): CodexOpen {
+/** The processes started by `root`, at any depth, from one `ps` listing. Empty if unreadable. */
+function descendantsOf(root: number): number[] {
+  let listing: string;
+  try {
+    listing = NodeChildProcess.execFileSync("/bin/ps", ["-A", "-o", "pid=,ppid="], {
+      encoding: "utf8",
+      timeout: 2_000,
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+  } catch {
+    return [];
+  }
+  const children = new Map<number, number[]>();
+  for (const row of listing.split("\n")) {
+    const [pid, ppid] = row.trim().split(/\s+/).map(Number);
+    if (!Number.isSafeInteger(pid) || !Number.isSafeInteger(ppid)) continue;
+    children.set(ppid!, [...(children.get(ppid!) ?? []), pid!]);
+  }
+  const found: number[] = [];
+  const queue = [root];
+  while (queue.length > 0 && found.length < 256) {
+    for (const child of children.get(queue.shift()!) ?? []) {
+      found.push(child);
+      queue.push(child);
+    }
+  }
+  return found;
+}
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+};
+
+/**
+ * The real app-server: filtered environment, no stderr, killed on close with every process it
+ * started. `disabledServers` goes to `codexArgs`.
+ */
+export function spawnCodex(
+  binary: string,
+  cwd: string,
+  homePath?: string,
+  disabledServers: readonly string[] = [],
+): CodexOpen {
   return (handlers) => {
-    const child = NodeChildProcess.spawn(binary, codexArgs(), {
+    const child = NodeChildProcess.spawn(binary, codexArgs(disabledServers), {
       cwd,
       env: memoEnvironment(process.env, homePath),
       stdio: ["pipe", "pipe", "ignore"],
     });
     const lines = NodeReadline.createInterface({ input: child.stdout });
     let open = true;
+    let started: number[] = [];
+    const exited = new Promise<void>((resolve) => {
+      if (child.exitCode !== null || child.signalCode !== null) resolve();
+      child.once("exit", () => resolve());
+      child.once("error", () => resolve());
+    });
     const close = () => {
       if (!open) return;
       open = false;
       lines.close();
+      // Its own children go with it: none of them may outlive the process Persi started.
+      started = child.pid === undefined ? [] : descendantsOf(child.pid);
       child.kill("SIGKILL");
+      for (const pid of started) {
+        try {
+          process.kill(pid, "SIGKILL");
+        } catch {}
+      }
       handlers.closed();
     };
     lines.on("line", (line) => handlers.line(line));
@@ -206,6 +296,17 @@ export function spawnCodex(binary: string, cwd: string, homePath?: string): Code
         if (open) child.stdin.write(line);
       },
       close,
+      gone: async () => {
+        if (open) return false;
+        const waited = await Promise.race([
+          exited.then(() => true),
+          new Promise<boolean>((resolve) =>
+            // @effect-diagnostics-next-line globalTimers:off - a plain transport; bounded wait.
+            setTimeout(() => resolve(false), 2_000).unref(),
+          ),
+        ]);
+        return waited && started.every((pid) => !alive(pid));
+      },
     };
   };
 }
@@ -1650,9 +1751,10 @@ const REALTIME_SETTINGS = [
 /**
  * Whether a `config/read` answer shows the voice process isolated as `codexArgs()` asks: the
  * native route, every guarded feature read back as false, every strict setting present, every
- * realtime setting null (also one a later release adds) and an empty MCP server table. Neither
- * `mcp_servers={}` nor the thread's own table stops a server a config.toml lists, so any listed
- * server fails. A field the client leaves out (renamed, dropped) fails, never counts as off.
+ * realtime setting null (also one a later release adds) and every MCP server a config.toml lists
+ * read back as `enabled: false`, under a name `codexArgs` can turn off. `mcp_servers={}` stops no
+ * listed server, so a server that reads back enabled, or with no `enabled` at all, fails. A field
+ * the client leaves out (renamed, dropped) fails, never counts as off.
  */
 export function codexConfigIsolated(config: unknown): boolean {
   const read = rec(config);
@@ -1669,7 +1771,8 @@ export function codexConfigIsolated(config: unknown): boolean {
       ([key, value]) => !key.startsWith("experimental_realtime_") || value === null,
     ) &&
     servers !== null &&
-    Object.keys(servers).length === 0
+    mcpServerNames(read) !== null &&
+    Object.values(servers).every((server) => rec(server)?.enabled === false)
   );
 }
 

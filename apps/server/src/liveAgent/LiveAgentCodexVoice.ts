@@ -89,6 +89,7 @@ import {
   codexConfigIsolated,
   codexVersion,
   limitOf,
+  mcpServerNames,
   planCodexBinary,
   type CodexOpen,
   type CodexTransport,
@@ -139,8 +140,12 @@ export function realtimeStartParams(threadId: string, sdp: string) {
   } as const;
 }
 
-/** The voice thread: ephemeral, read-only, every server request refused, no tools or shell. */
-function voiceThreadParams(cwd: string) {
+/**
+ * The voice thread: ephemeral, read-only, every server request refused, no tools or shell. Each
+ * MCP server the process turned off is off in the thread too. Never `mcp_servers: {}`: on 0.177.3
+ * that thread table started every server a config.toml lists again, over the process's flags.
+ */
+export function voiceThreadParams(cwd: string, servers: readonly string[]) {
   return {
     model: LIVE_AGENT_PLAN_DEFAULT_MODEL,
     modelProvider: "openai",
@@ -149,7 +154,9 @@ function voiceThreadParams(cwd: string) {
     approvalPolicy: "untrusted",
     ephemeral: true,
     config: {
-      mcp_servers: {},
+      ...(servers.length === 0
+        ? {}
+        : { mcp_servers: Object.fromEntries(servers.map((name) => [name, { enabled: false }])) }),
       "shell_environment_policy.inherit": "none",
       model_reasoning_effort: "low",
       thread_unload_delay_secs: 0,
@@ -334,6 +341,11 @@ class CodexVoiceRpc {
     this.onClosed();
   }
 
+  /** After `close`: whether the process and everything it started are gone. */
+  gone(): Promise<boolean> {
+    return this.transport.gone?.().catch(() => false) ?? Promise.resolve(false);
+  }
+
   private onClosed(): void {
     if (!this.open) return;
     this.open = false;
@@ -397,11 +409,19 @@ interface Utterance {
   lastWordAt: number | null;
 }
 
+type Inbox = Queue.Queue<
+  | { readonly kind: "notify"; readonly method: string; readonly params: Rec }
+  | { readonly kind: "closed" }
+>;
+
 interface PlanVoiceSession {
   readonly voice: string;
   readonly grant: string;
   readonly emit: (chunk: LiveAgentPlanVoiceChunk) => void;
   readonly scope: Scope.Scope;
+  readonly inbox: Inbox;
+  /** Names the process the inbox listens to; a retired process's lines are dropped. */
+  current: object | null;
   rpc: CodexVoiceRpc | null;
   threadId: string | null;
   finished: boolean;
@@ -674,26 +694,130 @@ const make = Effect.gen(function* () {
     return { executable, version };
   });
 
-  /** Every step up to the SDP answer. Each refusal is a `PlanVoiceRefused`. */
-  const handshake = (s: PlanVoiceSession, rpc: CodexVoiceRpc, cwd: string, sdp: string) =>
+  /**
+   * Everything that can refuse before Codex starts, before a session:
+   * Codex on in Settings, a voice-tested binary, no `.env` in the Codex home (only seen, never
+   * read), and the key a kept check must match.
+   */
+  const prepare = Effect.gen(function* () {
+    if (!(yield* models.codexAvailable))
+      return { refused: "codex_missing" as const, version: null } as const;
+    const picked = yield* binary.pipe(Effect.result);
+    if (Result.isFailure(picked)) {
+      const reason = picked.failure.reason;
+      return {
+        refused: reason === "untested_version" ? reason : ("codex_missing" as const),
+        version: null,
+      } as const;
+    }
+    // Codex reads `.env` in its home, which could put a key back. Never read; only seen.
+    const homeSetting = yield* models.codexHome;
+    const home = codexHomeDir(homeSetting, process.env, path);
+    const keyed = yield* fs.exists(path.join(home, ".env")).pipe(Effect.orElseSucceed(() => true));
+    if (keyed)
+      return { refused: "not_isolated" as const, version: picked.success.version } as const;
+    const key: PlanVoiceCheckKey = {
+      revision: PLAN_VOICE_CHECK_REVISION,
+      version: picked.success.version,
+      binary: picked.success.executable,
+      home,
+      account: "chatgpt",
+    };
+    return { key, homeSetting, executable: picked.success.executable } as const;
+  });
+  type Prepared = Exclude<Effect.Success<typeof prepare>, { readonly refused: unknown }>;
+
+  /** The kept check result, read as JSON, or null. */
+  const readKept = fs.readFileString(path.join(stateDir, PLAN_VOICE_CHECK_FILE)).pipe(
+    Effect.map(keptCheck),
+    Effect.orElseSucceed(() => null),
+  );
+
+  /** The private working folder, made `0700`; false when it cannot be. */
+  const workingFolder = Effect.gen(function* () {
+    const cwd = path.join(stateDir, LIVE_AGENT_PLAN_VOICE_DIR);
+    const made = yield* Effect.all([
+      fs.makeDirectory(cwd, { recursive: true, mode: 0o700 }),
+      fs.chmod(cwd, 0o700),
+    ]).pipe(Effect.result);
+    return Result.isFailure(made) ? null : cwd;
+  });
+
+  /**
+   * Starts one app-server for `s`, its lines going to the session's inbox. `disabled` names the
+   * MCP servers this process turns off. The process before it, if any, is retired first, so its
+   * close is not this session's end.
+   */
+  const connect = (s: PlanVoiceSession, start: Prepared, cwd: string, disabled: string[]) => {
+    const previous = s.rpc;
+    s.current = null;
+    previous?.close();
+    const mine = {};
+    s.current = mine;
+    const rpc = new CodexVoiceRpc(
+      spawn(start.executable, cwd, start.homeSetting ?? undefined, disabled),
+      {
+        notify: (method, params) => {
+          if (s.current === mine) Queue.offerUnsafe(s.inbox, { kind: "notify", method, params });
+        },
+        request: () => {
+          // Approvals, elicitations, dynamic tools: refused unread by the client.
+          s.refusedRequests += 1;
+        },
+        closed: () => {
+          if (s.current === mine) Queue.offerUnsafe(s.inbox, { kind: "closed" });
+        },
+      },
+    );
+    s.rpc = rpc;
+    return rpc;
+  };
+
+  /** `initialize` on a voice-tested release, then the process's `config/read`. */
+  const hello = async (rpc: CodexVoiceRpc, cwd: string) => {
+    const answer = await rpc.request("initialize", {
+      clientInfo: { name: "persi_live_agent_voice", version: "1.0.0" },
+      capabilities: { experimentalApi: true },
+    });
+    const version = codexVersion(answer.userAgent);
+    if (version === null || !voiceCodexTested(version))
+      throw new PlanVoiceRefused("untested_version");
+    rpc.notify("initialized", null);
+    return (await rpc.request("config/read", { cwd, includeLayers: false })).config;
+  };
+
+  /**
+   * Every step up to the SDP answer. Each refusal is a `PlanVoiceRefused`. MCP servers: the first
+   * process reads which ones the person's config lists (none starts before a thread). If any is
+   * listed, that process ends before any thread and one more starts with each of them turned off
+   * by its own flag; its read-back must show every one off, or voice refuses. No third try.
+   */
+  const handshake = (s: PlanVoiceSession, start: Prepared, cwd: string, sdp: string) =>
     Effect.tryPromise(async () => {
-      const hello = await rpc.request("initialize", {
-        clientInfo: { name: "persi_live_agent_voice", version: "1.0.0" },
-        capabilities: { experimentalApi: true },
-      });
-      const version = codexVersion(hello.userAgent);
-      if (version === null || !voiceCodexTested(version))
-        throw new PlanVoiceRefused("untested_version");
-      rpc.notify("initialized", null);
-      const read = await rpc.request("config/read", { cwd, includeLayers: false });
-      if (!codexConfigIsolated(read.config)) throw new PlanVoiceRefused("not_isolated");
+      let rpc = connect(s, start, cwd, []);
+      let config = await hello(rpc, cwd);
+      const servers = mcpServerNames(config);
+      if (servers === null) throw new PlanVoiceRefused("not_isolated");
+      if (servers.length > 0) {
+        rpc = connect(s, start, cwd, servers);
+        config = await hello(rpc, cwd);
+      }
+      const after = mcpServerNames(config);
+      if (
+        after === null ||
+        after.some((name) => !servers.includes(name)) ||
+        !codexConfigIsolated(config)
+      )
+        throw new PlanVoiceRefused("not_isolated");
       // Only the account type is read: the email and plan name in the reply are not kept.
       const account = rec((await rpc.request("account/read", {})).account);
       if (account === null) throw new PlanVoiceRefused("signed_out");
       if (account.type !== "chatgpt") throw new PlanVoiceRefused("not_chatgpt");
       const billing = planVoiceBilling(await rpc.request("account/rateLimits/read", null));
       if (billing !== "free") throw new PlanVoiceRefused(billing);
-      const thread = rec((await rpc.request("thread/start", voiceThreadParams(cwd))).thread);
+      const thread = rec(
+        (await rpc.request("thread/start", voiceThreadParams(cwd, servers))).thread,
+      );
       const threadId = thread?.id;
       if (typeof threadId !== "string" || threadId === "" || threadId.length > 200)
         throw new PlanVoiceRefused("invalid_response");
@@ -703,8 +827,8 @@ const make = Effect.gen(function* () {
       Effect.mapError((error) => new PlanVoiceRefused(reasonOf(error))),
       Effect.andThen(
         Effect.tryPromise(async () => {
-          await rpc
-            .request("thread/realtime/start", realtimeStartParams(s.threadId!, sdp))
+          await s
+            .rpc!.request("thread/realtime/start", realtimeStartParams(s.threadId!, sdp))
             .catch(() => {
               throw new PlanVoiceRefused("refused");
             });
@@ -716,6 +840,56 @@ const make = Effect.gen(function* () {
         ),
       ),
     );
+
+  /** A new session record, with its inbox handled in order on one fiber of `scope`. */
+  const newSession = (
+    voice: string,
+    grant: string,
+    emit: (chunk: LiveAgentPlanVoiceChunk) => void,
+    scope: Scope.Scope,
+  ) =>
+    Effect.gen(function* () {
+      const openedAt = now();
+      const inbox: Inbox = yield* Queue.unbounded<
+        | { readonly kind: "notify"; readonly method: string; readonly params: Rec }
+        | { readonly kind: "closed" }
+      >();
+      const s: PlanVoiceSession = {
+        voice,
+        grant,
+        emit,
+        scope,
+        inbox,
+        current: null,
+        rpc: null,
+        threadId: null,
+        finished: false,
+        closeSent: false,
+        startedAt: openedAt,
+        activeAt: openedAt,
+        latest: 0,
+        utterance: null,
+        orphan: false,
+        interrupted: 0,
+        refusedRequests: 0,
+        dropped: 0,
+        realtime: realtimeWaits(),
+      };
+      yield* Effect.forkIn(
+        Effect.forever(
+          Effect.flatMap(Queue.take(inbox), (message) => {
+            if (message.kind === "closed") {
+              s.realtime.fail("unreachable");
+              return s.finished ? Effect.void : fail(s, "unreachable");
+            }
+            const reason = onNotify(s, message.method, message.params);
+            return reason === null ? Effect.void : fail(s, reason);
+          }),
+        ),
+        scope,
+      );
+      return s;
+    });
 
   /** The grant, the settings, the rules, idle time and the session cap, once a tick. */
   const tick = (s: PlanVoiceSession) =>
@@ -780,64 +954,23 @@ const make = Effect.gen(function* () {
       if (!consentCovers(config, named, named)) return yield* refuse("consent_required");
       if ([...sessions.values()].some((other) => other.grant === grant))
         return yield* refuse("busy");
-      if (!(yield* models.codexAvailable)) return yield* refuse("codex_missing");
-      const picked = yield* binary.pipe(Effect.result);
-      if (Result.isFailure(picked)) return yield* refuse(picked.failure.reason);
-      // Codex reads `.env` in its home, which could put a key back. Never read; only seen.
-      const homeSetting = yield* models.codexHome;
-      const home = codexHomeDir(homeSetting, process.env, path);
-      const keyed = yield* fs
-        .exists(path.join(home, ".env"))
-        .pipe(Effect.orElseSucceed(() => true));
-      if (keyed) return yield* refuse("not_isolated");
+      const prepared = yield* prepare;
+      if ("refused" in prepared) return yield* refuse(prepared.refused);
       // Only a kept pass for this Codex release, binary and home, on this revision of the check,
       // lets it start. Settings asks for the same pass; a choice saved by any other client, or a
       // hand-edited file, gets nothing more. The handshake then holds the account to ChatGPT.
-      const kept = yield* fs.readFileString(path.join(stateDir, PLAN_VOICE_CHECK_FILE)).pipe(
-        Effect.map(keptCheck),
-        Effect.orElseSucceed(() => null),
-      );
-      const key: PlanVoiceCheckKey = {
-        revision: PLAN_VOICE_CHECK_REVISION,
-        version: picked.success.version,
-        binary: picked.success.executable,
-        home,
-        account: "chatgpt",
-      };
-      if (planVoiceCheckStatus(kept, { key }).state !== "passed")
+      const kept = yield* readKept;
+      if (planVoiceCheckStatus(kept, { key: prepared.key }).state !== "passed")
         return yield* refuse("check_needed");
-      const cwd = path.join(stateDir, LIVE_AGENT_PLAN_VOICE_DIR);
-      const made = yield* Effect.all([
-        fs.makeDirectory(cwd, { recursive: true, mode: 0o700 }),
-        fs.chmod(cwd, 0o700),
-      ]).pipe(Effect.result);
-      if (Result.isFailure(made)) return yield* refuse("unreachable");
+      const cwd = yield* workingFolder;
+      if (cwd === null) return yield* refuse("unreachable");
 
       const voice = `p${(yield* crypto.randomUUIDv4.pipe(Effect.orDie)).replaceAll("-", "")}`;
       // Checked again with nothing in between the check and the claim: two opens at once on one
       // grant never both start Codex.
       if ([...sessions.values()].some((other) => other.grant === grant))
         return yield* refuse("busy");
-      const openedAt = now();
-      const s: PlanVoiceSession = {
-        voice,
-        grant,
-        emit,
-        scope,
-        rpc: null,
-        threadId: null,
-        finished: false,
-        closeSent: false,
-        startedAt: openedAt,
-        activeAt: openedAt,
-        latest: 0,
-        utterance: null,
-        orphan: false,
-        interrupted: 0,
-        refusedRequests: 0,
-        dropped: 0,
-        realtime: realtimeWaits(),
-      };
+      const s = yield* newSession(voice, grant, emit, scope);
       sessions.set(voice, s);
       // One Jarvis grant at a time: a session left on an older grant ends now.
       for (const other of [...sessions.values()])
@@ -845,38 +978,7 @@ const make = Effect.gen(function* () {
       // A reader that goes away (Stop, a dropped desktop) stops the session and kills Codex.
       yield* Effect.addFinalizer(() => finish(s, { end: "closed" }));
 
-      // The pipe's messages, in order, handled on one fiber of this session.
-      const inbox = yield* Queue.unbounded<
-        | { readonly kind: "notify"; readonly method: string; readonly params: Rec }
-        | { readonly kind: "closed" }
-      >();
-      const rpc = new CodexVoiceRpc(
-        spawn(picked.success.executable, cwd, homeSetting ?? undefined),
-        {
-          notify: (method, params) => Queue.offerUnsafe(inbox, { kind: "notify", method, params }),
-          request: () => {
-            // Approvals, elicitations, dynamic tools: refused unread by the client.
-            s.refusedRequests += 1;
-          },
-          closed: () => Queue.offerUnsafe(inbox, { kind: "closed" }),
-        },
-      );
-      s.rpc = rpc;
-      yield* Effect.forkIn(
-        Effect.forever(
-          Effect.flatMap(Queue.take(inbox), (message) => {
-            if (message.kind === "closed") {
-              s.realtime.fail("unreachable");
-              return s.finished ? Effect.void : fail(s, "unreachable");
-            }
-            const reason = onNotify(s, message.method, message.params);
-            return reason === null ? Effect.void : fail(s, reason);
-          }),
-        ),
-        scope,
-      );
-
-      const answered = yield* handshake(s, rpc, cwd, sdp).pipe(Effect.result);
+      const answered = yield* handshake(s, prepared, cwd, sdp).pipe(Effect.result);
       if (s.finished) return;
       if (Result.isFailure(answered)) return yield* fail(s, answered.failure.reason);
       if (!isPlanVoiceSdp(answered.success)) return yield* fail(s, "invalid_response");

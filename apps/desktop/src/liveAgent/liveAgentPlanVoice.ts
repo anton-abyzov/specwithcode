@@ -69,7 +69,7 @@ const PLAN_VOICE_WHY: Record<FallbackReason, string> = {
   codex_missing: "ChatGPT voice needs Codex, and Codex is not installed or is off in Settings.",
   untested_version: "ChatGPT voice has not been checked with this Codex version.",
   not_isolated:
-    "Codex has MCP servers, changed settings or a .env file that ChatGPT voice cannot run beside.",
+    "Codex could not start with its MCP servers off, its realtime settings were changed, or a .env file in its home folder could add an API key.",
   check_needed: "ChatGPT voice has not passed its check on this Mac.",
   signed_out: "Codex is signed out.",
   not_chatgpt: "Codex is not signed in with a ChatGPT account.",

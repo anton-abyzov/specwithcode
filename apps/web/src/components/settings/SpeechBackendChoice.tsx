@@ -185,7 +185,7 @@ export function planVoiceCheckNote(view: PlanVoiceCheckView | undefined, tx: Tx)
         : tx("This Codex version was not checked with ChatGPT voice, so it is off.");
     case "not_isolated":
       return tx(
-        "Codex could not run isolated, for example because it lists MCP servers, or a .env file in its home folder could add an API key. ChatGPT voice is off.",
+        "ChatGPT voice is off. Persi turns off your Codex MCP servers for voice, but one would still start, your Codex config.toml changes its realtime settings, or a .env file in the Codex home folder could add an API key. Remove those realtime settings or the .env file, then check again.",
       );
   }
 }
