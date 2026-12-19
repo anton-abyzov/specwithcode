@@ -305,6 +305,7 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
           const effective = await updateStoredClientSetting(
             "fontSizeInterface",
             (storedCurrent) => {
+              signal?.throwIfAborted();
               applied = computeFontSizeTransition(storedCurrent, intent);
               return applied.status === "changed" ? applied.next : storedCurrent;
             },
@@ -319,7 +320,7 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
           if (confirmation.failed) failedMessage = confirmation.text;
         }
       } catch (err) {
-        if (err instanceof DOMException && err.name === "AbortError") throw err;
+        if (signal?.aborted || (err instanceof Error && err.name === "AbortError")) throw err;
         reply = `I couldn't save Persi's interface font size. Check ${APPEARANCE_SETTINGS_PATH}.`;
         failedMessage = reply;
       }

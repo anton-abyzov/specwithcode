@@ -397,7 +397,7 @@ export function formatFontHowToReply(context: {
 
 export function formatFontChangeConfirmation(input: {
   readonly transition: JarvisFontTransition;
-  readonly effectiveSize?: number;
+  readonly effectiveSize?: number | null;
   readonly isMac?: boolean;
 }): { readonly text: string; readonly changed: boolean; readonly failed: boolean } {
   const keys = zoomShortcutSet(input.isMac ?? true);
@@ -428,6 +428,13 @@ export function formatFontChangeConfirmation(input: {
       text: `Interface font size is already ${transition.current}px (${APPEARANCE_SETTINGS_PATH}).`,
       changed: false,
       failed: false,
+    };
+  }
+  if (input.effectiveSize === null) {
+    return {
+      text: `I couldn't confirm the font size change after saving. Check ${APPEARANCE_SETTINGS_PATH}.`,
+      changed: false,
+      failed: true,
     };
   }
   const effective = input.effectiveSize ?? transition.next;

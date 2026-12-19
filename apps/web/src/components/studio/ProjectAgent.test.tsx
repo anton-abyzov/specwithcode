@@ -20,10 +20,13 @@ const mockStartTurn = vi.fn();
 const mockInterruptTurn = vi.fn();
 let mockFontSize = 16;
 let mockPersistFailure: Error | null = null;
+let mockWriteGate: Promise<void> | null = null;
+let lastVoiceAsk: ((words: string, signal: AbortSignal) => Promise<string | null>) | null = null;
 const mockSetFontSize = vi.fn();
 const mockReadStoredClientSetting = vi.fn(async () => mockFontSize);
 const mockUpdateStoredClientSetting = vi.fn(
   async (_key: string, change: (current: number) => number) => {
+    if (mockWriteGate) await mockWriteGate;
     if (mockPersistFailure) throw mockPersistFailure;
     const next = change(mockFontSize);
     mockFontSize = next;
@@ -68,17 +71,20 @@ vi.mock("../../state/threads", () => ({
 }));
 
 vi.mock("./VoiceCall", () => ({
-  useVoiceCall: () => ({
-    available: false,
-    active: false,
-    consentOpen: false,
-    unavailableReason: null,
-    hostStatus: null,
-    start: vi.fn(),
-    end: vi.fn(),
-    allow: vi.fn(),
-    cancelConsent: vi.fn(),
-  }),
+  useVoiceCall: (ask: (words: string, signal: AbortSignal) => Promise<string | null>) => {
+    lastVoiceAsk = ask;
+    return {
+      available: false,
+      active: false,
+      consentOpen: false,
+      unavailableReason: null,
+      hostStatus: null,
+      start: vi.fn(),
+      end: vi.fn(),
+      allow: vi.fn(),
+      cancelConsent: vi.fn(),
+    };
+  },
   VoiceCallBar: () => null,
   VoiceConsentDialog: () => null,
 }));
@@ -260,6 +266,8 @@ describe("Unified Persi Jarvis modal (1964)", () => {
       true;
     mockFontSize = 16;
     mockPersistFailure = null;
+    mockWriteGate = null;
+    lastVoiceAsk = null;
     mockStartTurn.mockReset().mockResolvedValue({ _tag: "Success", value: {} });
     mockInterruptTurn.mockReset();
     mockSetFontSize.mockReset();
@@ -433,5 +441,38 @@ describe("Unified Persi Jarvis modal (1964)", () => {
         }),
       }),
     );
+  });
+
+  it("aborts a queued font change without mutating settings when a voice call ends before the lock runs", async () => {
+    const { container } = await mountModal({ model: null });
+    const trigger = container.querySelector('button[aria-label="Ask Persi"]') as HTMLButtonElement;
+    await act(async () => {
+      trigger.click();
+    });
+    expect(lastVoiceAsk).not.toBeNull();
+    let releaseGate!: () => void;
+    mockWriteGate = new Promise<void>((resolve) => {
+      releaseGate = resolve;
+    });
+    const controller = new AbortController();
+    // Skip the 3s voice review wait with fake timers or trigger immediately after review.
+    vi.useFakeTimers();
+    try {
+      let pending!: Promise<string | null>;
+      await act(async () => {
+        pending = lastVoiceAsk!("make it bigger", controller.signal);
+        await vi.advanceTimersByTimeAsync(3_100);
+      });
+      // Hang up while updateStoredClientSetting is queued behind mockWriteGate.
+      await act(async () => {
+        controller.abort();
+        releaseGate();
+        await expect(pending).rejects.toThrow(/abort/i);
+      });
+      expect(mockFontSize).toBe(16);
+      expect(mockSetFontSize).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

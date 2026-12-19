@@ -275,28 +275,60 @@ export const make = Effect.gen(function* () {
         if (Option.isNone(clientSettingsOpt)) {
           throw new Error("Client settings store unavailable");
         }
-        const saved = await run(clientSettingsOpt.value.get);
-        const base = Option.isSome(saved) ? saved.value : DEFAULT_CLIENT_SETTINGS;
-        const transition = computeFontSizeTransition(base.fontSizeInterface, intent);
-        if (transition.status !== "changed") {
-          return { transition, effectiveSize: base.fontSizeInterface };
+        const store = clientSettingsOpt.value;
+        const state: {
+          transition: ReturnType<typeof computeFontSizeTransition> | null;
+          written: typeof DEFAULT_CLIENT_SETTINGS | null;
+        } = { transition: null, written: null };
+        const verified = store.update
+          ? await run(
+              store.update((saved) => {
+                const base = Option.isSome(saved) ? saved.value : DEFAULT_CLIENT_SETTINGS;
+                const nextTransition = computeFontSizeTransition(base.fontSizeInterface, intent);
+                state.transition = nextTransition;
+                if (nextTransition.status !== "changed") return null;
+                state.written = { ...base, fontSizeInterface: nextTransition.next };
+                return state.written;
+              }),
+            )
+          : await (async () => {
+              const saved = await run(store.get);
+              const base = Option.isSome(saved) ? saved.value : DEFAULT_CLIENT_SETTINGS;
+              const nextTransition = computeFontSizeTransition(base.fontSizeInterface, intent);
+              state.transition = nextTransition;
+              if (nextTransition.status !== "changed") return saved;
+              state.written = { ...base, fontSizeInterface: nextTransition.next };
+              await run(store.set(state.written));
+              return run(store.get);
+            })();
+        const transition = state.transition;
+        if (!transition) {
+          return {
+            transition: { status: "unchanged", current: DEFAULT_CLIENT_SETTINGS.fontSizeInterface },
+            effectiveSize: null,
+          };
         }
-        const updated = { ...base, fontSizeInterface: transition.next };
-        await run(clientSettingsOpt.value.set(updated));
-        const encoded = await run(encodeClientSettings(updated));
-        const appWindows = await run(electronWindow.appWindows).catch(() => []);
-        const quickWindows = Option.isSome(quickEntryOpt)
-          ? Option.toArray(await run(quickEntryOpt.value.window).catch(() => Option.none()))
-          : [];
-        for (const window of [...appWindows, ...quickWindows]) {
-          if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
-            window.webContents.send(CLIENT_SETTINGS_CHANGED_CHANNEL, encoded);
+        if (transition.status !== "changed") {
+          return {
+            transition,
+            effectiveSize: Option.isSome(verified) ? verified.value.fontSizeInterface : null,
+          };
+        }
+        const broadcastTarget = Option.isSome(verified) ? verified.value : state.written;
+        if (broadcastTarget) {
+          const encoded = await run(encodeClientSettings(broadcastTarget));
+          const appWindows = await run(electronWindow.appWindows).catch(() => []);
+          const quickWindows = Option.isSome(quickEntryOpt)
+            ? Option.toArray(await run(quickEntryOpt.value.window).catch(() => Option.none()))
+            : [];
+          for (const window of [...appWindows, ...quickWindows]) {
+            if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
+              window.webContents.send(CLIENT_SETTINGS_CHANGED_CHANNEL, encoded);
+            }
           }
         }
-        const verified = await run(clientSettingsOpt.value.get);
-        const effectiveSize = Option.isSome(verified)
-          ? verified.value.fontSizeInterface
-          : transition.next;
+        // Treat missing post-write readback as unverified (null), never as assumed success.
+        const effectiveSize = Option.isSome(verified) ? verified.value.fontSizeInterface : null;
         return { transition, effectiveSize };
       },
       zoomWindow: (direction) => run(desktop.zoomMain(direction)),

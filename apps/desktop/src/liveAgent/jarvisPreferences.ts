@@ -160,7 +160,7 @@ export interface PersiAppControl {
       | { readonly kind: "font_set"; readonly size: number },
   ) => Promise<{
     readonly transition: JarvisFontTransition;
-    readonly effectiveSize?: number;
+    readonly effectiveSize?: number | null;
   }>;
   readonly zoomWindow?: (
     direction: "in" | "out" | "reset",

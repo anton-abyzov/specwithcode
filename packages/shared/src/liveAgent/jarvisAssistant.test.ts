@@ -172,4 +172,16 @@ describe("font transitions and grounded formatting", () => {
     expect(howTo).toContain("View > Zoom In (Cmd+=)");
     expect(howTo).toContain('Say "make it bigger"');
   });
+
+  it("treats missing post-write readback (effectiveSize: null) as an unverified failure", () => {
+    const transition = computeFontSizeTransition(16, {
+      kind: "font_change",
+      action: "bigger",
+      bare: false,
+    });
+    const reply = formatFontChangeConfirmation({ transition, effectiveSize: null, isMac: true });
+    expect(reply.failed).toBe(true);
+    expect(reply.changed).toBe(false);
+    expect(reply.text).toContain("couldn't confirm");
+  });
 });
