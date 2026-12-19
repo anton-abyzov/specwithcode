@@ -775,7 +775,8 @@ final class LiveAgentSpeech {
     return "Speech is unavailable. Try again or type."
   }
 
-  /// Spelling hints for both recognizers. Never substitute text or expand a command in dictation.
+  /// Spelling hints for both recognizers. Never substitute text or expand a command in dictation;
+  /// `JarvisTerms` fixes only the command shapes it lists.
   static let vocabulary = ["Persi", "Jarvis", "Persi Jarvis", "LinkedIn", "Google Chrome", "Safari", "TextEdit", "Finder",
                            "GitHub", "Gmail", "Slack", "YouTube", "Zoom", "Keynote", "Numbers",
                            "Cloudflare", "Kubernetes", "SpecWeave", "Higgsfield", "OpenAI", "VS Code"]
@@ -1301,105 +1302,112 @@ final class LiveAgentSpeech {
   }
 }
 
-/// Fixes "GitHub" and "Persi" in a spoken request, as the recognizers mishear them (measured on
-/// generated speech, 9 voices: Apple writes "the hub releases page", "Open up releases page for
-/// person", "Press Jarvis"; the local model writes "for Percy"). A misheard word changes only
-/// next to words that name the product: "releases", "repo", "on GitHub", or the wake word
-/// "Jarvis". So "Percy Jackson", "the hub is busy", "get up" and "Persist" stay as said.
-/// Runs after the recognizer for every engine, partials and finals alike. Pure.
+/// Fixes "GitHub" and "Persi" in the few spoken command shapes where recognizers were measured to
+/// mishear them (171 generated clips, 9 voices; M3-08). Apple writes "Open the hub releases page
+/// for Persi", "Open up releases page for person" and "Press Jarvis"; the local model writes "for
+/// Percy". A change that alters what the person said is worse than a miss, so each shape below is
+/// one measured pattern:
+/// - it starts the request (after an optional "<wake> Jarvis"), so a later sentence, a clause
+///   after a colon or text dictated into an app is never touched;
+/// - its words follow each other across plain spaces only, with no punctuation between them;
+/// - only the misheard word is replaced, and a word joined to anything else (`person’s`,
+///   `github_token`, `my-guitar-repo`, a URL) never matches.
+/// Everything else in the text stays byte for byte. Pure.
 enum JarvisTerms {
-  /// Words GitHub was heard as. Each is ordinary, so it changes only before a GitHub noun.
-  static let gitHubHeard: [[String]] = [["git", "hub"], ["get", "hub"], ["git", "up"], ["get", "up"],
-                                        ["get", "her"], ["hub"], ["up"], ["guitar"]]
-  /// Words Persi was heard as. The ordinary ones ("press releases") need more: see `ordinary`.
-  static let persiHeard: Set<String> = ["persi", "percy", "pessy", "pressy", "firsi", "hersey", "hercy",
-                                        "person", "press", "farsi"]
-  /// English words, changed only before "Jarvis" or after "for" in a GitHub request.
-  static let ordinary: Set<String> = ["person", "press", "farsi"]
-  /// What only a GitHub page has. "Release" alone is also a verb, so its plural or a page is needed.
-  static let gitHubNouns: Set<String> = ["releases", "repo", "repos", "repository", "repositories"]
-  /// Before a misheard GitHub: a command verb, an article or a place word.
-  static let gitHubLead: Set<String> = ["open", "show", "the", "my", "our", "on", "to", "in", "at"]
-  /// Before a misheard Persi in a GitHub request: "the releases page for Persi".
-  static let persiLead: Set<String> = ["for", "of", "from"]
+  /// Wake words heard for "Persi" directly before "Jarvis" at the start: Percy, Press, Hercy,
+  /// Pressy and Firsi were measured.
+  static let wakeHeard: Set<String> = ["percy", "press", "hercy", "pressy", "firsi"]
+  /// "GitHub" as heard right before "releases page": "the hub releases page", "Open up releases page".
+  static let gitHubHeard: Set<String> = ["hub", "up"]
+  /// "Persi" as heard at the end of "releases page for ...": Percy, Pessy and person were measured.
+  static let releasesFor: Set<String> = ["percy", "pessy", "person"]
+  /// "Persi" as heard in "Show me ... on GitHub": Percy and pressy were measured.
+  static let showMe: Set<String> = ["percy", "pressy"]
 
-  private struct Word {
-    let range: Range<String.Index>
+  private struct Token {
+    /// The word without the punctuation that ends it.
+    let core: Range<String.Index>
     let key: String
+    /// Punctuation followed the word: it ends the run of words a shape can match.
+    let closed: Bool
+    /// The text after it, up to the next token, is plain spaces.
+    let spaced: Bool
   }
 
-  private static func words(_ text: String) -> [Word] {
-    var found: [Word] = []
-    var start: String.Index?
+  private static let enders: Set<Character> = [".", ",", "!", "?", ";", ":"]
+
+  private static func tokens(_ text: String) -> [Token] {
+    var found: [Token] = []
     var index = text.startIndex
     while index < text.endIndex {
-      let letter = text[index].isLetter || text[index].isNumber || text[index] == "'"
-      if letter, start == nil { start = index }
-      if !letter, let first = start {
-        found.append(Word(range: first..<index, key: text[first..<index].lowercased()))
-        start = nil
-      }
-      index = text.index(after: index)
+      guard !text[index].isWhitespace else { index = text.index(after: index); continue }
+      let start = index
+      while index < text.endIndex, !text[index].isWhitespace { index = text.index(after: index) }
+      var end = index
+      while end > start, enders.contains(text[text.index(before: end)]) { end = text.index(before: end) }
+      var gap = index
+      while gap < text.endIndex, text[gap] == " " { gap = text.index(after: gap) }
+      found.append(Token(core: start..<end, key: text[start..<end].lowercased(), closed: end < index,
+                         spaced: gap == text.endIndex || !text[gap].isWhitespace))
     }
-    if let first = start { found.append(Word(range: first..<text.endIndex, key: text[first...].lowercased())) }
     return found
   }
 
-  /// Whether only spaces or a hyphen lie between two words, so they were said together.
-  private static func joined(_ text: String, _ a: Word, _ b: Word) -> Bool {
-    text[a.range.upperBound..<b.range.lowerBound].allSatisfy { $0 == " " || $0 == "-" }
+  static func correct(_ text: String) -> String {
+    let all = tokens(text)
+    var edits: [(Range<String.Index>, String)] = []
+    func key(_ i: Int) -> String? { i < all.count ? all[i].key : nil }
+    /// Token `i` runs on into token `i + 1`: plain spaces between them and no punctuation.
+    func runs(_ i: Int) -> Bool { i + 1 < all.count && !all[i].closed && all[i].spaced }
+    /// Token `i` ends the request or its sentence.
+    func ends(_ i: Int) -> Bool {
+      i == all.count - 1 || (all[i].closed && [".", "!", "?"].contains(text[all[i].core.upperBound]))
+    }
+    var at = 0
+    // "<wake> Jarvis": the wake word itself is the measured mishearing.
+    if key(1) == "jarvis", runs(0), let first = key(0), first == "persi" || wakeHeard.contains(first) {
+      if first != "persi" { edits.append((all[0].core, "Persi")) }
+      at = 2
+    } else if key(0) == "jarvis" {
+      at = 1
+    }
+    // A shape starts right after the wake words; a comma may close "Jarvis,".
+    if at > 0, !all[at - 1].spaced { return apply(text, edits) }
+    let verb = key(at)
+    if verb == "open" || verb == "show" {
+      var i = at
+      // "Open (the) <GitHub> releases page(s) ((as|just) for <Persi>)".
+      if runs(i), key(i + 1) == "the" { i += 1 }
+      if runs(i), let name = key(i + 1), name == "github" || gitHubHeard.contains(name),
+         // "up" only straight after "Open": "Open up releases page", never "Open the up ...".
+         !(name == "up" && (i != at || verb != "open")), runs(i + 1), key(i + 2) == "releases",
+         runs(i + 2), let page = key(i + 3), page == "page" || page == "pages" {
+        if name != "github" { edits.append((all[i + 1].core, "GitHub")) }
+        var j = i + 3
+        if runs(j), let filler = key(j + 1), filler == "as" || filler == "just" { j += 1 }
+        if runs(j), key(j + 1) == "for", runs(j + 1), let heard = key(j + 2), releasesFor.contains(heard),
+           ends(j + 2) {
+          edits.append((all[j + 2].core, "Persi"))
+        }
+      }
+      // "Open git up" as the whole command: measured from the local model for "open GitHub".
+      if verb == "open", runs(at), key(at + 1) == "git", runs(at + 1), key(at + 2) == "up", ends(at + 2) {
+        edits.append((all[at + 1].core.lowerBound..<all[at + 2].core.upperBound, "GitHub"))
+      }
+      // "Show me <Persi> on GitHub".
+      if verb == "show", runs(at), key(at + 1) == "me", runs(at + 1), let heard = key(at + 2),
+         showMe.contains(heard), runs(at + 2), key(at + 3) == "on", runs(at + 3), key(at + 4) == "github",
+         ends(at + 4) {
+        edits.append((all[at + 2].core, "Persi"))
+      }
+    }
+    return apply(text, edits)
   }
 
-  static func correct(_ text: String) -> String {
-    let all = words(text)
-    guard !all.isEmpty else { return text }
-    // Replacements by word index: the first word index, how many words it covers, the new word.
-    var edits: [(first: Int, count: Int, word: String)] = []
-    var taken = Set<Int>()
-    func key(_ index: Int) -> String? { index >= 0 && index < all.count ? all[index].key : nil }
-    func add(_ first: Int, _ count: Int, _ word: String) {
-      let span = Set(first..<(first + count))
-      guard taken.isDisjoint(with: span) else { return }
-      taken.formUnion(span)
-      edits.append((first, count, word))
-    }
-    // GitHub: "git hub" and the exact "github" always; a misheard form only before a GitHub noun.
-    var index = 0
-    while index < all.count {
-      for form in gitHubHeard {
-        let end = index + form.count
-        guard end <= all.count, (0..<form.count).allSatisfy({ all[index + $0].key == form[$0] }),
-              (0..<form.count - 1).allSatisfy({ joined(text, all[index + $0], all[index + $0 + 1]) }) else { continue }
-        let always = form == ["git", "hub"] || form == ["git", "up"]
-        let lead = index == 0 || gitHubLead.contains(all[index - 1].key)
-        let noun = key(end).map(gitHubNouns.contains) ?? false
-        if always || (lead && noun) { add(index, form.count, "GitHub") }
-        break
-      }
-      if all[index].key == "github", !taken.contains(index) { add(index, 1, "GitHub") }
-      index += 1
-    }
-    let gitHub = all.indices.contains { taken.contains($0) || all[$0].key == "github" }
-    let product = gitHub || all.contains { gitHubNouns.contains($0.key) }
-    // Persi: before "Jarvis", before a GitHub noun or "on GitHub", or after "for" in a GitHub request.
-    for (index, word) in all.enumerated() where persiHeard.contains(word.key) && !taken.contains(index) {
-      let next = key(index + 1)
-      let onGitHub = !ordinary.contains(word.key) && next == "on"
-        && (key(index + 2) == "github" || taken.contains(index + 2))
-      let wake = next == "jarvis"
-      let named = !ordinary.contains(word.key) && (next.map(gitHubNouns.contains) ?? false)
-      let lead = index > 0 && persiLead.contains(all[index - 1].key) && product
-      // A name goes on with a surname ("Percy Jackson"): another capital after it keeps it.
-      let surname = next != nil && !wake && text[all[index + 1].range].first?.isUppercase == true
-        && !(taken.contains(index + 1) || next == "github")
-      if (wake || named || onGitHub || lead) && !surname { add(index, 1, "Persi") }
-      else if word.key == "persi" { add(index, 1, "Persi") }
-    }
-    guard !edits.isEmpty else { return text }
+  private static func apply(_ text: String, _ edits: [(Range<String.Index>, String)]) -> String {
     var result = text
-    for edit in edits.sorted(by: { $0.first > $1.first }) {
-      let range = all[edit.first].range.lowerBound..<all[edit.first + edit.count - 1].range.upperBound
-      if result[range] != edit.word { result.replaceSubrange(range, with: edit.word) }
+    for (range, word) in edits.sorted(by: { $0.0.lowerBound > $1.0.lowerBound }) {
+      result.replaceSubrange(range, with: word)
     }
     return result
   }

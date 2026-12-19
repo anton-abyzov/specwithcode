@@ -242,37 +242,37 @@ struct AgentTests {
            "booleans are not ids")
     expect(AgentText.prefix("ab\u{1F600}c", units: 3) == "ab", "UTF-16 prefix keeps whole characters")
     expect(AgentText.line("  a\u{0007}b\u{2028}c  ", max: 10) == "a b c", "control characters fold to spaces")
-    // M3-08: transcripts measured from Apple's recognizer (Jarvis hints) and the local model.
+    // M3-08: one row per measured shape in JarvisTerms; everything else stays byte for byte.
     for (heard, meant) in [
       ("Open the hub releases page for Persi", "Open the GitHub releases page for Persi"),
-      ("Open hub releases page as for Persi", "Open GitHub releases page as for Persi"),
       ("Open up releases page for person", "Open GitHub releases page for Persi"),
-      ("Open up releases pages for Percy", "Open GitHub releases pages for Persi"),
-      ("Open GitHub releases page for Percy.", "Open GitHub releases page for Persi."),
-      ("Open the GitHub releases page for Pessy.", "Open the GitHub releases page for Persi."),
-      ("Show me Percy on GitHub.", "Show me Persi on GitHub."),
+      ("Open GitHub releases pages as for Percy.", "Open GitHub releases pages as for Persi."),
+      ("Open GitHub releases page for Percy. Open Safari.", "Open GitHub releases page for Persi. Open Safari."),
+      ("Show me pressy on GitHub.", "Show me Persi on GitHub."),
       ("Press Jarvis open GitHub", "Persi Jarvis open GitHub"),
       ("Percy Jarvis, open git up.", "Persi Jarvis, open GitHub."),
-      ("open git hub", "open GitHub"),
-      ("open github", "open GitHub"),
-      ("percy releases", "Persi releases"),
-      ("Open the persi repo", "Open the Persi repo"),
-      ("open get hub releases", "open GitHub releases"),
-      ("Show the get her repository", "Show the GitHub repository"),
-      ("Open guitar repo", "Open GitHub repo"),
-      ("Hersey Jarvis", "Persi Jarvis"), ("Hercy Jarvis", "Persi Jarvis"), ("Firsi Jarvis", "Persi Jarvis"),
-      ("Farsi Jarvis open Safari", "Persi Jarvis open Safari"),
-      ("Show me pressy on GitHub.", "Show me Persi on GitHub."),
     ] {
       expect(JarvisTerms.correct(heard) == meant, "term fix: \(heard) -> \(JarvisTerms.correct(heard))")
     }
-    for said in ["Percy Jackson is a book", "Get the hub cap", "The hub is busy", "Get up", "Open up",
-                 "Persist the changes", "Get pushed to main", "I need to get help", "Pursue the lead",
-                 "Open Git", "Ask Percy for the keys", "Write press releases for the repo",
-                 "Press enter", "Open the app releases page", "Sign up for the repo", "Show up on GitHub",
-                 "A person on GitHub", "Open the GitHub page for Percy Jackson", "Release the hub",
-                 "Show me Percy", "Open Percy", "Persi shells", "Play the guitar", "Get her coat",
-                 "Speak Farsi", "Press Jackson", ""] {
+    // The keep cases from the first review of PR 1862, dictated text and another language.
+    for said in [
+      "Percy Jackson is a book", "The hub is busy", "Get up",
+      "Persist the changes", "Ask that person. Jarvis, email them.", "Speak Farsi. Jarvis, translate that.",
+      "Read the press. Jarvis, summarize.", "Type: open up. Releases are live.", "I need to get up. Releases start at noon.",
+      "Tell me what to get her. Releases are at five.", "Look at the repo. Who is it for? Press enter.", "Check the repo. That's where it came from. Person left a comment.",
+      "Open up, repos are ready", "Open my-guitar-repo", "Open https://example.com/my/up/releases",
+      "Open the/hub/repo", "Open the GitHub page for Percy Jackson", "Search GitHub for Farsi",
+      "Translate the GitHub README from Farsi to English", "Open the repository for Farsi translations", "Open the GitHub repo for press",
+      "Draft releases notes for press", "Open the releases page for press kit", "Check GitHub issues from person who commented",
+      "Write in Slack: translate the repo from Farsi to English", "Open up repos", "Open up repositories",
+      "Open up releases", "Open my guitar repo", "Open the hub repo",
+      "Run git up", "Type git up in the terminal", "Open the repo for person\u{2019}s profile",
+      "Open the GitHub repo of press\u{2019}s team", "type github_token in env", "type persi_config in terminal",
+      "type npm install persi", "open github.com/anton-abyzov/persi", "Ho persi i file",
+      "i dati persi ieri", "Type open the hub releases page for person", "Write in Slack: open up releases page for Percy",
+      "Tell Percy Jarvis is here", "Show me Percy on GitHub tomorrow", "Open the up releases page",
+      "Show up releases page", "",
+    ] {
       expect(JarvisTerms.correct(said) == said, "term fix leaves: \(said) -> \(JarvisTerms.correct(said))")
     }
 
