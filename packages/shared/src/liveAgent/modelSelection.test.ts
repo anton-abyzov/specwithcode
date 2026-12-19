@@ -569,4 +569,123 @@ describe("evaluateJarvisModelSpeedChange", () => {
       expect(openRouterPaid.note).toMatch(/vision check/i);
     }
   });
+
+  it("never matches minor version digits as standalone major version queries", () => {
+    for (const phrase of ["GPT-3", "GPT-1"]) {
+      const openaiMiss = resolveJarvisModelByName(phrase, {
+        provider: "openai",
+        currentModel: "gpt-6.1-terra",
+      });
+      expect(openaiMiss.ok).toBe(false);
+      if (!openaiMiss.ok) expect(openaiMiss.reason).toBe("not_available");
+    }
+
+    for (const phrase of ["Sonnet 6", "Opus 6", "Opus 7", "Opus 8", "Fable 1", "Fable 2"]) {
+      const anthropicMiss = resolveJarvisModelByName(phrase, {
+        provider: "anthropic",
+        currentModel: "claude-sonnet-4-6",
+      });
+      expect(anthropicMiss.ok).toBe(false);
+      if (!anthropicMiss.ok) expect(anthropicMiss.reason).toBe("not_available");
+    }
+
+    const haiku5Only45 = resolveJarvisModelByName("Haiku 5", {
+      provider: "anthropic",
+      currentModel: "claude-haiku-4-5-20251001",
+      routeModels: [
+        { id: "claude-haiku-4-5-20251001", vision: true, prices: { inputPerM: 1, outputPerM: 5 } },
+      ],
+    });
+    expect(haiku5Only45.ok).toBe(false);
+    if (!haiku5Only45.ok) expect(haiku5Only45.reason).toBe("not_available");
+
+    const haiku5Full = resolveJarvisModelByName("Haiku 5", {
+      provider: "anthropic",
+      currentModel: "claude-sonnet-4-6",
+    });
+    expect(haiku5Full.ok).toBe(true);
+    if (haiku5Full.ok) expect(haiku5Full.candidate.id).toBe("claude-haiku-5-5");
+
+    const qwen5 = resolveJarvisModelByName("Qwen 5", {
+      provider: "openai-compatible",
+      currentModel: "openai/gpt-4o",
+      baseUrl: "https://openrouter.ai/api/v1",
+      routeModels: [
+        {
+          id: "qwen/qwen2.5-vl-72b-instruct",
+          vision: true,
+          prices: { inputPerM: 0.4, outputPerM: 1.2 },
+        },
+      ],
+    });
+    expect(qwen5.ok).toBe(false);
+    if (!qwen5.ok) expect(qwen5.reason).toBe("not_available");
+
+    const qwen25 = resolveJarvisModelByName("Qwen 2.5", {
+      provider: "openai-compatible",
+      currentModel: "openai/gpt-4o",
+      baseUrl: "https://openrouter.ai/api/v1",
+      routeModels: [
+        {
+          id: "qwen/qwen2.5-vl-72b-instruct",
+          vision: true,
+          prices: { inputPerM: 0.4, outputPerM: 1.2 },
+        },
+      ],
+    });
+    expect(qwen25.ok).toBe(true);
+    if (qwen25.ok) expect(qwen25.candidate.id).toBe("qwen/qwen2.5-vl-72b-instruct");
+  });
+
+  it("preserves local $0/$0 prices, warns when local prices are null, and handles space-separated Ollama cloud names", () => {
+    const localZero = evaluateJarvisModelSpeedChange({
+      provider: "openai-compatible",
+      baseUrl: "http://127.0.0.1:8080/v1",
+      currentModel: "llava:latest",
+      requestedModel: "qwen2.5vl:7b",
+      routeModels: [{ id: "qwen2.5vl:7b", vision: true, prices: { inputPerM: 0, outputPerM: 0 } }],
+    });
+    expect(localZero.ok).toBe(true);
+    if (localZero.ok) {
+      expect(localZero.write?.body).toEqual({
+        model: "qwen2.5vl:7b",
+        prices: { inputPerM: 0, outputPerM: 0 },
+      });
+      expect(localZero.note).toMatch(/vision check/i);
+      expect(localZero.note).not.toMatch(/Set token prices/i);
+    }
+
+    const ollamaNull = evaluateJarvisModelSpeedChange({
+      provider: "openai-compatible",
+      baseUrl: "http://127.0.0.1:11434/v1",
+      currentModel: "llava:latest",
+      requestedModel: "qwen2.5vl:7b",
+      routeModels: [{ id: "qwen2.5vl:7b", vision: true, prices: null }],
+    });
+    expect(ollamaNull.ok).toBe(true);
+    if (ollamaNull.ok) {
+      expect(ollamaNull.write?.body).toEqual({ model: "qwen2.5vl:7b" });
+      expect(ollamaNull.note).toMatch(/\$0\/\$0/);
+      expect(ollamaNull.note).toMatch(/vision check/i);
+    }
+
+    const ollamaSpacedCloud = resolveJarvisModelByName("qwen3-vl 235b cloud", {
+      provider: "openai-compatible",
+      currentModel: "qwen2.5vl:7b",
+      baseUrl: "http://127.0.0.1:11434/v1",
+      routeModels: [{ id: "qwen2.5vl:7b", vision: true, prices: null }],
+    });
+    expect(ollamaSpacedCloud.ok).toBe(false);
+    if (!ollamaSpacedCloud.ok) expect(ollamaSpacedCloud.reason).toBe("excluded_model");
+
+    const emptyBase = evaluateJarvisModelSpeedChange({
+      provider: "openai-compatible",
+      baseUrl: "",
+      currentModel: "qwen2.5vl:7b",
+      requestedModel: "qwen2.5vl:7b",
+      routeModels: [{ id: "qwen2.5vl:7b", vision: true, prices: null }],
+    });
+    expect(emptyBase.ok).toBe(true);
+    if (emptyBase.ok) expect(emptyBase.summary).toContain("your own server");
+  });
 });

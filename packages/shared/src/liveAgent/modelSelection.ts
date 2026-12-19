@@ -216,8 +216,9 @@ function isDigits(token: string): boolean {
 
 /**
  * Checks whether `hay` contains every token in `needle` with at least the same multiplicity
- * and preserves contiguous numeric runs (so "5 5" or "5.5" matches 5.5 without matching a lone 5,
- * and "1.5" never matches "5.1").
+ * and preserves contiguous numeric runs anchored at a numeric-run start (so "5 5" or "5.5"
+ * matches 5.5 without matching a lone 5, "1.5" never matches "5.1", and minor version digits
+ * like ".3" in "6.3" or "-5" in "4-5" never match standalone major queries like "GPT-3" or "Haiku 5").
  */
 function matchesTokens(hay: readonly string[], needle: readonly string[]): boolean {
   if (needle.length === 0) return false;
@@ -228,6 +229,7 @@ function matchesTokens(hay: readonly string[], needle: readonly string[]): boole
     if (remaining <= 0) return false;
     counts.set(token, remaining - 1);
   }
+  const usedNumericIndices = new Set<number>();
   for (let i = 0; i < needle.length;) {
     if (!isDigits(needle[i]!)) {
       i += 1;
@@ -235,30 +237,38 @@ function matchesTokens(hay: readonly string[], needle: readonly string[]): boole
     }
     let j = i;
     while (j < needle.length && isDigits(needle[j]!)) j += 1;
-    if (j - i > 1) {
-      let found = false;
-      for (let start = 0; start <= hay.length - (j - i); start += 1) {
-        let allEqual = true;
-        for (let k = 0; k < j - i; k += 1) {
-          if (hay[start + k] !== needle[i + k]) {
-            allEqual = false;
-            break;
-          }
-        }
-        if (allEqual) {
-          found = true;
+    const runLen = j - i;
+    let matchedStart = -1;
+    for (let start = 0; start <= hay.length - runLen; start += 1) {
+      if (start > 0 && isDigits(hay[start - 1]!)) continue;
+      let allEqual = true;
+      for (let k = 0; k < runLen; k += 1) {
+        if (usedNumericIndices.has(start + k) || hay[start + k] !== needle[i + k]) {
+          allEqual = false;
           break;
         }
       }
-      if (!found) return false;
+      if (allEqual) {
+        matchedStart = start;
+        break;
+      }
     }
+    if (matchedStart < 0) return false;
+    for (let k = 0; k < runLen; k += 1) usedNumericIndices.add(matchedStart + k);
     i = j;
   }
   return true;
 }
 
-function hasPositivePrices(prices: LiveAgentPrices | null): prices is LiveAgentPrices {
-  return prices !== null && prices.inputPerM > 0 && prices.outputPerM > 0;
+function hasValidPrices(
+  prices: LiveAgentPrices | null,
+  allowZero: boolean,
+): prices is LiveAgentPrices {
+  if (prices === null) return false;
+  if (!Number.isFinite(prices.inputPerM) || !Number.isFinite(prices.outputPerM)) return false;
+  return allowZero
+    ? prices.inputPerM >= 0 && prices.outputPerM >= 0
+    : prices.inputPerM > 0 && prices.outputPerM > 0;
 }
 
 function candidatesFor(context: JarvisModelSelectionContext): readonly JarvisModelCandidate[] {
@@ -336,7 +346,7 @@ function routeLabel(context: Pick<JarvisModelSelectionContext, "provider" | "bas
     ? "OpenAI API key"
     : route.id === "anthropic"
       ? "Claude API key"
-      : route.name;
+      : route.name || "your own server";
 }
 
 /**
@@ -403,7 +413,7 @@ export function resolveJarvisModelByName(
   if (
     context.provider === "openai-compatible" &&
     compatibleRouteId(context.baseUrl ?? "") === "ollama" &&
-    isOllamaCloudModel(trimmed)
+    (isOllamaCloudModel(trimmed) || /(?:^|[\s:/-])cloud$/i.test(trimmed))
   ) {
     const suffix =
       availableLabels.length > 0 ? ` Available models: ${formatList(availableLabels)}.` : "";
@@ -593,8 +603,7 @@ export function evaluateJarvisModelSpeedChange(
 
     const localCompatible =
       input.provider === "openai-compatible" && isLocalBaseUrl(input.baseUrl ?? "");
-    const positivePrices = hasPositivePrices(target.prices) ? target.prices : null;
-    const validPrices = positivePrices !== null;
+    const compatiblePrices = hasValidPrices(target.prices, localCompatible) ? target.prices : null;
     const body: { readonly model: string; readonly prices?: LiveAgentPrices } =
       input.provider === "anthropic"
         ? { model: target.id }
@@ -602,14 +611,16 @@ export function evaluateJarvisModelSpeedChange(
           ? target.prices !== null
             ? { model: target.id, prices: target.prices }
             : { model: target.id }
-          : positivePrices !== null
-            ? { model: target.id, prices: positivePrices }
+          : compatiblePrices !== null
+            ? { model: target.id, prices: compatiblePrices }
             : { model: target.id };
 
     const note =
       input.provider === "openai-compatible"
-        ? !localCompatible && !validPrices
-          ? `Set positive token prices and pass the vision check in Settings > ${LIVE_AGENT_NAME} before running this model.`
+        ? compatiblePrices === null
+          ? localCompatible
+            ? `Set token prices ($0/$0 for a free local server) and pass the vision check in Settings > ${LIVE_AGENT_NAME} before running this model.`
+            : `Set positive token prices and pass the vision check in Settings > ${LIVE_AGENT_NAME} before running this model.`
           : `Changing the model clears its saved vision check; pass the vision check in Settings > ${LIVE_AGENT_NAME} before running.`
         : undefined;
 
