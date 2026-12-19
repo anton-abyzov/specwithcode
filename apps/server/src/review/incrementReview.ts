@@ -35,6 +35,8 @@ const REPORT_BYTES = 524_288;
 const MAX_REPORTS = 200;
 const REVIEW_FILE = /^review(-[A-Za-z0-9._-]+)?\.md$/u;
 const RUN_FILE = /^review-[A-Za-z0-9._-]+\.md$/u;
+/** A report's leading record line (`<!-- specweave review: ... -->`) or other comment. */
+const STAMP_LINE = /^<!--[^\n]*-->\s*\n/u;
 const VERDICT = /^[\s>*_#-]*verdict[*_]*\s*:[*_\s]*(ship|fix[ -]first)\b/imu;
 /**
  * A finding marked critical or high, at the start of its line: `## [high]
@@ -177,11 +179,18 @@ async function readReviewRecords(
   author: string | null,
 ): Promise<ReviewRecord[]> {
   const records: ReviewRecord[] = [];
+  /** Each report's text without its record line, by path. */
+  const bodies = new Map<string, string>();
+  /** Paths of records that carry a record line with its own time. */
+  const stamped = new Set<string>();
   for (const file of files) {
     const text = await readSmall(file.path, REPORT_BYTES);
     if (text === null) continue;
     const header = parseReviewRecordHeader(text);
-    const verdictMatch = VERDICT.exec(text.replace(/^<!--[^\n]*-->\s*\n/u, ""));
+    const body = text.replace(STAMP_LINE, "");
+    bodies.set(file.path, body.trim());
+    if (header?.at) stamped.add(file.path);
+    const verdictMatch = VERDICT.exec(body);
     const verdict =
       verdictMatch === null
         ? null
@@ -212,14 +221,27 @@ async function readReviewRecords(
       Number(b.numbered) - Number(a.numbered) ||
       b.path.localeCompare(a.path, undefined, { numeric: true }),
   );
-  // The same record kept in two copies of the increment counts once: same
-  // file name and every field the policy reads. Names are unique within one
-  // folder, so records of one copy are never merged.
+  // One recorded review counts once (1398 AC-26). `specweave review --record`
+  // stamps the raw report and keeps it twice, as `reports/review-<model>.md`
+  // and `reports/reviews/review-<model>-N.md`, and the reviewer's raw report
+  // (`reports/review.md`) often stays beside them. So a stamped record is
+  // keyed by its stamp alone, whatever its file name, and a report with no
+  // stamp whose text is a stamped record's report is that record, not
+  // another review. Two rounds have their own stamp times, so they stay two.
+  // A report with no stamp keeps its file name in its key, so unstamped
+  // reports of one copy are never merged with each other.
+  const recorded = new Set<string>();
+  for (const record of records) {
+    const body = bodies.get(record.path) ?? "";
+    if (stamped.has(record.path) && body !== "") recorded.add(body);
+  }
   const seen = new Set<string>();
   return records.filter((record) => {
+    const own = stamped.has(record.path);
+    if (!own && recorded.has(bodies.get(record.path) ?? "")) return false;
     const key = [
-      NodePath.basename(record.path),
-      record.numbered,
+      own ? "" : NodePath.basename(record.path),
+      own ? "" : record.numbered,
       record.model,
       record.family,
       record.depth,

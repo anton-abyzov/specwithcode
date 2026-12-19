@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **One review shows once.** A feature reviewed once now lists one review on its Board card and in the First feature guide. Before, the saved copy of a review and the reviewer's own report each showed as another review, so one review could show as three. Two review rounds still show as two.
+
 - **Allow free models on Complex.** Free models such as GPT-6 Luna can now be added to the Complex track, picked for complex work, and used in Daily’s configured order when Complex falls back to Daily. Sources billed per use and open-model routes are still skipped automatically, and Review still rejects free models.
 
 - **Show me the next step.** After a worker gives setup instructions, ask Persi Jarvis to point to a control in a paired Chrome tab. You keep control of all clicks and typing. [How to use it](README.md#see-the-next-setup-step-in-chrome).

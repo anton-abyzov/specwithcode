@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import {
   readIncrementReview,
   readIncrementReviewPolicy,
+  readIncrementReviewRounds,
   readIncrementReviews,
 } from "./incrementReview.ts";
 
@@ -230,5 +231,62 @@ describe("readIncrementReviews", () => {
     const reviews = await readIncrementReviews(folder, null);
     expect(reviews).toHaveLength(10);
     expect(reviews[0]?.at).toBe(at(12));
+  });
+
+  // 1398 AC-26: the released run's files. `specweave review --record` stamps
+  // the closer's raw `review.md` into `reviews/review-<model>-N.md` and keeps a
+  // copy at `review-<model>.md`; the raw report stays beside them.
+  const raw = (head: string, title: string) =>
+    `---\nincrement: 0001-dark-mode-switch\nreviewer: claude-opus-5-5 (fresh context, sw-closer)\nhead: ${head}\nverdict: ship\n---\n\n# ${title}\n\nVerdict: ship. No critical or high findings.\n`;
+  const stamp = (head: string, at: string) =>
+    `<!-- specweave review: reviewer=claude-opus-5-5 model=claude-opus-5-5 family=claude author=claude depth=standard repo=. head=${head} at=${at} -->\n`;
+  const FIRST = "183ee77be654c6d8beb0a43e450662abeca6152d";
+  const SECOND = "744a8d086929f5b27bc89643f779a312f002b5a2";
+  const note = (head: string, at: string, n: number) =>
+    `${JSON.stringify({ t: "*", e: "note", by: "claude@m4", at, note: `review by claude-opus-5-5 (claude) at ${head.slice(0, 12)}: ship · reports/reviews/review-claude-opus-5-5-${n}.md` })}\n`;
+
+  it("lists one recorded review once, not its copy and raw report too", async () => {
+    const at = "2026-11-19T06:16:28.260Z";
+    const record = stamp(FIRST, at) + raw(FIRST, "Review: 0001 Dark mode switch");
+    report("review.md", raw(FIRST, "Review: 0001 Dark mode switch"), Date.parse(at) - 30_000);
+    report("reviews/review-claude-opus-5-5-1.md", record, Date.parse(at));
+    report("review-claude-opus-5-5.md", record, Date.parse(at) + 1_000);
+    NodeFS.writeFileSync(NodePath.join(folder, "ledger.jsonl"), LEDGER + note(FIRST, at, 1));
+
+    expect(await readIncrementReviews(folder, "claude")).toEqual([
+      {
+        repo: ".",
+        model: "claude-opus-5-5",
+        family: "claude",
+        author: "claude",
+        verdict: "ship",
+        at,
+      },
+    ]);
+    const review = await readIncrementReview({ incrementPath: folder, spec: SPEC, ledger: LEDGER });
+    expect(review?.latest).toMatchObject({ model: "claude-opus-5-5", head: FIRST });
+    expect((await readIncrementReviewRounds(NodePath.join(folder, "spec.md"))).rounds).toBe(1);
+  });
+
+  it("keeps two recorded rounds as two", async () => {
+    const first = "2026-11-19T06:16:28.260Z";
+    const second = "2026-11-19T06:17:39.371Z";
+    const round1 = raw(FIRST, "Review: 0001 Dark mode switch");
+    const round2 = raw(SECOND, "Re-review: fix commit 744a8d0");
+    report("review.md", round1, Date.parse(first) - 30_000);
+    report("reviews/review-claude-opus-5-5-1.md", stamp(FIRST, first) + round1, Date.parse(first));
+    report("review-fix-744a8d0.md", round2, Date.parse(second) - 20_000);
+    report("reviews/review-claude-opus-5-5-2.md", stamp(SECOND, second) + round2, Date.parse(second));
+    report("review-claude-opus-5-5.md", stamp(SECOND, second) + round2, Date.parse(second));
+    NodeFS.writeFileSync(
+      NodePath.join(folder, "ledger.jsonl"),
+      LEDGER + note(FIRST, first, 1) + note(SECOND, second, 2),
+    );
+
+    expect((await readIncrementReviews(folder, "claude")).map((review) => review.at)).toEqual([
+      second,
+      first,
+    ]);
+    expect((await readIncrementReviewRounds(NodePath.join(folder, "spec.md"))).rounds).toBe(2);
   });
 });
