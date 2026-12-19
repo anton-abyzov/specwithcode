@@ -54,7 +54,7 @@ const start = async () => {
 
 // Send during a pending helper reply, without waiting for all host work.
 async function duringReply(
-  { r, v }: Awaited<ReturnType<typeof setup>>,
+  { r, v }: Pick<Awaited<ReturnType<typeof setup>>, "r" | "v">,
   type: number,
   body: unknown,
 ) {
