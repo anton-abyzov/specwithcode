@@ -76,6 +76,7 @@ import {
   requiredPermissions,
   riskConfirmFor,
   showsInRecordings,
+  showsHeard,
   speechAudioRecipients,
   speechBackendOf,
   textWindowOf,
@@ -1407,6 +1408,17 @@ describe("server routes", () => {
     expect(isDisplayOnlyPatch({ showInRecordings: true })).toBe(true);
     expect(isDisplayOnlyPatch({ showInRecordings: true, speak: false })).toBe(false);
     expect(isDisplayOnlyPatch({ consent: null })).toBe(false);
+  });
+
+  it("reads Show what Persi Jarvis heard as optional and on, and display-only", () => {
+    expect(showsHeard(parseConfig(LIVE_AGENT_DEFAULT_CONFIG))).toBe(true);
+    expect(showsHeard(null)).toBe(true);
+    expect(showsHeard(parseConfig({ ...LIVE_AGENT_DEFAULT_CONFIG, showHeard: false }))).toBe(false);
+    expect(parseConfig({ ...LIVE_AGENT_DEFAULT_CONFIG, showHeard: "no" })).toBeNull();
+    expect(parseConfigPatch({ showHeard: 0 })).toBeNull();
+    expect(isDisplayOnlyPatch({ showHeard: false })).toBe(true);
+    const before = { ...LIVE_AGENT_DEFAULT_CONFIG, version: 4 };
+    expect(onlyDisplayChanged(before, { ...before, showHeard: false })).toBe(true);
   });
 
   it("reads the text window settings as optional, display-only and defaulted", () => {

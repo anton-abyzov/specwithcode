@@ -446,9 +446,21 @@ final class LiveTextWindow {
   }
 
   /// Partial speech, the final transcript or a typed request. Empty keeps the last request shown.
+  /// "Show what Persi Jarvis heard": off, the request line stays empty and only the reply shows.
+  private(set) var showsRequest = true
+
+  func setShowsRequest(_ on: Bool) {
+    guard on != showsRequest else { return }
+    showsRequest = on
+    if !on && !request.isEmpty {
+      request = ""
+      render()
+    }
+  }
+
   func setRequest(_ text: String) {
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty, trimmed != request else { return }
+    guard showsRequest, !trimmed.isEmpty, trimmed != request else { return }
     request = String(trimmed.prefix(2_000))
     render()
   }

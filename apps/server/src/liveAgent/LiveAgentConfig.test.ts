@@ -27,6 +27,21 @@ const rules = (ai: Record<string, unknown>) =>
     warnings: [],
   }) as unknown as TeamRulesState;
 
+describe("Show what Persi Jarvis heard (1953)", () => {
+  it("is a display setting: it keeps the version and consent, and is saved only when off", () => {
+    const saved = { ...onLive, version: 4 };
+    const off = applyPatch(saved, { showHeard: false }, null, true);
+    expect(off).toEqual({ ...saved, showHeard: false });
+    // On is the default and is saved as nothing, so an older build still reads the file.
+    const on = applyPatch(off!, { showHeard: true }, null, true);
+    expect(on).toEqual(saved);
+    expect(on).not.toHaveProperty("showHeard");
+    // Beside another change it is kept, off, and that change alone moves the version.
+    const both = applyPatch(saved, { showHeard: false, speak: true }, null, true);
+    expect(both).toMatchObject({ showHeard: false, speak: true, version: 5, consent: agreed });
+  });
+});
+
 describe("GPT-Live voice in the Persi Jarvis settings (1953)", () => {
   it("cannot be saved while its switch is off, and choosing it asks for consent again", () => {
     const transcribing = { ...base, speechBackend: "openai-realtime", consent: agreed };

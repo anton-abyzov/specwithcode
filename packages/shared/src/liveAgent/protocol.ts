@@ -641,7 +641,15 @@ export const LIVE_AGENT_GESTURE_CAPABILITIES = [
  * `voicePlay` and `voiceStop`, sends `voicePlaying`, and sends no `voiceIn` while reply audio
  * plays (half duplex). Without it the desktop never offers or sends that choice.
  */
-export const LIVE_AGENT_VOICE_CAPABILITIES = ["liveVoice"] as const;
+export const LIVE_AGENT_VOICE_CAPABILITIES = [
+  "liveVoice",
+  /**
+   * Answers `heard`: whether the bar, the bubble and the text window show the person's own words
+   * (what Persi Jarvis heard), for every speech choice. Display only. Without it the desktop never
+   * sends the op, and the helper shows them.
+   */
+  "heard",
+] as const;
 export type LiveAgentCapability =
   | (typeof LIVE_AGENT_CAPABILITIES)[number]
   | (typeof LIVE_AGENT_GESTURE_CAPABILITIES)[number]
@@ -1078,6 +1086,11 @@ export type HelperRequest =
    */
   | Req<"voiceStop", { readonly fallback?: true }>
   /**
+   * Capability `heard`: show the person's own words in the bar, the bubble and the text window
+   * (`visible`), or only Persi's replies. Display only: what is heard, sent and logged is unchanged.
+   */
+  | Req<"heard", { readonly visible: boolean }>
+  /**
    * Capability `showInput`: an explicit "Show the bar" request. The pill opens its field on the
    * tutorial card’s display (or under the pointer when there is no card), takes the keyboard and rings
    * briefly. The microphone is left as it is. With `hold`, replies stay until the next request.
@@ -1141,6 +1154,7 @@ export const LIVE_AGENT_GESTURE_OPS = ["hitTest"] as const satisfies readonly He
 export const LIVE_AGENT_VOICE_OPS = [
   "voicePlay",
   "voiceStop",
+  "heard",
 ] as const satisfies readonly HelperOp[];
 
 export type ObserveFrame = Req<
@@ -1357,6 +1371,8 @@ export type HelperReply =
   | Req<"voicePlay", { readonly ok: true }>
   /** Capability `liveVoice`: nothing is queued or playing now. */
   | Req<"voiceStop", { readonly ok: true }>
+  /** Capability `heard`: whether the person's words show now. */
+  | Req<"heard", { readonly visible: boolean }>
   | LabelsReply
   | Req<"labels", { readonly withheld: WithheldReason }>
   /** Every switch the helper set is back. */
@@ -2166,6 +2182,8 @@ function readRequest(v: Rec): HelperRequest | null {
         return keys(v, ["id", "op", "seq", "pcm"]) && int(v.seq, 1, MAX_ID) && isVoicePcm(v.pcm);
       case "voiceStop":
         return keys(v, ["id", "op"], ["fallback"]) && optional(v.fallback, (x) => x === true);
+      case "heard":
+        return keys(v, ["id", "op", "visible"]) && bool(v.visible);
       case "permissions": {
         if (
           !keys(v, ["id", "op", "action"], ["name", "sample", "inline"]) ||
@@ -2662,6 +2680,7 @@ function readReply(v: Rec): HelperReply | null {
       case "recordable":
         return keys(v, ["id", "op", "on"]) && bool(v.on);
       case "textWindow":
+      case "heard":
         return keys(v, ["id", "op", "visible"]) && bool(v.visible);
       case "speechKey":
       case "voicePlay":
@@ -3197,6 +3216,12 @@ export interface LiveAgentConfig {
   readonly textFont?: string;
   readonly textSize?: number;
   readonly textReset?: number;
+  /**
+   * Show what Persi Jarvis heard: the person's own words in the bar, the bubble and the text
+   * window, for every speech choice. On by default; absent means on. Display only: consent, what
+   * the planner gets and the logs are the same either way.
+   */
+  readonly showHeard?: boolean;
   readonly capUsd: number;
   readonly confirmSeconds: number;
   readonly shortcut: string;
@@ -3245,6 +3270,7 @@ export type LiveAgentConfigPatch = {
   readonly textFont?: string;
   readonly textSize?: number;
   readonly textReset?: number;
+  readonly showHeard?: boolean;
   readonly capUsd?: number;
   readonly confirmSeconds?: number;
   readonly shortcut?: string;
@@ -3491,6 +3517,7 @@ const DISPLAY_CHECKS = {
   textFont,
   textSize: (v: unknown) => int(v, LIVE_AGENT_TEXT_SIZE.min, LIVE_AGENT_TEXT_SIZE.max),
   textReset: (v: unknown) => int(v, 0, MAX_ID),
+  showHeard: bool,
 } as const satisfies Record<string, (value: unknown) => boolean>;
 
 const DISPLAY_FIELDS = Object.keys(DISPLAY_CHECKS) as (keyof typeof DISPLAY_CHECKS)[];
@@ -3698,6 +3725,10 @@ export function speechBackendOf(
 /** Whether the overlays show in screen recordings and screen sharing; absent means off. */
 export const showsInRecordings = (config: Pick<LiveAgentConfig, "showInRecordings"> | null) =>
   config?.showInRecordings === true;
+
+/** Whether the person's own words show in the bar and the bubble; absent means on. */
+export const showsHeard = (config: Pick<LiveAgentConfig, "showHeard"> | null) =>
+  config?.showHeard !== false;
 
 /** The text window settings the helper uses, with defaults for a config saved before they existed. */
 export function textWindowOf(config: LiveAgentConfig | null): {

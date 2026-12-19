@@ -47,6 +47,7 @@ import {
   speechAudioRecipients,
   speechBackendOf,
   textWindowOf,
+  showsHeard,
   type HelperEvent,
   type PracticeSignal,
   type LiveAgentBridgeError,
@@ -309,6 +310,14 @@ interface Live {
   text: ReturnType<typeof textWindowOf>;
   /** What the helper last applied or reported, as JSON; null before the first. */
   textSent: string | null;
+  /**
+   * Whether the bar and the bubble show the person's own words, from the latest saved settings.
+   * Display only: off, the helper's `state` lines go without them, and what the loop sends, the
+   * server gets and the log keeps is unchanged.
+   */
+  heard: boolean;
+  /** What the helper last applied; null before the first. */
+  heardSent: boolean | null;
   /** Wakes the checklist wait on every permissions or mode event. */
   changed: (() => void) | null;
   state: LiveAgentState;
@@ -387,6 +396,8 @@ export class LiveAgentSessions {
     void this.#share(live);
     live.text = textWindowOf(config);
     void this.#text(live);
+    live.heard = showsHeard(config);
+    void this.#heard(live);
     if (live.probe) return;
     // A display-only save keeps the version, and with it the grant: the session goes on.
     if (live.config !== null && onlyDisplayChanged(live.config, config)) {
@@ -556,6 +567,7 @@ export class LiveAgentSessions {
     live.config = config.value;
     live.recordable = showsInRecordings(config.value);
     live.text = textWindowOf(config.value);
+    live.heard = showsHeard(config.value);
     // The product always acts; a request to show or point makes the planner point instead.
     live.mode = "act";
     const opened = await this.#open(live);
@@ -789,6 +801,8 @@ export class LiveAgentSessions {
       recordable: false,
       shared: false,
       text: textWindowOf(null),
+      heard: true,
+      heardSent: null,
       textSent: null,
       changed: null,
       state: "idle",
@@ -978,6 +992,7 @@ export class LiveAgentSessions {
     // Before anything shows: the helper's overlays start hidden from recordings.
     await this.#share(live);
     await this.#text(live);
+    await this.#heard(live);
     return !live.halted;
   }
 
@@ -1108,6 +1123,22 @@ export class LiveAgentSessions {
     // Not applied: the next change or start asks again.
     if ((!reply || "error" in reply || reply.visible !== wanted.visible) && live.textSent === sent)
       live.textSent = null;
+  }
+
+  /**
+   * Tells the helper whether to show the person's own words when that differs from what it last
+   * applied. Display only, like the text window; a helper without `heard` shows them.
+   */
+  async #heard(live: Live): Promise<void> {
+    const pipe = live.pipe;
+    if (!pipe || live.halted || live.probe || !live.capabilities.includes("heard")) return;
+    const visible = live.heard;
+    if (live.heardSent === visible) return;
+    live.heardSent = visible;
+    const reply = await pipe.request({ op: "heard", visible }).catch(() => null);
+    // Not applied: the next change or start asks again.
+    if ((!reply || "error" in reply || reply.visible !== visible) && live.heardSent === visible)
+      live.heardSent = null;
   }
 
   #event(live: Live, event: HelperEvent): void {
@@ -1424,9 +1455,13 @@ export class LiveAgentSessions {
             }
             return pipe.request(body);
           },
+          // "Show what Persi Jarvis heard" off: the bubble gets the state without the person's
+          // words. The loop still has them, and so do the planner and the log.
           notify: (body) => {
             live.state = body.state;
-            return pipe.notify(body);
+            if (live.heard || body.transcript === undefined) return pipe.notify(body);
+            const { transcript: _heard, ...shown } = body;
+            return pipe.notify(shown);
           },
         },
         installedApp: installedMacApp,

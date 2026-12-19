@@ -334,6 +334,7 @@ function fakeHelper(socket: NodeNet.Socket) {
       case "hitTest":
       case "recordable":
       case "textWindow":
+      case "heard":
       case "speechKey":
       case "voicePlay":
       case "voiceStop":

@@ -613,6 +613,17 @@ It does not require a browser connection.
 Click the **square in the black circle** to stop, or press **Escape** twice.
 Changing provider settings ends a running session. Start it again to continue.
 
+### Show what Persi Jarvis heard
+
+The bar, the bubble and the text window show your own words while you speak
+and while Persi Jarvis works on them. To see only Persi Jarvis's replies, open
+**More options** in **Settings → Persi Jarvis** and turn off **Show what Persi
+Jarvis heard**. It works with every speech choice. The change applies at once,
+including during a session, and does not end the session.
+
+This setting changes only what shows on this Mac. Your agreement, what Persi
+Jarvis sends to the model and what it records stay the same.
+
 ### Show Persi Jarvis in screen recordings
 
 The pill, labels, highlights and your request text are hidden from screen

@@ -511,6 +511,7 @@ const defaults: Record<HelperReplyOp, Answer> = {
   showInput: () => ({ shown: true }),
   recordable: (body) => ({ on: body.op === "recordable" && body.on }),
   textWindow: (body) => ({ visible: body.op === "textWindow" && body.visible }),
+  heard: (body) => ({ visible: body.op === "heard" && body.visible }),
   speechKey: () => ({ error: "unsupported" }),
   // Capability `liveVoice`: a helper that has it queues reply audio and stops it at once.
   voicePlay: () => ({ ok: true }),
@@ -6296,6 +6297,8 @@ function helperWire(
           reply({ id: request.id, op: "recordable", on: request.on });
         if (request.op === "textWindow")
           reply({ id: request.id, op: "textWindow", visible: request.visible });
+        if (request.op === "heard")
+          reply({ id: request.id, op: "heard", visible: request.visible });
         if (request.op === "speechKey") reply({ id: request.id, op: "speechKey", ok: true });
         if (request.op === "voicePlay") reply({ id: request.id, op: "voicePlay", ok: true });
         if (request.op === "voiceStop") reply({ id: request.id, op: "voiceStop", ok: true });
@@ -7355,6 +7358,48 @@ describe("a session on this Mac", () => {
     expect(notify).toHaveBeenCalledWith(SETTINGS_CHANGED);
     expect(wire.ops().at(-1)).toBe("cancel");
     cancel.resolve();
+  });
+
+  it("hides the person's words in the bubble when Show what Persi Jarvis heard is off, and nothing else changes", async () => {
+    wire = helperWire(cancel.promise, undefined, granted, { capabilities: ["heard"] });
+    child.stdio[3] = wire.socket;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    server.turn.mockImplementation(stream("say: Hello."));
+    const sessions = new LiveAgentSessions({
+      host: mac,
+      server: server as never,
+      notify,
+      record: () => undefined,
+    });
+    expect(await sessions.start()).toEqual({ ok: true, value: { state: "started" } });
+    await flush();
+    // A config saved before the setting existed shows them.
+    const heard = () =>
+      wire.received.flatMap((request) => (request.op === "heard" ? [request.visible] : []));
+    expect(heard()).toEqual([true]);
+    // Off in Settings: applied at once, and the session goes on (display only, same consent).
+    sessions.configSaved({ ...config, showHeard: false });
+    await flush();
+    expect(heard()).toEqual([true, false]);
+    expect(sessions.running).toBe(true);
+    expect(notify).not.toHaveBeenCalledWith(SETTINGS_CHANGED);
+    wire.socket.push(encodeHelperMessage({ event: "typed", text: "summarize this page" })!);
+    await flush();
+    const observe = wire.received.find((request) => request.op === "observe")!;
+    wire.socket.push(encodeHelperMessage({ ...frameBody(), id: observe.id, op: "observe" })!);
+    for (let i = 0; i < 6; i++) await flush();
+    // The planner still gets the words; the bubble gets the state without them.
+    expect(server.turn.mock.calls[0]![0]).toMatchObject({ task: "summarize this page" });
+    const states = wire.received.filter((request) => request.op === "state");
+    expect(states.some((request) => request.state === "thinking")).toBe(true);
+    expect(states.every((request) => request.transcript === undefined)).toBe(true);
+    // On again: the words show with the next state.
+    sessions.configSaved({ ...config, showHeard: true });
+    await flush();
+    expect(heard()).toEqual([true, false, true]);
+    sessions.stop();
+    cancel.resolve();
+    server.turn.mockReset();
   });
 
   it("gives the helper the text window settings, applies changes live and saves the person's toggle", async () => {

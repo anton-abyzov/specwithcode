@@ -15,6 +15,7 @@ import {
   isAllowedBaseUrl,
   parseConfigPatch,
   showsInRecordings,
+  showsHeard,
   speechAudioRecipients,
   speechBackendOf,
   STEP_TIME_PHRASE,
@@ -1277,6 +1278,22 @@ function LiveAgentControls({
         <summary className="cursor-pointer px-4 py-3 text-sm font-medium">
           {tx("More options")}
         </summary>
+        <SettingsRow
+          id="live-agent-heard"
+          title={tx("Show what {name} heard", { name: LIVE_AGENT_NAME })}
+          description={tx(
+            "On by default. When off, the bar and the bubble show only {name}'s replies, not your words. It changes only what shows on this Mac, for every speech choice.",
+            { name: LIVE_AGENT_NAME },
+          )}
+          control={
+            <Switch
+              checked={showsHeard(config)}
+              disabled={busy}
+              aria-label={tx("Show what {name} heard", { name: LIVE_AGENT_NAME })}
+              onCheckedChange={(showHeard) => void save({ showHeard })}
+            />
+          }
+        />
         <SettingsRow
           id="live-agent-recordings"
           title={tx("Show {name} in screen recordings", { name: LIVE_AGENT_NAME })}

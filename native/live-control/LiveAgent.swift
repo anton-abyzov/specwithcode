@@ -78,8 +78,8 @@ enum AgentWire {
   static let inkColours = ["red", "orange", "yellow", "green", "blue", "purple", "pink", "white", "black", "gray"]
   static let dragModifiers = ["shift", "alt"]
   // 1953 GPT-Live voice: kept in their own lists, as protocol.ts keeps them, and joined where read.
-  static let voiceCapabilities = ["liveVoice"]
-  static let voiceOps = ["voicePlay", "voiceStop"]
+  static let voiceCapabilities = ["liveVoice", "heard"]
+  static let voiceOps = ["voicePlay", "voiceStop", "heard"]
   static var allOps: [String] { ops + gestureOps + voiceOps }
   static var allCapabilities: [String] { capabilities + gestureCapabilities + voiceCapabilities }
   /// GPT-Live audio on both wires: 24 kHz mono PCM16 little endian, 20 ms microphone frames, at
@@ -1167,6 +1167,9 @@ struct AgentRequest {
     /// Capability `liveVoice`: drop queued reply audio now; with `fallback` this Mac's recognizer
     /// and system voice serve until the next hello.
     case voiceStop(fallback: Bool)
+    /// Capability `heard`: show the person's own words in the bar, the bubble and the text window,
+    /// or only Persi's replies. Display only.
+    case heard(visible: Bool)
     /// A "Show the bar" click in Persi: the field takes the keyboard; `hold` keeps replies up.
     case showInput(hold: Bool, card: CGRect? = nil)
     case windowTargets
@@ -1206,6 +1209,7 @@ struct AgentRequest {
     case .speechKey: return "speechKey"
     case .voicePlay: return "voicePlay"
     case .voiceStop: return "voiceStop"
+    case .heard: return "heard"
     case .labels, .labelsEnd: return "labels"
     case .showInput: return "showInput"
     case .windowTargets: return "windowTargets"
@@ -1314,6 +1318,7 @@ struct AgentRequest {
       result["pcm"] = pcm.base64EncodedString()
     case .voiceStop(let fallback):
       if fallback { result["fallback"] = true }
+    case .heard(let visible): result["visible"] = visible
     case .labels(let marks, let flags, let skips):
       result["marks"] = marks
       result["flags"] = flags
@@ -1374,6 +1379,9 @@ struct AgentRequest {
     case "voiceStop":
       guard J.keys(v, ["id", "op"], ["fallback"]), v["fallback"] == nil || J.bool(v["fallback"]) == true else { return nil }
       return make(.voiceStop(fallback: v["fallback"] != nil))
+    case "heard":
+      guard J.keys(v, ["id", "op", "visible"]), let visible = J.bool(v["visible"]) else { return nil }
+      return make(.heard(visible: visible))
     case "permissions":
       guard J.keys(v, ["id", "op", "action"], ["name", "sample", "inline"]),
             let action = J.oneOf(AgentWire.permissionActions, v["action"]) else { return nil }
@@ -1691,7 +1699,7 @@ enum AgentMessages {
       }
     case "showInput": return J.keys(v, ["id", "op", "shown"]) && J.bool(v["shown"]) != nil
     case "recordable": return J.keys(v, ["id", "op", "on"]) && J.bool(v["on"]) != nil
-    case "textWindow": return J.keys(v, ["id", "op", "visible"]) && J.bool(v["visible"]) != nil
+    case "textWindow", "heard": return J.keys(v, ["id", "op", "visible"]) && J.bool(v["visible"]) != nil
     case "speechKey", "voicePlay", "voiceStop": return J.keys(v, ["id", "op", "ok"]) && J.bool(v["ok"]) == true
     case "cancel":
       // `held`: what may still be down when `released` is false, as a stop event names it.
@@ -3669,6 +3677,13 @@ final class AgentController {
       reply(id, op, ["ok": true])
       return
     }
+    // Display only: "Show what Persi Jarvis heard" may change at any time, in a session or not.
+    if case .heard(let visible) = request.body, phase != .hello {
+      companion.setShowsHeard(visible)
+      textWindow.setShowsRequest(visible)
+      reply(id, op, ["visible": visible])
+      return
+    }
     // Display only too: Settings may change the text window at any time; it shows in a session.
     if case .textWindow(let visible, let font, let size, let reset) = request.body, phase != .hello {
       textWindow.apply(TextWindowSettings(visible: visible, font: TextWindowFont(font), size: CGFloat(size), reset: reset))
@@ -4259,7 +4274,8 @@ final class AgentController {
     capabilities += ["showInput", "windowTargets", "talkShortcut"]
     // t83: drag, draw, text and path ink that can stay, window places, the drop hit test and the
     // window frame. Held keys, insert and zoom are not in this helper.
-    // 1953 liveVoice: GPT-Live microphone frames, its reply player and half duplex.
+    // 1953 liveVoice: GPT-Live microphone frames, its reply player and half duplex. heard: the
+    // person's own words show, or only Persi's replies.
     return capabilities + AgentWire.gestureCapabilities + AgentWire.voiceCapabilities
   }
 

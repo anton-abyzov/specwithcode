@@ -273,6 +273,16 @@ const PRICE_FIELDS = ["provider", "baseUrl", "model"] as const;
  * The config after a patch, or null when the patch cannot apply. Pure. With `followDefault` (no
  * check was ever picked and the patch picks none), the check follows `defaultDecider`.
  */
+/**
+ * "Show what Persi Jarvis heard" is saved only when off: on is the default, and a build from before
+ * the setting refuses a settings file that names it, and would lose every other setting with it.
+ */
+const heardSaved = (config: Stored): Stored => {
+  if (config.showHeard !== true) return config;
+  const { showHeard: _on, ...shown } = config;
+  return shown;
+};
+
 export function applyPatch(
   current: Stored,
   patch: LiveAgentConfigPatch,
@@ -288,7 +298,7 @@ export function applyPatch(
     return null;
   // Display only: nothing else moves, not even a check that follows its default, and the version
   // stays, so no grant or consent depends on it.
-  if (isDisplayOnlyPatch(patch)) return { ...current, ...patch };
+  if (isDisplayOnlyPatch(patch)) return heardSaved({ ...current, ...patch });
   if (Object.hasOwn(patch, "share") && !isLiveAgentShare(patch.share)) return null;
   const {
     apiKey: _apiKey,
@@ -305,7 +315,7 @@ export function applyPatch(
     fields.provider === "codex-plan" &&
     current.provider !== "codex-plan" &&
     fields.model === undefined;
-  const merged: Stored = {
+  const merged: Stored = heardSaved({
     ...current,
     ...fields,
     ...(toPlan ? { model: LIVE_AGENT_PLAN_DEFAULT_MODEL } : {}),
@@ -318,7 +328,7 @@ export function applyPatch(
       : {}),
     mode: "act",
     version: current.version + 1,
-  };
+  });
   // The recognizer on this Mac is saved as no choice at all: a build from before speech choices
   // refuses a settings file that names one, and would lose every other setting with it.
   const { speechBackend, ...onThisMac } = merged;

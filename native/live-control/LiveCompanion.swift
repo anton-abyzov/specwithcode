@@ -2748,7 +2748,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     endNotice(on: .state(state, label: label, was: was.0, wasLabel: was.1))
     if state == .thinking || label != nil { voiceNotice = nil }
     if dictation == nil {
-      if let text { transcript = text }
+      if let text { transcript = showsHeard ? text : "" }
       else if state == .idle || state == .listening { transcript = "" }
     }
     if let name {
@@ -2760,13 +2760,26 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     if panel.isVisible && !confirming && !handingOff { panel.orderFrontRegardless() }
   }
 
+  /// "Show what Persi Jarvis heard": off, the person's words never show here, only Persi's replies.
+  /// Display only: routing and what the desktop gets are unchanged.
+  private(set) var showsHeard = true
+
+  func setShowsHeard(_ on: Bool) {
+    guard on != showsHeard else { return }
+    showsHeard = on
+    if !on && !transcript.isEmpty {
+      transcript = ""
+      render()
+    }
+  }
+
   func setPartial(_ text: String, utterance: Int? = nil) {
     if let current = dictation, let utterance, utterance < current { return }
     if state == .idle || state == .listening { override = nil }
     dictation = text.isEmpty ? nil : utterance
     if dictation != finishing { finishing = nil }
     voiceNotice = nil
-    transcript = text
+    transcript = showsHeard ? text : ""
     if !text.isEmpty { endNotice(on: .words) }
     render()
   }

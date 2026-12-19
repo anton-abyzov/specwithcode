@@ -117,6 +117,7 @@ const DEFAULTS: Record<HelperReplyOp, Answer> = {
   showInput: () => ({ shown: true }),
   recordable: () => ({ error: "unsupported" }),
   textWindow: () => ({ error: "unsupported" }),
+  heard: () => ({ error: "unsupported" }),
   speechKey: () => ({ error: "unsupported" }),
   voicePlay: () => ({ error: "unsupported" }),
   voiceStop: () => ({ error: "unsupported" }),

@@ -8,6 +8,7 @@ import type {
 } from "@specweave-studio/shared/liveAgent/protocol";
 import {
   LIVE_AGENT_CONSENT_VERSION,
+  LIVE_AGENT_LIVE_VOICE,
   LIVE_AGENT_SHARE_SCREEN,
   LIVE_AGENT_DEFAULT_CONFIG,
   sameLiveAgentShare,
@@ -1470,8 +1471,9 @@ describe("LiveAgentSettings", () => {
     expect(text()).not.toMatch(/Guide|Dry run|Starts in|\bAct\b/);
     expect(text()).toContain("Speak replies");
     const switches = hosts((node) => node.props.role === "switch");
-    // Use Persi Jarvis, Speak replies, Show Persi Jarvis in screen recordings, then Text window.
-    expect(switches).toHaveLength(4);
+    // Use Persi Jarvis, Speak replies, Show what Persi Jarvis heard, Show Persi Jarvis in screen
+    // recordings, then Text window.
+    expect(switches).toHaveLength(5);
     expect(switches[1]!.props["aria-checked"]).toBe(false);
   });
 
@@ -1511,6 +1513,29 @@ describe("LiveAgentSettings", () => {
     expect(toggle().props["aria-checked"]).toBe(true);
     await act(async () => toggle().props.onClick());
     expect(bridge.saveConfig).toHaveBeenLastCalledWith({ showInRecordings: false });
+    expect(toggle().props["aria-checked"]).toBe(false);
+  });
+
+  it("shows what Persi Jarvis heard by default, for every speech choice, and saves it off as display only", async () => {
+    // The default build: GPT-Live voice is not offered, and the setting still shows.
+    expect(LIVE_AGENT_LIVE_VOICE).toBe(false);
+    const bridge = fakeBridge(configured);
+    setBridge(bridge);
+    await render();
+    const more = text().indexOf("More options");
+    expect(text().indexOf("Show what Persi Jarvis heard")).toBeGreaterThan(more);
+    expect(text()).toContain(
+      "When off, the bar and the bubble show only Persi Jarvis's replies, not your words.",
+    );
+    const toggle = () =>
+      hosts(
+        (node) =>
+          node.props.role === "switch" &&
+          node.props["aria-label"] === "Show what Persi Jarvis heard",
+      )[0]!;
+    expect(toggle().props["aria-checked"]).toBe(true);
+    await act(async () => toggle().props.onClick());
+    expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({ showHeard: false });
     expect(toggle().props["aria-checked"]).toBe(false);
   });
 

@@ -66,6 +66,11 @@ struct LiveVoiceTests {
     }
     expect(AgentController.helloCapabilities(speech: true).contains("liveVoice")
       && AgentController.helloCapabilities(speech: false).contains("liveVoice"), "hello offers liveVoice")
+    expect(AgentController.helloCapabilities(speech: true).contains("heard")
+      && AgentController.helloCapabilities(speech: false).contains("heard"), "hello offers heard")
+    if case .heard(let visible)? = AgentWire.parseRequest(#"{"id":1,"op":"heard","visible":false}"#)?.body {
+      expect(!visible, "heard names the choice")
+    } else { expect(false, "heard parses") }
     let cap = Data(count: AgentWire.maxVoiceChunkBytes)
     expect(AgentWire.voicePCM(cap.base64EncodedString()) == cap, "200 ms fits one chunk")
     expect(AgentWire.voicePCM(Data(count: AgentWire.maxVoiceChunkBytes + 2).base64EncodedString()) == nil,
